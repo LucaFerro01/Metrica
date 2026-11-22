@@ -11,6 +11,24 @@ public static class EventNames
     /// <summary>Subject su cui ingestion pubblica <see cref="ActivityImported"/>.</summary>
     public const string ActivityImportedSubject = "ingestion.activity.imported";
 
+    /// <summary>Nome dell'evento di registrazione di un utente (versione 1).</summary>
+    public const string UserRegistered = "UserRegistered";
+
+    /// <summary>Subject su cui identity pubblica <see cref="UserRegistered"/>.</summary>
+    public const string UserRegisteredSubject = "identity.user.registered";
+
+    /// <summary>Nome dell'evento di collegamento di un provider esterno (versione 1).</summary>
+    public const string ConnectionLinked = "ConnectionLinked";
+
+    /// <summary>Subject su cui identity pubblica <see cref="ConnectionLinked"/>.</summary>
+    public const string ConnectionLinkedSubject = "identity.connection.linked";
+
+    /// <summary>Nome dell'evento di scollegamento di un provider esterno (versione 1).</summary>
+    public const string ConnectionRevoked = "ConnectionRevoked";
+
+    /// <summary>Subject su cui identity pubblica <see cref="ConnectionRevoked"/>.</summary>
+    public const string ConnectionRevokedSubject = "identity.connection.revoked";
+
     /// <summary>Nome dello stream degli eventi.</summary>
     public const string EventsStream = "EVENTS";
 
