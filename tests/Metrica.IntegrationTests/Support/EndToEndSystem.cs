@@ -32,7 +32,7 @@ internal sealed record SystemOptions
 /// gli altri. Alla fine gli host si fermano per primi, poi NATS viene ripristinato e svuotato.</para>
 /// <para><b>Configurazione.</b> Ogni servizio riceve i propri appsettings REALI (vedi <see cref="ServiceConfiguration"/>), le
 /// stringhe di connessione del RUOLO vero (<c>ingestion_svc</c>, <c>activities_svc</c>), l'URL del NATS della fixture,
-/// <c>Dev:UserId</c> proprio e <c>Kestrel:Endpoints:Http:Url = http://127.0.0.1:0</c>: mai le porte 5080-5082 ne' lo stack di compose.</para>
+/// <c>Dev:UserId</c> proprio (impostato con <c>UseSetting</c>: non e' piu' nei file reali, DEC-008) e <c>Kestrel:Endpoints:Http:Url = http://127.0.0.1:0</c>: mai le porte 5080-5082 ne' lo stack di compose.</para>
 /// </remarks>
 internal sealed class EndToEndSystem : IAsyncDisposable
 {

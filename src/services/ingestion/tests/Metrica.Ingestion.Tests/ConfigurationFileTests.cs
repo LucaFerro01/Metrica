@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 
 namespace Metrica.Ingestion.Tests;
 
@@ -129,12 +130,29 @@ public sealed class ConfigurationFileTests
     }
 
     [Fact]
-    public void DevelopmentFile_SetsAFixedExampleUserId()
+    public void DevelopmentFile_HasNoFixedUserId_AndHasTheAuthSectionOfTheTokenIssuer()
     {
-        var userId = AppSettings.Read("appsettings.Development.json").String("Dev", "UserId");
+        // DEC-008: l'identita' fissa non e' piu' nei file (si accende solo con Dev:UserId esplicito, per esempio da
+        // scripts/dev.ps1 o dai test con UseSetting); i file portano la sezione Auth per validare i token di identity.
+        foreach (var file in ServicePaths.AppSettingsFiles())
+        {
+            var name = Path.GetFileName(file);
+            Assert.False(AppSettings.Read(name).TryGet(out _, "Dev"), $"{name}: Dev:UserId non va in nessun file di configurazione.");
+        }
 
-        Assert.True(Guid.TryParse(userId, out var parsed) && parsed != Guid.Empty);
-        Assert.False(AppSettings.Read("appsettings.json").TryGet(out _, "Dev"), "L'identita' di sviluppo non va nel file comune.");
+        var development = AppSettings.Read("appsettings.Development.json");
+        Assert.Equal("http://localhost:5173/api/identity", development.String("Auth", "Issuer"));
+        Assert.Equal("http://127.0.0.1:5083", development.String("Auth", "BackchannelAddress"));
+        Assert.False(AppSettings.Read("appsettings.json").TryGet(out _, "Auth"), "Auth ha indirizzi di sviluppo: sta solo nel file di Development.");
+
+        // La sezione deve essere accettata dalla validazione vera del servizio (chiavi note, URI validi).
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(ServicePaths.ProjectDirectory, "appsettings.Development.json"))
+            .Build();
+        var auth = Metrica.ServiceDefaults.AuthOptions.Load(configuration, development: true);
+        Assert.NotNull(auth);
+        Assert.Equal(development.String("Auth", "Issuer"), auth.Issuer);
+        Assert.Equal(development.String("Auth", "BackchannelAddress"), auth.BackchannelAddress);
     }
 
     [Fact]

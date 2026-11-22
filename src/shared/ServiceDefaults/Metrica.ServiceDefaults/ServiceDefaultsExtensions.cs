@@ -20,6 +20,14 @@ public static class ServiceDefaultsExtensions
     /// <summary>Tag dei controlli eseguiti da <c>/health/ready</c>.</summary>
     public const string ReadyTag = "ready";
 
+    /// <summary>Categorie di log (e relativi prefissi) tenute a Warning: server OAuth/OIDC, gestori di autenticazione e IdentityModel.</summary>
+    internal static readonly string[] AuthenticationLogCategories =
+    [
+        "OpenIddict",
+        "Microsoft.AspNetCore.Authentication",
+        "Microsoft.IdentityModel",
+    ];
+
     private const string OtlpEndpointEnvironmentKey = "OTEL_EXPORTER_OTLP_ENDPOINT";
     private const string OtlpEndpointConfigurationKey = "Otlp:Endpoint";
 
@@ -64,6 +72,57 @@ public static class ServiceDefaultsExtensions
         // REQ-034: a livello Information il framework logga path e query string di ogni richiesta, che possono
         // contenere dati personali. Nessun logging di corpo o intestazioni (niente HttpLogging).
         builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+
+        // REQ-026: a Information e Debug i componenti di autenticazione registrano richieste con `state`, `code` e
+        // frammenti di token. Il livello Warning per queste categorie vale anche se la configurazione (appsettings,
+        // variabili d'ambiente) lo abbassa.
+        builder.Services.PostConfigure<LoggerFilterOptions>(ApplyAuthenticationLogFloor);
+    }
+
+    /// <summary>
+    /// Porta a Warning il livello minimo delle categorie di <see cref="AuthenticationLogCategories"/> in modo che nessuna
+    /// regola della configurazione lo abbassi. La selezione delle regole di <c>ILoggerFactory</c> preferisce la regola di uno
+    /// specifico provider a una generica e, a parita', la categoria piu' lunga: un semplice <c>AddFilter</c> non basterebbe
+    /// contro <c>Logging:Console:LogLevel:Default</c> o contro una categoria piu' specifica come
+    /// <c>Microsoft.AspNetCore.Authentication.JwtBearer</c>. Quindi si alzano le regole esistenti sotto quei prefissi e si
+    /// aggiunge, per la regola generica e per ogni provider che ha regole, una regola per ciascun prefisso.
+    /// </summary>
+    internal static void ApplyAuthenticationLogFloor(LoggerFilterOptions options)
+    {
+        for (var i = 0; i < options.Rules.Count; i++)
+        {
+            var rule = options.Rules[i];
+            if (rule.CategoryName is { } category
+                && IsAuthenticationCategory(category)
+                && (rule.Filter is not null || rule.LogLevel is null || rule.LogLevel < LogLevel.Warning))
+            {
+                options.Rules[i] = new LoggerFilterRule(rule.ProviderName, rule.CategoryName, LogLevel.Warning, filter: null);
+            }
+        }
+
+        var providers = options.Rules.Select(rule => rule.ProviderName).Distinct().ToList();
+        if (!providers.Contains(null))
+        {
+            providers.Add(null);
+        }
+
+        foreach (var provider in providers)
+        {
+            foreach (var category in AuthenticationLogCategories)
+            {
+                options.Rules.Add(new LoggerFilterRule(provider, category, LogLevel.Warning, filter: null));
+            }
+        }
+    }
+
+    // Vero per la categoria di una regola uguale a uno dei prefissi o sotto di esso (anche con carattere jolly finale).
+    private static bool IsAuthenticationCategory(string category)
+    {
+        var wildcard = category.IndexOf('*', StringComparison.Ordinal);
+        var name = wildcard >= 0 ? category[..wildcard] : category;
+        return AuthenticationLogCategories.Any(prefix =>
+            name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+            && (name.Length == prefix.Length || name[prefix.Length] == '.'));
     }
 
     private static void AddOpenTelemetryDefaults(this IHostApplicationBuilder builder)

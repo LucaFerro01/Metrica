@@ -19,10 +19,16 @@ namespace Metrica.Activities.Tests;
 /// <para><b>Trappola della configurazione.</b> <c>extra</c> passa da <c>ConfigureAppConfiguration</c>, applicato DOPO la
 /// costruzione dell'host: vale solo per i valori letti alla prima risoluzione dei servizi (<c>ConnectionStrings:Activities</c>,
 /// <c>Nats:Url</c>). Una chiave letta da <c>Program</c> mentre registra i servizi (<c>Dev:UserId</c>, le opzioni del
-/// consumatore <c>Consumers:ActivityImported:*</c>) con <c>extra</c> e' IGNORATA IN SILENZIO: va in <c>startupSettings</c>
-/// (<c>UseSetting</c>, visibile gia' alla costruzione).</para>
+/// consumatore <c>Consumers:ActivityImported:*</c>, <c>Auth:*</c>) con <c>extra</c> e' IGNORATA IN SILENZIO: va in
+/// <c>startupSettings</c> (<c>UseSetting</c>, visibile gia' alla costruzione).</para>
+/// <para><b>Identita'.</b> <c>appsettings.Development.json</c> non ha piu' <c>Dev:UserId</c> (DEC-008): un host in
+/// <c>Development</c> senza <c>withoutDevUser</c> riceve un'identita' fissa con <c>UseSetting</c> (<c>userId</c>, o un UUID
+/// nuovo se assente), come prima dell'autenticazione con token. Con <c>withoutDevUser</c> l'host non ha identita' fissa e
+/// valgono i token di <c>Auth</c>.</para>
 /// <para>Ogni host avviato ha il consumatore durevole <c>activities-activity-imported</c> sul NATS condiviso: l'isolamento
 /// tra test e' descritto in <see cref="ImportScenario"/>.</para>
+/// <para><b>Attenzione.</b> In Development senza <c>withoutDevUser</c> si usa l'utente fisso: i test JWT devono passare
+/// <c>withoutDevUser</c> (e non <c>userId</c>, con cui e' un errore).</para>
 /// </remarks>
 internal sealed class ActivitiesHost(
     string environment,
@@ -32,16 +38,26 @@ internal sealed class ActivitiesHost(
     Guid? userId = null,
     IReadOnlyDictionary<string, string?>? startupSettings = null,
     Action<IServiceCollection>? configureServices = null,
-    ILoggerProvider? logs = null) : WebApplicationFactory<Program>
+    ILoggerProvider? logs = null,
+    bool withoutDevUser = false) : WebApplicationFactory<Program>
 {
+    // Combinazione contraddittoria: l'utente fisso verrebbe ignorato in silenzio.
+    private readonly bool _argumentsChecked = CheckArguments(userId, withoutDevUser);
+
+    private static bool CheckArguments(Guid? userId, bool withoutDevUser) =>
+        userId is not null && withoutDevUser
+            ? throw new ArgumentException("withoutDevUser e userId sono incompatibili: senza utente fisso non c'e' un userId.", nameof(withoutDevUser))
+            : true;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
-        if (userId is { } id)
+        var fixedUser = userId ?? (environment == "Development" && !withoutDevUser ? Guid.NewGuid() : null);
+        if (fixedUser is { } id && !withoutDevUser)
         {
-            // ATTENZIONE: Dev:UserId e' letto da AddDevelopmentIdentity alla COSTRUZIONE dell'host (builder.Configuration).
-            // ConfigureAppConfiguration qui sotto e' applicato dopo: per questa chiave e' IGNORATO IN SILENZIO e resta
-            // l'UUID di appsettings.Development.json. UseSetting invece e' visibile gia' alla costruzione e funziona.
+            // ATTENZIONE: Dev:UserId e' letto da AddServiceAuthentication alla COSTRUZIONE dell'host (builder.Configuration).
+            // ConfigureAppConfiguration qui sotto e' applicato dopo: per questa chiave e' IGNORATO IN SILENZIO.
+            // UseSetting invece e' visibile gia' alla costruzione e funziona.
             builder.UseSetting("Dev:UserId", id.ToString());
         }
 
@@ -83,7 +99,7 @@ internal sealed class ActivitiesHost(
         });
     }
 
-    /// <summary>Host in <c>Development</c> sul database condiviso come ruolo <c>activities_svc</c> (le migrazioni si applicano all'avvio).</summary>
+    /// <summary>Host in <c>Development</c> (senza <c>withoutDevUser</c> con l'utente fisso: i test JWT devono passare <c>withoutDevUser</c>) sul database condiviso come ruolo <c>activities_svc</c> (le migrazioni si applicano all'avvio).</summary>
     public static ActivitiesHost Development(
         TimescaleFixture db,
         NatsFixture nats,
@@ -91,8 +107,9 @@ internal sealed class ActivitiesHost(
         Guid? userId = null,
         IReadOnlyDictionary<string, string?>? startupSettings = null,
         Action<IServiceCollection>? configureServices = null,
-        ILoggerProvider? logs = null) =>
-        new("Development", db.ConnectionStringFor("activities"), nats.Url, extra, userId, startupSettings, configureServices, logs);
+        ILoggerProvider? logs = null,
+        bool withoutDevUser = false) =>
+        new("Development", db.ConnectionStringFor("activities"), nats.Url, extra, userId, startupSettings, configureServices, logs, withoutDevUser);
 
     /// <summary>Avvia l'host (i servizi si risolvono alla prima richiesta o a <c>Services</c>) e restituisce un client.</summary>
     public HttpClient Start()

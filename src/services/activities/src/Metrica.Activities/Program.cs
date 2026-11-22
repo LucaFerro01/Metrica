@@ -16,7 +16,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 
 builder.AddServiceDefaults();
-builder.AddDevelopmentIdentity();
+builder.AddServiceAuthentication(ApiAudiences.Activities);   // token firmati da identity; identita' fissa solo con Dev:UserId in Development (DEC-008)
 
 builder.Services.AddNatsMessaging(builder.Configuration);
 

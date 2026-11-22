@@ -32,7 +32,7 @@ internal static class TestApp
     public static IDictionary<string, string?> WithDevUser(Guid? userId = null) =>
         new Dictionary<string, string?> { ["Dev:UserId"] = (userId ?? DevUserId).ToString() };
 
-    /// <summary>App con ServiceDefaults e identita di sviluppo, con endpoint protetti e di log.</summary>
+    /// <summary>App con ServiceDefaults e <c>AddServiceAuthentication</c> (identita' fissa con <c>Dev:UserId</c> in Development, Deny altrove), con endpoint protetti e di log.</summary>
     public static async Task<WebApplication> StartAsync(
         string environment,
         IDictionary<string, string?>? configuration = null,
@@ -40,7 +40,7 @@ internal static class TestApp
     {
         var builder = CreateBuilder(environment, configuration);
         builder.AddServiceDefaults();
-        builder.AddDevelopmentIdentity();
+        builder.AddServiceAuthentication(AuthTestApp.Audience);
         configure?.Invoke(builder);
 
         var app = builder.Build();

@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Metrica.ServiceDefaults\Metrica.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\..\..\..\tests\Metrica.TestInfrastructure\Metrica.TestInfrastructure.csproj" />
   </ItemGroup>
 
 </Project>

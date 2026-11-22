@@ -62,8 +62,8 @@ public sealed class HostingTests(TimescaleFixture db, NatsFixture nats)
     }
 
     /// <summary>
-    /// I file reali dei tre servizi sono coerenti tra loro: se uno cambia (utente di sviluppo, porta, indirizzo del bus) e gli altri
-    /// no, lo stack di sviluppo non funziona. I test non usano questi valori (li sovrascrivono): li si controlla qui.
+    /// I file reali dei servizi sono coerenti tra loro: se uno cambia (issuer dei token, indirizzo delle chiavi, porta, indirizzo
+    /// del bus) e gli altri no, lo stack di sviluppo non funziona. I test non usano questi valori (li sovrascrivono): li si controlla qui.
     /// </summary>
     [Fact]
     public void RealAppSettings_AreAlignedAcrossServices()
@@ -72,10 +72,18 @@ public sealed class HostingTests(TimescaleFixture db, NatsFixture nats)
         var activities = ServiceConfiguration.Load("activities", "Metrica.Activities");
         var gateway = ServiceConfiguration.Load("gateway", "Metrica.Gateway");
 
-        // Stessa identita' di sviluppo, e un UUID valido (non vuoto).
-        Assert.Equal(ingestion["Dev:UserId"], activities["Dev:UserId"]);
-        Assert.True(Guid.TryParseExact(ingestion["Dev:UserId"], "D", out var userId), "Dev:UserId non e' un UUID");
-        Assert.NotEqual(Guid.Empty, userId);
+        // Nessuna identita' fissa nei file (DEC-008): Dev:UserId si imposta esplicitamente (UseSetting nei test, ambiente negli script).
+        Assert.DoesNotContain(ingestion.Keys, key => key.StartsWith("Dev:", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(activities.Keys, key => key.StartsWith("Dev:", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(gateway.Keys, key => key.StartsWith("Dev:", StringComparison.OrdinalIgnoreCase));
+
+        // Stessa validazione dei token: stesso issuer (URL pubblico di identity) e stesso indirizzo interno delle chiavi, validi.
+        // (Gateway e identity si aggiungono con i loro task.)
+        foreach (var key in new[] { "Auth:Issuer", "Auth:BackchannelAddress" })
+        {
+            Assert.Equal(ingestion[key], activities[key]);
+            Assert.True(Uri.TryCreate(ingestion[key], UriKind.Absolute, out _), $"{key} non e' un URI assoluto");
+        }
 
         // Stesso bus.
         Assert.Equal(ingestion["Nats:Url"], activities["Nats:Url"]);

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Metrica.Contracts;
 using Metrica.Ingestion;
 using Metrica.Ingestion.Parsing;
 using Metrica.Messaging;
@@ -13,7 +14,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 
 builder.AddServiceDefaults();
-builder.AddDevelopmentIdentity();
+builder.AddServiceAuthentication(ApiAudiences.Ingestion);   // token firmati da identity; identita' fissa solo con Dev:UserId in Development (DEC-008)
 
 builder.Services.AddNatsMessaging(builder.Configuration);
 
