@@ -25,6 +25,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Metrica.Gateway\Metrica.Gateway.csproj" />
+    <ProjectReference Include="..\..\..\..\..\tests\Metrica.TestInfrastructure\Metrica.TestInfrastructure.csproj" />
   </ItemGroup>
 
 </Project>

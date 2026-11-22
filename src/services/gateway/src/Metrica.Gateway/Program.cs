@@ -13,6 +13,9 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 
 builder.AddServiceDefaults();
 
+// BFF (DEC-002): sezioni Auth e Bff obbligatorie e valide (avvio fallito altrimenti), sessione in memoria, client OIDC riservato.
+builder.AddBff();
+
 // REQ-034: a livello Information YARP registra l'URL di destinazione, query string compresa, che puo' contenere dati personali.
 // La regola e' di codice (dopo quelle di configurazione, che quindi non la riabilitano).
 builder.Logging.AddFilter("Yarp.ReverseProxy", LogLevel.Warning);
@@ -46,7 +49,11 @@ app.Use((context, next) =>
     return next(context);
 });
 
+// Autenticazione dopo i middleware esistenti (limite del corpo, userId): gestisce anche il ritorno OIDC /api/bff/signin-oidc.
+app.UseAuthentication();
+
 app.MapServiceDefaults();
+app.MapBff();
 app.MapReverseProxy();
 
 app.Run();

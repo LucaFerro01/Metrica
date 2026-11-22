@@ -16,7 +16,7 @@ public sealed class IsolationTests
     ];
 
     [Fact]
-    public void Project_ReferencesOnlyYarpAndServiceDefaults()
+    public void Project_ReferencesOnlyYarpOpenIdConnectAndServiceDefaults()
     {
         var project = XDocument.Load(Path.Combine(ServicePaths.ProjectDirectory, "Metrica.Gateway.csproj"));
 
@@ -26,7 +26,8 @@ public sealed class IsolationTests
             .Select(e => Path.GetFileNameWithoutExtension(((string)e.Attribute("Include")!).Replace('\\', '/')))
             .ToList();
 
-        Assert.Equal(["Yarp.ReverseProxy"], packages);
+        // T08: il gateway e' anche client OIDC (BFF): unico pacchetto in piu' il gestore OpenIdConnect di ASP.NET Core.
+        Assert.Equal(["Microsoft.AspNetCore.Authentication.OpenIdConnect", "Yarp.ReverseProxy"], packages.Order(StringComparer.Ordinal));
         Assert.Equal(["Metrica.ServiceDefaults"], projects);
         Assert.Equal("Microsoft.NET.Sdk.Web", (string?)project.Root!.Attribute("Sdk"));
     }
@@ -41,6 +42,7 @@ public sealed class IsolationTests
         var libraries = document.RootElement.GetProperty("libraries").EnumerateObject().Select(l => l.Name).ToList();
 
         Assert.Contains(libraries, l => l.StartsWith("Yarp.ReverseProxy/", StringComparison.Ordinal));
+        Assert.Contains(libraries, l => l.StartsWith("Microsoft.AspNetCore.Authentication.OpenIdConnect/", StringComparison.Ordinal));
         Assert.Contains(libraries, l => l.StartsWith("Metrica.ServiceDefaults/", StringComparison.Ordinal));
         foreach (var fragment in ForbiddenFragments)
         {

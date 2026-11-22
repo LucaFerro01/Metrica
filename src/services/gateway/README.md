@@ -2,10 +2,10 @@
 
 Punto d'ingresso unico verso i servizi (YARP). **Non contiene logica di business né database.**
 
-- **Responsabilità:** routing `/api/<servizio>/...`, confine di sicurezza sull'identità del client, limite del corpo delle richieste. Previsti più avanti: validazione dei token, rate limiting, CORS, inoltro del webhook di Strava a `ingestion`.
+- **Responsabilità:** routing `/api/<servizio>/...`, confine di sicurezza sull'identità del client, limite del corpo delle richieste e **BFF**: client OIDC riservato di `identity` con sessione in memoria (vedi «Sessione BFF»). Previsti più avanti (T09): rotte protette dalla sessione, token ai servizi, intestazione anti-CSRF; poi rate limiting, inoltro del webhook di Strava a `ingestion`.
 - **Dati posseduti:** nessuno.
 - **Eventi:** nessuno (nessuna dipendenza da NATS né da `Metrica.Messaging`).
-- **Dipendenze:** solo `Yarp.ReverseProxy` e `Metrica.ServiceDefaults` (correlationId, `/health/live`, telemetria, log JSON).
+- **Dipendenze:** solo `Yarp.ReverseProxy`, `Microsoft.AspNetCore.Authentication.OpenIdConnect` (client OIDC del BFF, T08) e `Metrica.ServiceDefaults` (correlationId, `/health/live`, telemetria, log JSON).
 - **Stato:** walking skeleton implementato (T14).
 
 Vedi [`ARCHITECTURE/01-services.md`](../../../ARCHITECTURE/01-services.md).
@@ -82,7 +82,7 @@ I backend ricavano l'utente solo dal proprio principal; il gateway non aggiunge 
 
 `appsettings.json`: Kestrel **solo** su `http://localhost:5080` (DEC-009: il gateway ascolta su `localhost`, i servizi su `127.0.0.1`;
 mai `0.0.0.0`), `Gateway:MaxRequestBodyBytes` e la sezione `ReverseProxy` (rotte e cluster, indirizzi `127.0.0.1:5081` e `127.0.0.1:5082`).
-`AllowedHosts` è `*` (limite noto: nessuna restrizione dell'`Host`; ristretto a `localhost;127.0.0.1` fermerebbe il DNS rebinding, non il CSRF). In `Development`, con l'identità fissa dei servizi, un form cross-site (multipart, senza preflight) verso `http://localhost:5080` è accettato e `ingestion` dichiara `DisableAntiforgery()`: nessuna mitigazione presente oggi (servirebbero un controllo di `Origin` e/o un token anti-falsificazione, oppure un'identità reale con token Bearer **[Ipotesi]**). Nessun `appsettings.Development.json`: non c'è nulla di specifico dell'ambiente, né segreti né identità di sviluppo (il gateway non autentica: l'identità la fornisce ogni servizio). Il dev server di Vite
+`AllowedHosts` è `*` (limite noto: nessuna restrizione dell'`Host`; ristretto a `localhost;127.0.0.1` fermerebbe il DNS rebinding, non il CSRF). In `Development`, con l'identità fissa dei servizi, un form cross-site (multipart, senza preflight) verso `http://localhost:5080` è accettato e `ingestion` dichiara `DisableAntiforgery()`: nessuna mitigazione presente oggi (servirebbero un controllo di `Origin` e/o un token anti-falsificazione, oppure un'identità reale con token Bearer **[Ipotesi]**). `appsettings.Development.json` (T08) contiene solo `Auth` e `Bff` con i valori di sviluppo (secret `dev_only_gateway_secret`); nessuna identità di sviluppo fissa (l'identità la dà la sessione). Il dev server di Vite
 inoltra `/api` al gateway. Per ridefinire un indirizzo: `ReverseProxy:Clusters:<ingestion|activities>:Destinations:primary:Address`.
 
 ## Salute
@@ -94,3 +94,41 @@ il processo è vivo: il gateway non ha database e non sonda i backend, la cui sa
 
 `dotnet test src/services/gateway/tests/Metrica.Gateway.Tests`: server di prova veri su loopback con porta effimera al posto dei servizi
 (nessun contenitore, nessun servizio reale; le porte 5080-5082 non si usano).
+
+## Sessione BFF (T08)
+
+Il gateway è il client OIDC riservato `metrica-gateway` di `identity` (DEC-002): codice + PKCE, token **solo sul server**, al browser un
+cookie opaco. Le rotte `/api/ingestion` e `/api/activities` non richiedono ancora la sessione (T09).
+
+- **Endpoint** (tutti sotto `/api/bff`): `GET /login?next=` (avvia l'accesso; `next` solo percorso locale: inizia con `/`, non con `//` né
+  `/\`, nessun carattere di controllo, altrimenti 400 `urn:metrica:problem:invalid-next` senza contattare il provider; predefinito `/`),
+  `GET /signin-oidc` (ritorno del provider, gestito dal middleware; poi redirect a `next`; un errore del provider porta a `/` senza
+  sessione), `POST /logout` (revoca il refresh token della sessione su `identity` con chiamata back-channel, un errore è tollerato e
+  registrato senza dati; rimuove la sessione e il cookie; 204), `GET /session` (200 `{ userId, displayName }` dai claim `sub` e `name`,
+  oppure 401 a corpo vuoto).
+- **Cookie `metrica.session`:** `HttpOnly`, `SameSite=Lax`, `Secure` se la richiesta è https, se `X-Forwarded-Proto: https` arriva da un
+  chiamante di loopback (proxy di sviluppo o terminatore TLS locale) o se `Bff:PublicOrigin` è https. Il valore è l'identificativo di
+  sessione: 256 bit casuali in base64url (43 caratteri), nient'altro. Scadenza assoluta `Bff:Session:AbsoluteDays` (non scorrevole).
+  Non si usa il middleware delle intestazioni inoltrate perché riscriverebbe lo schema anche verso i servizi (confine di sicurezza).
+- **Archivio delle sessioni:** in memoria (`ITicketStore`); oltre `Bff:Session:MaxSessions` si espellono le più vecchie; riavviare il
+  gateway perde le sessioni (nuovo accesso). Access e refresh token stanno in un oggetto immutabile per sessione, sostituito per intero a
+  ogni rinnovo; nel biglietto restano solo `sub` e `name`.
+- **Limiti noti dell'archivio:** `MaxSessions` espelle le sessioni **più vecchie**: un utente con un account può ripetere `GET /login` per espellere le sessioni altrui (accettato, limite alto e login che richiede credenziali). Il refresh token di una sessione espulsa, scaduta in modo assoluto o sostituita da un nuovo login (cookie `metrica.session` preesistente: la vecchia sessione si rimuove, l'id è nuovo) **non viene revocato**: scade da solo (14 giorni).
+- **Cookie e `Bff:PublicOrigin` http:** fuori da Development con `Bff:PublicOrigin` http il cookie di sessione **non è `Secure`** (salvo richieste https o `X-Forwarded-Proto: https` da loopback); all'avvio il gateway registra un Warning (senza valori). `X-Forwarded-Proto` da un chiamante non di loopback è ignorato.
+- **Cookie di correlazione e di nonce** del client OIDC: `SameSite=Lax`, `Secure` come sopra (DEC-017).
+- **Configurazione OIDC senza discovery** (`BffOidcConfigurationManager`, DEC-006/DEC-019): issuer `Auth:Issuer`; endpoint di autorizzazione
+  pubblico `Auth:Issuer` + `/connect/authorize`; token e revoca interni `Auth:BackchannelAddress` + `/connect/token` e `/connect/revocation`;
+  chiavi dal `JwksConfigurationManager`. `redirect_uri` = `Bff:PublicOrigin` + `/api/bff/signin-oidc`, mai ricavato da `Host`.
+  Scope: `openid profile offline_access activities ingestion`.
+- **Canale interno** (DEC-022): se `Auth:BackchannelAddress` è `http` (solo loopback fuori da Development) le chiamate interne di token e
+  revoca portano `X-Forwarded-Proto: https`.
+- **Rinnovo** (`ISessionTokenProvider`/`SessionTokenProvider`): l'access token si rinnova col refresh token quando scade entro
+  `Bff:Session:RefreshLeadSeconds`, con **una sola richiesta di rinnovo per sessione** (semaforo per sessione, ripulito con la sessione): con
+  la rotazione un secondo scambio dello stesso refresh token sarebbe letto come riuso e revocherebbe l'autorizzazione. Se `identity` rifiuta
+  (4xx) la sessione è rimossa e il risultato è `null`; se è irraggiungibile la sessione resta e si inoltra il token solo se non è scaduto.
+- **Rinnovo e revoca non dipendono dal client:** le chiamate a `identity` che cambiano stato (rinnovo con rotazione, revoca) non usano `RequestAborted` (tetto: timeout di 10 s del client HTTP): se il client abortisce a metà, il refresh token ruotato viene comunque salvato e, al logout, la sessione viene comunque rimossa. Solo l'attesa sul semaforo dipende dalla richiesta (al logout al massimo 15 s). Solo 400/401 di identity (`invalid_grant`, `invalid_client`) rimuovono la sessione; 408, 429, altri 4xx, 5xx e timeout lasciano la sessione e dopo un insuccesso non si ritenta per `Bff:Session:RefreshRetrySeconds` (predefinito 5, 0-300), così N richieste non attendono N tentativi in serie. Il canale interno non usa il proxy di sistema né segue redirect.
+- **Configurazione** (`Auth` e `Bff`, obbligatorie e valide: avvio fallito con un messaggio che nomina la chiave, mai il valore; il secret non
+  è mai registrato): `Bff:{PublicOrigin, ClientId, ClientSecret, Session:{AbsoluteDays, RefreshLeadSeconds, MaxSessions, RefreshRetrySeconds}}`. Fuori da
+  Development `Auth:BackchannelAddress` deve essere https o di loopback (DEC-020). `Gateway:*` è invariata.
+- **Log:** mai token, codici, `state`, secret né identificativo di sessione (i log di autenticazione sono tenuti a Warning da ServiceDefaults).
+- **Test:** `--filter Category=Bff` con un provider OIDC finto in processo (`FakeOidcProvider`), senza Docker.

@@ -155,6 +155,58 @@ public sealed class ConfigurationFileTests
     }
 
     [Fact]
+    public void DevelopmentSettings_DeclareTheAuthAndBffSectionsWithTheDevelopmentValues()
+    {
+        var settings = AppSettings.Read("appsettings.Development.json");
+
+        Assert.Equal("http://localhost:5173/api/identity", settings.String("Auth", "Issuer"));
+        Assert.Equal("http://127.0.0.1:5083", settings.String("Auth", "BackchannelAddress"));
+        Assert.Equal("http://localhost:5173", settings.String("Bff", "PublicOrigin"));
+        Assert.Equal("metrica-gateway", settings.String("Bff", "ClientId"));
+        Assert.Equal("dev_only_gateway_secret", settings.String("Bff", "ClientSecret"));
+        Assert.True(settings.TryGet(out var session, "Bff", "Session"));
+        Assert.Equal(14, session.GetProperty("AbsoluteDays").GetInt32());
+        Assert.Equal(60, session.GetProperty("RefreshLeadSeconds").GetInt32());
+        Assert.Equal(10_000, session.GetProperty("MaxSessions").GetInt32());
+    }
+
+    [Fact]
+    public void BaseSettings_CarryNoAuthOrBffValues_SoOutsideDevelopmentTheyMustBeProvided()
+    {
+        var settings = AppSettings.Read("appsettings.json");
+
+        Assert.False(settings.TryGet(out _, "Auth"), "appsettings.json: Auth e' solo di sviluppo o dell'ambiente.");
+        Assert.False(settings.TryGet(out _, "Bff"), "appsettings.json: Bff e' solo di sviluppo o dell'ambiente.");
+    }
+
+    [Fact]
+    public void EverySecretLikeValueInTheFiles_IsADevOnlyValue()
+    {
+        foreach (var file in ServicePaths.AppSettingsFiles())
+        {
+            var name = Path.GetFileName(file);
+            var settings = AppSettings.Read(name);
+            foreach (var (key, value) in Flatten(settings.Root, string.Empty))
+            {
+                if (key.Contains("Secret", StringComparison.OrdinalIgnoreCase)
+                    || key.Contains("Password", StringComparison.OrdinalIgnoreCase)
+                    || key.Contains("Token", StringComparison.OrdinalIgnoreCase)
+                    || key.Contains("Key", StringComparison.OrdinalIgnoreCase))
+                {
+                    Assert.True(value.StartsWith("dev_only_", StringComparison.Ordinal), $"{name}: {key} deve essere un valore dev_only_*.");
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<(string Key, string Value)> Flatten(JsonElement element, string prefix) => element.ValueKind switch
+    {
+        JsonValueKind.Object => element.EnumerateObject().SelectMany(p => Flatten(p.Value, prefix.Length == 0 ? p.Name : prefix + ":" + p.Name)),
+        JsonValueKind.String => [(prefix, element.GetString()!)],
+        _ => [],
+    };
+
+    [Fact]
     public void NoConnectionStrings_NoSecrets_NoDevelopmentIdentity()
     {
         foreach (var file in ServicePaths.AppSettingsFiles())

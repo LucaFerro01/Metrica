@@ -1,10 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <!-- Servizio gateway: punto d'ingresso unico (YARP). Nessuna logica di business, nessun database, nessuna messaggistica:
-       le sole dipendenze sono YARP e ServiceDefaults (correlationId, health, telemetria). -->
+  <!-- Servizio gateway: punto d'ingresso unico (YARP) e BFF (client OIDC riservato con sessione in memoria). Nessuna logica di
+       business, nessun database, nessuna messaggistica: le sole dipendenze sono YARP, il gestore OpenIdConnect di ASP.NET Core e
+       ServiceDefaults (correlationId, health, telemetria). -->
 
   <ItemGroup>
     <PackageReference Include="Yarp.ReverseProxy" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Test di unita' di BffCookieBuilder, SessionTokens e del gestore del canale interno. -->
+    <InternalsVisibleTo Include="Metrica.Gateway.Tests" />
   </ItemGroup>
 
   <ItemGroup>
