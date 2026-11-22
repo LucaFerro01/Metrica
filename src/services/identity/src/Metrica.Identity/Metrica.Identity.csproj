@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Servizio identity: utenti (ASP.NET Core Identity), server OAuth/OIDC (OpenIddict, T06), collegamento Strava (T07),
+       modello dati (schema "identity") e cifratura dei token di terzi (TokenProtector). L'host espone gli endpoint degli
+       account (/account/*), il server OIDC (/connect/*, /.well-known/*), health e, in Development, openapi. -->
+  <PropertyGroup>
+    <!-- Segreti locali di sviluppo (dotnet user-secrets): client id/secret di Strava e simili, mai nel repository. -->
+    <UserSecretsId>metrica-identity-4b1f2c7e-6a0d-4d53-9a8e-3f5b1c2d7e90</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
+    <PackageReference Include="OpenIddict.AspNetCore" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="EFCore.NamingConventions" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <!-- Solo strumenti di progettazione (dotnet ef): non deve propagarsi ai progetti che referenziano il servizio. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\shared\contracts\Metrica.Contracts\Metrica.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\..\shared\ServiceDefaults\Metrica.ServiceDefaults\Metrica.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\..\..\shared\Messaging\Metrica.Messaging\Metrica.Messaging.csproj" />
+  </ItemGroup>
+
+</Project>
