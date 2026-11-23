@@ -183,13 +183,6 @@ internal static class BffExtensions
                 };
                 options.Events.OnTicketReceived = context =>
                 {
-                    // Un cookie di sessione preesistente (login ripetuto) non resta orfano: la vecchia sessione si rimuove, l'id e' nuovo.
-                    // Il suo refresh token NON si revoca (vedi README).
-                    if (SessionKey.TryParse(context.Request.Cookies[SessionCookieName], out var previous))
-                    {
-                        context.HttpContext.RequestServices.GetRequiredService<SessionStore>().Remove(previous);
-                    }
-
                     // In sessione restano solo `sub` (UUID, come lo vogliono i servizi) e `name`: il resto dell'id_token no.
                     var sub = context.Principal?.FindFirst("sub")?.Value;
                     if (!Guid.TryParse(sub, out var userId) || userId == Guid.Empty)
@@ -202,6 +195,13 @@ internal static class BffExtensions
                         context.HandleResponse();
                         context.Response.Redirect("/");
                         return Task.CompletedTask;
+                    }
+
+                    // Solo dopo la validazione di `sub` (un id_token difettoso non deve toccare la sessione esistente): un cookie di sessione preesistente (login ripetuto) non resta orfano: la vecchia sessione si rimuove, l'id e' nuovo.
+                    // Il suo refresh token NON si revoca (vedi README).
+                    if (SessionKey.TryParse(context.Request.Cookies[SessionCookieName], out var previous))
+                    {
+                        context.HttpContext.RequestServices.GetRequiredService<SessionStore>().Remove(previous);
                     }
 
                     var identity = new ClaimsIdentity(OidcScheme, "name", ClaimsIdentity.DefaultRoleClaimType);
@@ -278,6 +278,13 @@ internal static class BffExtensions
                 // Il logout non dipende da RequestAborted: se il client abortisce a meta' la sessione va rimossa comunque. Se un rinnovo
                 // e' in corso si attende (al massimo il suo timeout): il refresh token da revocare e' l'ultimo emesso.
                 var acquired = await entry.RefreshGate.WaitAsync(TimeSpan.FromSeconds(15), CancellationToken.None);
+                if (!acquired)
+                {
+                    // Nessun dato: il refresh token non viene revocato (resta valido fino alla scadenza), la sessione si rimuove comunque.
+                    context.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("Metrica.Gateway.Bff")
+                        .LogWarning("Logout senza revoca: rinnovo in corso oltre l'attesa massima.");
+                }
+
                 try
                 {
                     if (acquired && entry.Tokens.RefreshToken is { } refresh)

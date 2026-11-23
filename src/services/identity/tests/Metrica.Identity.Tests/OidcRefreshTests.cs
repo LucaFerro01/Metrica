@@ -193,6 +193,9 @@ public sealed class OidcRefreshTests(TimescaleFixture db, NatsFixture nats)
             ["scope"] = "ingestion activities",
         });
         Assert.Equal(400, wider.Code);
+
+        // Il rifiuto avviene prima del SignIn: il refresh token non e' stato riscattato e vale ancora.
+        Assert.Equal(200, (await OidcFlow.RefreshAsync(anonymous, first.RefreshToken)).Code);
     }
 
     private static List<string> AudiencesOf(System.Text.Json.JsonElement payload) =>
