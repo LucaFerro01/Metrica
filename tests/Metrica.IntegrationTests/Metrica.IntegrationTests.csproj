@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Test di integrazione end-to-end (T15): contenitori reali (TimescaleDB, NATS) e i tre servizi reali in processo su Kestrel
-       con porta effimera. I tre Program sono tipi omonimi in assembly diversi: gli alias distinguono le tre
+  <!-- Test di integrazione end-to-end (T15): contenitori reali (TimescaleDB, NATS) e i quattro servizi reali in processo su Kestrel
+       (identity, ingestion, activities, gateway). I quattro Program sono tipi omonimi in assembly diversi: gli alias distinguono le quattro
        referenze (extern alias nei file degli host). -->
 
   <PropertyGroup>
@@ -35,12 +35,13 @@
     <ProjectReference Include="..\..\src\services\ingestion\src\Metrica.Ingestion\Metrica.Ingestion.csproj" Aliases="IngestionApp" />
     <ProjectReference Include="..\..\src\services\activities\src\Metrica.Activities\Metrica.Activities.csproj" Aliases="ActivitiesApp" />
     <ProjectReference Include="..\..\src\services\gateway\src\Metrica.Gateway\Metrica.Gateway.csproj" Aliases="GatewayApp" />
+    <ProjectReference Include="..\..\src\services\identity\src\Metrica.Identity\Metrica.Identity.csproj" Aliases="IdentityApp" />
     <ProjectReference Include="..\..\src\shared\contracts\Metrica.Contracts\Metrica.Contracts.csproj" />
     <ProjectReference Include="..\..\src\shared\Messaging\Metrica.Messaging\Metrica.Messaging.csproj" />
     <ProjectReference Include="..\Metrica.TestInfrastructure\Metrica.TestInfrastructure.csproj" />
   </ItemGroup>
 
-  <!-- Ogni servizio legge appsettings*.json dalla cartella dei binari (content root = AppContext.BaseDirectory): con tre servizi nello
+  <!-- Ogni servizio legge appsettings*.json dalla cartella dei binari (content root = AppContext.BaseDirectory): con quattro servizi nello
        stesso processo i file omonimi si sovrascriverebbero in modo dipendente dall'ordine di build. Non si copiano: gli host
        caricano i file REALI di ciascun servizio dal repository (vedi ServiceConfiguration). -->
   <Target Name="DropServiceAppSettings" AfterTargets="GetCopyToOutputDirectoryItems">

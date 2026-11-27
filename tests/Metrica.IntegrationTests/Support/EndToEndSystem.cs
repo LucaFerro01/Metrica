@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
@@ -18,55 +19,94 @@ internal sealed record SystemOptions
 
     /// <summary>Impostazioni aggiuntive di ingestion.</summary>
     public IReadOnlyDictionary<string, string> Ingestion { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Impostazioni aggiuntive di identity (ad esempio <c>Identity:Lockout:Minutes</c>, <c>Identity:RateLimit:PermitPerMinute</c>).</summary>
+    public IReadOnlyDictionary<string, string> Identity { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Impostazioni aggiuntive del gateway (ad esempio <c>Bff:Session:RefreshLeadSeconds</c>).</summary>
+    public IReadOnlyDictionary<string, string> Gateway { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Se vero (predefinito) lo scenario parte con un utente reale registrato e con la sessione aperta
+    /// (<see cref="EndToEndSystem.Session"/>, <see cref="EndToEndSystem.UserId"/>); se falso la sessione esiste ma e' anonima.
+    /// </summary>
+    public bool SignInDefaultUser { get; init; } = true;
 }
 
 /// <summary>
-/// Lo scenario di un test: contenitori reali (TimescaleDB, NATS della fixture) e i TRE servizi reali in processo su Kestrel con
-/// porta effimera, il gateway con le destinazioni YARP sovrascritte con gli indirizzi reali degli altri due.
+/// Lo scenario di un test: contenitori reali (TimescaleDB, NATS della fixture) e i QUATTRO servizi reali in processo su Kestrel
+/// (identity, ingestion, activities con porta effimera; il gateway su una porta preallocata, perche' l'issuer dei token e l'origine
+/// pubblica la contengono), il gateway con le destinazioni YARP sovrascritte con gli indirizzi reali degli altri tre.
 /// </summary>
 /// <remarks>
 /// <para><b>Isolamento.</b> La collection xUnit non e' parallela e ogni scenario parte da uno stato noto: NATS riavviato se
-/// fermo, consumatore durevole cancellato, <c>EVENTS</c> e <c>DLQ</c> svuotati, tabelle dei due schemi con <c>TRUNCATE</c>
-/// (come superutente, prima di avviare gli host). L'utente di sviluppo dei servizi (<see cref="UserId"/>) e' nuovo a ogni
-/// scenario e i file hanno contenuto proprio (seme = GUID), quindi nemmeno lo stato residuo di un test fallito puo' influenzare
-/// gli altri. Alla fine gli host si fermano per primi, poi NATS viene ripristinato e svuotato.</para>
+/// fermo, consumatore durevole cancellato, <c>EVENTS</c> e <c>DLQ</c> svuotati, tabelle di ingestion e activities con
+/// <c>TRUNCATE</c> (come superutente, prima di avviare gli host). Lo schema <c>identity</c> NON si azzera: l'utente dello scenario
+/// (<see cref="UserId"/>, registrato davvero con email casuale unica) e' nuovo a ogni scenario e i file hanno contenuto proprio
+/// (seme = GUID), quindi nemmeno lo stato residuo di un test fallito puo' influenzare gli altri. Alla fine gli host si fermano
+/// per primi, poi NATS viene ripristinato e svuotato.</para>
 /// <para><b>Configurazione.</b> Ogni servizio riceve i propri appsettings REALI (vedi <see cref="ServiceConfiguration"/>), le
-/// stringhe di connessione del RUOLO vero (<c>ingestion_svc</c>, <c>activities_svc</c>), l'URL del NATS della fixture,
-/// <c>Dev:UserId</c> proprio (impostato con <c>UseSetting</c>: non e' piu' nei file reali, DEC-008) e <c>Kestrel:Endpoints:Http:Url = http://127.0.0.1:0</c>: mai le porte 5080-5082 ne' lo stack di compose.</para>
+/// stringhe di connessione del RUOLO vero (<c>identity_svc</c>, <c>ingestion_svc</c>, <c>activities_svc</c>), l'URL del NATS
+/// della fixture e <c>Kestrel:Endpoints:Http:Url = http://127.0.0.1:0</c> (il gateway la porta preallocata): mai le porte
+/// 5080-5083 ne' lo stack di compose. NESSUN <c>Dev:UserId</c>: con <c>Dev:UserId</c> lo schema JWT dei due servizi non
+/// esisterebbe. Il test sceglie la chiave di firma (<see cref="Tokens"/>) e la passa a identity
+/// (<c>Identity:SigningKeyPem</c>): i token creati dal test sono validi per ingestion e activities, che leggono il JWKS di
+/// identity. Con <c>Identity:Tokens:AccessTokenSeconds = 5</c>, <c>Auth:ClockSkewSeconds = 0</c> e
+/// <c>Bff:Session:RefreshLeadSeconds = 1</c> il rinnovo dei token avviene davvero durante gli scenari. Issuer e
+/// <c>Bff:PublicOrigin</c> hanno la porta del gateway (<c>http://localhost:porta</c>: DEC-006, origine pubblica distinta
+/// dall'indirizzo interno).</para>
 /// </remarks>
 internal sealed class EndToEndSystem : IAsyncDisposable
 {
     private readonly List<PrivacyProbes> _probes = [];
+    private readonly List<BrowserSession> _browsers = [];
     private readonly NatsConnection _connection;
+    private readonly int _gatewayPort;
 
     private EndToEndSystem(
-        TimescaleFixture db, NatsFixture nats, Guid userId, LogSink logs, NatsConnection connection,
-        IngestionService ingestion, ActivitiesService activities, GatewayService gateway)
+        TimescaleFixture db, NatsFixture nats, LogSink logs, NatsConnection connection, TestTokenIssuer tokens, int gatewayPort,
+        IdentityService identity, IngestionService ingestion, ActivitiesService activities, GatewayService gateway)
     {
         DbFixture = db;
         Nats = nats;
-        UserId = userId;
         Logs = logs;
         _connection = connection;
+        Tokens = tokens;
+        _gatewayPort = gatewayPort;
+        Identity = identity;
         Ingestion = ingestion;
         Activities = activities;
         Gateway = gateway;
         Db = new Database(db);
         NatsProbe = new NatsProbe(new NatsJSContext(connection));
-        GatewayClient = new ServiceClient(gateway.Address);
         IngestionClient = new ServiceClient(ingestion.Address);
         ActivitiesClient = new ServiceClient(activities.Address);
-        Api = new GatewayApi(GatewayClient);
+        Session = NewBrowser();
+        Api = new GatewayApi(Session);
     }
 
     public TimescaleFixture DbFixture { get; }
 
     public NatsFixture Nats { get; }
 
-    /// <summary>Identita' di sviluppo dei servizi di questo scenario (<c>Dev:UserId</c>).</summary>
-    public Guid UserId { get; }
+    /// <summary>Utente reale dello scenario (registrato con email casuale): e' quello di <see cref="Session"/> (vuoto se <see cref="SystemOptions.SignInDefaultUser"/> e' falso).</summary>
+    public Guid UserId => Session.UserId;
+
+    /// <summary>
+    /// Emittente dei token di prova: la sua chiave e' quella di firma di identity, quindi i suoi token sono validi per ingestion
+    /// e activities (audience <c>ApiAudiences.*</c>).
+    /// </summary>
+    public TestTokenIssuer Tokens { get; }
+
+    /// <summary>Origine pubblica (<c>Bff:PublicOrigin</c>): <c>http://localhost:porta-del-gateway</c>.</summary>
+    public string PublicOrigin => $"http://localhost:{_gatewayPort}";
+
+    /// <summary>Issuer dei token (<c>Auth:Issuer</c>): <c>&lt;origine pubblica&gt;/api/identity</c>.</summary>
+    public string Issuer => Tokens.Issuer;
 
     public LogSink Logs { get; }
+
+    public IdentityService Identity { get; }
 
     public IngestionService Ingestion { get; }
 
@@ -78,45 +118,102 @@ internal sealed class EndToEndSystem : IAsyncDisposable
 
     public NatsProbe NatsProbe { get; }
 
+    /// <summary>Chiamate di upload e lettura attraverso il gateway con la sessione dello scenario.</summary>
     public GatewayApi Api { get; }
 
-    public ServiceClient GatewayClient { get; }
+    /// <summary>Il browser dello scenario (utente reale con sessione aperta, salvo <see cref="SystemOptions.SignInDefaultUser"/> falso).</summary>
+    public BrowserSession Session { get; }
 
+    /// <summary>Client diretto di ingestion (senza gateway): serve un <c>Authorization: Bearer</c>, vedi <see cref="TokenHeader"/>.</summary>
     public ServiceClient IngestionClient { get; }
 
+    /// <summary>Client diretto di activities (senza gateway): serve un <c>Authorization: Bearer</c>, vedi <see cref="TokenHeader"/>.</summary>
     public ServiceClient ActivitiesClient { get; }
+
+    /// <summary>Un nuovo browser (cookie propri, nessun accesso) con email e password casuali: per scenari con piu' utenti o sessioni.</summary>
+    public BrowserSession NewBrowser(string? email = null, string? password = null, string? displayName = null)
+    {
+        var browser = new BrowserSession(Gateway.Address, PublicOrigin, email, password, displayName);
+        _browsers.Add(browser);
+        return browser;
+    }
+
+    /// <summary>Un nuovo utente reale con la sessione aperta (registrazione e accesso del gateway).</summary>
+    public async Task<BrowserSession> NewSignedInBrowserAsync() => await NewBrowser().RegisterAndSignInAsync();
+
+    /// <summary>Intestazione <c>Authorization: Bearer</c> con un access token di prova firmato con la chiave vera di identity.</summary>
+    public (string Name, string Value) TokenHeader(Guid userId, string audience, TimeSpan? lifetime = null) =>
+        ("Authorization", "Bearer " + Tokens.Create(userId, audience, lifetime));
 
     public static async Task<EndToEndSystem> StartAsync(TimescaleFixture db, NatsFixture nats, SystemOptions? options = null)
     {
         options ??= new SystemOptions();
-        var userId = Guid.NewGuid();
         var logs = new LogSink();
 
-        // 1. Stato noto di NATS e del database PRIMA di avviare gli host.
-        await nats.EnsureRunningAsync();
-        var connection = new NatsConnection(new NatsOpts { Url = nats.Url, MaxReconnectRetry = -1 });
+        // La porta del gateway si sceglie PRIMA di tutto: issuer e origine pubblica la contengono e identity registra i
+        // redirect URI con essa.
+        var gatewayPort = FreePortAllocator.Allocate(1)[0];
+        var publicOrigin = $"http://localhost:{gatewayPort}";
+        var issuer = publicOrigin + "/api/identity";
+        var tokens = new TestTokenIssuer(issuer: issuer);
+
+        NatsConnection? connection = null;
+        IdentityService? identity = null;
         IngestionService? ingestion = null;
         ActivitiesService? activities = null;
         GatewayService? gateway = null;
         EndToEndSystem? system = null;
         try
         {
+            // 1. Stato noto di NATS e del database PRIMA di avviare gli host.
+            await nats.EnsureRunningAsync();
+            connection = new NatsConnection(new NatsOpts { Url = nats.Url, MaxReconnectRetry = -1 });
             var js = new NatsJSContext(connection);
             // Gli stream possono mancare (primo scenario, oppure un test ha fermato NATS): li crea lo stesso componente dei servizi.
             await new NatsStreamsInitializer(js, NullLogger<NatsStreamsInitializer>.Instance).EnsureStreamsAsync(CancellationToken.None);
             await new NatsProbe(js).ResetAsync();
             await new Database(db).ResetAsync();
 
-            // 2. I tre servizi, uno alla volta (l'avvio concorrente di piu' WebApplicationFactory nello stesso processo non e' provato).
+            // 2. I quattro servizi, uno alla volta (l'avvio concorrente di piu' WebApplicationFactory nello stesso processo non e'
+            //    provato): identity per primo (gli altri leggono le sue chiavi), il gateway per ultimo.
+            var identitySettings = ServiceConfiguration.Load("identity", "Metrica.Identity");
+            RemoveKeysUnder(identitySettings, "Identity:Gateway:RedirectUris");
+            RemoveKeysUnder(identitySettings, "Identity:Gateway:PostLogoutRedirectUris");
+            Apply(identitySettings, new Dictionary<string, string>
+            {
+                ["Kestrel:Endpoints:Http:Url"] = "http://127.0.0.1:0",
+                ["ConnectionStrings:Identity"] = PooledConnectionString(db.ConnectionStringFor("identity")),
+                ["Nats:Url"] = nats.Url,
+                ["Outbox:PollIntervalMs"] = "100",
+                ["Auth:Issuer"] = issuer,
+                // Chiavi scelte dal test (nessun archivio di sviluppo sul disco): firma = quella di `Tokens`; cifratura di codici
+                // e refresh token e cifratura dei token di terzi a parte, tutte effimere.
+                ["Identity:SigningKeyPem"] = tokens.PrivateKeyPem,
+                ["Identity:EncryptionKeyPem"] = NewRsaPem(),
+                ["Identity:TokenEncryption:CurrentKeyId"] = "test",
+                ["Identity:TokenEncryption:Keys:test"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+                // I redirect registrati dal seed del client del gateway portano la porta di questo scenario.
+                ["Identity:Gateway:RedirectUris:0"] = publicOrigin + "/api/bff/signin-oidc",
+                ["Identity:Gateway:PostLogoutRedirectUris:0"] = publicOrigin + "/",
+                ["Identity:Tokens:AccessTokenSeconds"] = "5",
+                // Limite alto: gli scenari registrano e accedono di continuo dallo stesso indirizzo (il limite basso e' un test dedicato).
+                ["Identity:RateLimit:PermitPerMinute"] = "10000",
+            });
+            Apply(identitySettings, options.Identity);
+            identity = new IdentityService(identitySettings, logs.ProviderFor("identity"));
+            identity.Launch();
+
             var ingestionSettings = ServiceConfiguration.Load("ingestion", "Metrica.Ingestion");
             Apply(ingestionSettings, new Dictionary<string, string>
             {
-                ["Dev:UserId"] = userId.ToString(),
                 ["Kestrel:Endpoints:Http:Url"] = "http://127.0.0.1:0",
                 ["ConnectionStrings:Ingestion"] = PooledConnectionString(db.ConnectionStringFor("ingestion")),
                 ["Nats:Url"] = nats.Url,
                 // Il relay legge l'outbox spesso: i test non aspettano i 500 ms predefiniti a ogni evento.
                 ["Outbox:PollIntervalMs"] = "100",
+                ["Auth:Issuer"] = issuer,
+                ["Auth:BackchannelAddress"] = identity.Address,
+                ["Auth:ClockSkewSeconds"] = "0",
             });
             Apply(ingestionSettings, options.Ingestion);
             ingestion = new IngestionService(ingestionSettings, logs.ProviderFor("ingestion"));
@@ -125,10 +222,12 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             var activitiesSettings = ServiceConfiguration.Load("activities", "Metrica.Activities");
             Apply(activitiesSettings, new Dictionary<string, string>
             {
-                ["Dev:UserId"] = userId.ToString(),
                 ["Kestrel:Endpoints:Http:Url"] = "http://127.0.0.1:0",
                 ["ConnectionStrings:Activities"] = PooledConnectionString(db.ConnectionStringFor("activities")),
                 ["Nats:Url"] = nats.Url,
+                ["Auth:Issuer"] = issuer,
+                ["Auth:BackchannelAddress"] = identity.Address,
+                ["Auth:ClockSkewSeconds"] = "0",
             });
             Apply(activitiesSettings, options.Activities);
             activities = new ActivitiesService(activitiesSettings, logs.ProviderFor("activities"));
@@ -137,19 +236,32 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             var gatewaySettings = ServiceConfiguration.Load("gateway", "Metrica.Gateway");
             // L'override sostituisce la destinazione "primary" del file reale: se non esistesse (o ce ne fossero altre) ne verrebbe
             // aggiunta una seconda e il gateway bilancerebbe anche verso l'indirizzo di sviluppo.
+            ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "identity");
             ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "ingestion");
             ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "activities");
             Apply(gatewaySettings, new Dictionary<string, string>
             {
-                ["Kestrel:Endpoints:Http:Url"] = "http://127.0.0.1:0",
+                ["Kestrel:Endpoints:Http:Url"] = $"http://127.0.0.1:{gatewayPort}",
+                ["ReverseProxy:Clusters:identity:Destinations:primary:Address"] = identity.Address,
                 ["ReverseProxy:Clusters:ingestion:Destinations:primary:Address"] = ingestion.Address,
                 ["ReverseProxy:Clusters:activities:Destinations:primary:Address"] = activities.Address,
+                ["Auth:Issuer"] = issuer,
+                ["Auth:BackchannelAddress"] = identity.Address,
+                ["Auth:ClockSkewSeconds"] = "0",
+                ["Bff:PublicOrigin"] = publicOrigin,
+                ["Bff:Session:RefreshLeadSeconds"] = "1",
             });
+            Apply(gatewaySettings, options.Gateway);
             gateway = new GatewayService(gatewaySettings, logs.ProviderFor("gateway"));
             gateway.Launch();
 
-            system = new EndToEndSystem(db, nats, userId, logs, connection, ingestion, activities, gateway);
+            system = new EndToEndSystem(db, nats, logs, connection, tokens, gatewayPort, identity, ingestion, activities, gateway);
             await system.WaitUntilReadyAsync();
+            if (options.SignInDefaultUser)
+            {
+                await system.Session.RegisterAndSignInAsync();
+            }
+
             return system;
         }
         catch
@@ -169,7 +281,9 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                             () => gateway?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => activities?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => ingestion?.DisposeAsync() ?? ValueTask.CompletedTask,
-                            () => connection.DisposeAsync(),
+                            () => identity?.DisposeAsync() ?? ValueTask.CompletedTask,
+                            () => connection?.DisposeAsync() ?? ValueTask.CompletedTask,
+                            () => { tokens.Dispose(); FreePortAllocator.Release([gatewayPort]); return ValueTask.CompletedTask; },
                         ]);
                 }
             }
@@ -192,7 +306,8 @@ internal sealed class EndToEndSystem : IAsyncDisposable
 
     /// <summary>
     /// Gli host devono essere gia' connessi a NATS (alcuni scenari fermano il server): stream creati dai due servizi, consumatore
-    /// durevole presente, relay dell'outbox in funzione, e le tre rotte di salute rispondono.
+    /// durevole presente, relay dell'outbox in funzione, e le rotte di salute dei quattro servizi rispondono (identity e' pronta
+    /// quando il client del gateway e' nel database).
     /// </summary>
     private async Task WaitUntilReadyAsync()
     {
@@ -214,7 +329,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             Eventually.Normal,
             "il relay dell'outbox di ingestion ha completato un ciclo");
 
-        foreach (var address in new[] { Ingestion.Address, Activities.Address, Gateway.Address })
+        foreach (var address in new[] { Identity.Address, Ingestion.Address, Activities.Address, Gateway.Address })
         {
             using var client = new ServiceClient(address);
             var ready = await Eventually.ValueAsync(
@@ -247,8 +362,9 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     public void Protect(PrivacyProbes probes) => _probes.Add(probes);
 
     /// <summary>
-    /// REQ-034: nessun log dei tre servizi (messaggi, valori di stato, scope, eccezioni) contiene i dati dei file e degli eventi
-    /// usati nello scenario. Verifica anche che i log non siano vuoti (altrimenti il controllo passerebbe a vuoto).
+    /// REQ-034: nessun log dei quattro servizi (messaggi, valori di stato, scope, eccezioni) contiene i dati dei file e degli eventi
+    /// usati nello scenario, ne' email e password degli utenti. Verifica anche che i log non siano vuoti (altrimenti il controllo
+    /// passerebbe a vuoto).
     /// </summary>
     public void AssertLogsContainNoPersonalData()
     {
@@ -258,6 +374,13 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             all.Merge(probes);
         }
 
+        // Email e password degli utenti dello scenario non compaiono mai nei log (identity compreso).
+        foreach (var browser in _browsers)
+        {
+            all.AddText("email di un utente dello scenario", browser.Email)
+                .AddText("password di un utente dello scenario", browser.Password, ignoreCase: false);
+        }
+
         var entries = Logs.Entries;
         Assert.True(entries.Count > 0, "Nessun log catturato: il controllo sulla privacy passerebbe a vuoto.");
         Assert.True(all.Count > 0, "Nessun dato da cercare nei log registrato dallo scenario.");
@@ -265,7 +388,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         Assert.True(findings.Count == 0, $"Dati personali nei log ({findings.Count}):\n{string.Join('\n', findings.Distinct().Take(20))}");
     }
 
-    /// <summary>Nessuna voce di livello Error o superiore nei log dei tre servizi dopo <paramref name="mark"/> (vedi <see cref="LogSink.Count"/>).</summary>
+    /// <summary>Nessuna voce di livello Error o superiore nei log dei quattro servizi dopo <paramref name="mark"/> (vedi <see cref="LogSink.Count"/>).</summary>
     public void AssertNoErrorsSince(int mark)
     {
         var errors = Logs.Since(mark).Where(e => e.Level >= Microsoft.Extensions.Logging.LogLevel.Error).ToList();
@@ -278,13 +401,14 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     public async ValueTask DisposeAsync() =>
         await DisposeAllAsync(
             [
-                () => { GatewayClient.Dispose(); return ValueTask.CompletedTask; },
+                () => { foreach (var browser in _browsers) { browser.Dispose(); } return ValueTask.CompletedTask; },
                 () => { IngestionClient.Dispose(); return ValueTask.CompletedTask; },
                 () => { ActivitiesClient.Dispose(); return ValueTask.CompletedTask; },
                 // Prima gli host (nessun consumatore vivo alla pulizia), ognuno comunque: un errore non ferma gli altri...
                 () => Gateway.DisposeAsync(),
                 () => Activities.DisposeAsync(),
                 () => Ingestion.DisposeAsync(),
+                () => Identity.DisposeAsync(),
                 // ...poi i pool (niente connessioni idle durante il reset), NATS e il suo stato, e in ogni caso la connessione.
                 () => { NpgsqlConnection.ClearAllPools(); return ValueTask.CompletedTask; },
                 async () =>
@@ -293,6 +417,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                     await NatsProbe.ResetAsync();
                 },
                 () => _connection.DisposeAsync(),
+                () => { Tokens.Dispose(); FreePortAllocator.Release([_gatewayPort]); return ValueTask.CompletedTask; },
             ]);
 
     /// <summary>
@@ -321,6 +446,23 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         else if (errors.Count > 1)
         {
             throw new AggregateException("Errori durante la pulizia dello scenario.", errors);
+        }
+    }
+
+    private static string NewRsaPem()
+    {
+        using var rsa = RSA.Create(2048);
+        return rsa.ExportPkcs8PrivateKeyPem();
+    }
+
+    /// <summary>Toglie <paramref name="prefix"/> e le chiavi sotto di esso (gli elementi di un array del file reale, che gli override sostituiscono per intero).</summary>
+    private static void RemoveKeysUnder(Dictionary<string, string> settings, string prefix)
+    {
+        foreach (var key in settings.Keys
+                     .Where(k => k.Equals(prefix, StringComparison.OrdinalIgnoreCase) || k.StartsWith(prefix + ":", StringComparison.OrdinalIgnoreCase))
+                     .ToList())
+        {
+            settings.Remove(key);
         }
     }
 

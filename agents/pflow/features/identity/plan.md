@@ -371,7 +371,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T10: Integrazione con identity: infrastruttura, scenari esistenti e AC lato accesso
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-015, REQ-018, REQ-019, REQ-020, REQ-021, REQ-025, REQ-030; AC-001…AC-007, AC-010, AC-011; DEC-016, DEC-017
 **Depends on:** T03, T06, T09
 **Tier:** strong — quattro servizi veri, flussi con cookie e redirect, confine di sicurezza.
