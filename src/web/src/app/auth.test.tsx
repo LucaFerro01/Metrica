@@ -63,8 +63,8 @@ describe('guardia delle rotte', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Accedi' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Carica un file' })).not.toBeInTheDocument();
-    // Nessuna chiamata ai dati dell'utente.
-    expect(seen.map((s) => s.path)).toEqual(['/api/bff/session']);
+    // Nessuna chiamata ai dati dell'utente: solo la sessione e, dalla pagina di accesso, i provider (T13).
+    expect(seen.map((s) => s.path)).toEqual(['/api/bff/session', '/api/identity/external/providers']);
   });
 
   it('conserva la query di una pagina profonda in `next`', async () => {
@@ -100,7 +100,8 @@ describe('guardia delle rotte', () => {
     const { router } = await mount('/accedi?next=/upload', { session: 'fetch' });
     expect(router.state.location.pathname).toBe('/accedi');
     expect(router.state.location.search).toEqual({ next: '/upload' });
-    expect(seen).toEqual([]);
+    // Nessuna sessione richiesta: l'unica chiamata è quella dei provider dell'accesso (T13).
+    expect(seen.map((s) => s.path)).toEqual(['/api/identity/external/providers']);
   });
 
   it.each(['//evil.example', '/\\evil.example', 'https://evil.example', 'javascript:alert(1)'])(

@@ -1,9 +1,9 @@
-import { Activity, Upload, type LucideIcon } from 'lucide-react';
+import { Activity, Upload, User, type LucideIcon } from 'lucide-react';
 
 export interface NavItem {
-  to: '/activities' | '/upload';
+  to: '/activities' | '/upload' | '/profilo';
   /** Chiave di traduzione dell'etichetta. */
-  labelKey: 'nav.activities' | 'nav.upload';
+  labelKey: 'nav.activities' | 'nav.upload' | 'nav.profile';
   icon: LucideIcon;
 }
 
@@ -11,4 +11,5 @@ export interface NavItem {
 export const navItems: readonly NavItem[] = [
   { to: '/activities', labelKey: 'nav.activities', icon: Activity },
   { to: '/upload', labelKey: 'nav.upload', icon: Upload },
+  { to: '/profilo', labelKey: 'nav.profile', icon: User },
 ];

@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { fulfillSession, horizontalOverflow, italianLight, SESSION_PATH } from './support';
 
 // Sessione, guardia delle rotte e uscita (T12) con tutte le chiamate `/api/*` intercettate: nessun servizio
-// reale. Girano a 375 px e a 1280 px (progetti di `playwright.config.ts`). Le pagine di accesso vere sono di T13.
+// reale. Girano a 375 px e a 1280 px (progetti di `playwright.config.ts`). Le pagine di accesso, registrazione e profilo sono in `identity-pages.spec.ts` (T13).
 
 test.use({ storageState: italianLight });
 
@@ -54,8 +54,8 @@ test.describe('senza sessione', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Accedi' })).toBeVisible();
     await expect(page.getByRole('navigation')).toHaveCount(0);
     expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-    // Dei dati dell'utente non si è chiesto nulla.
-    expect(calls.map((call) => call.path)).toEqual([SESSION_PATH]);
+    // Dei dati dell'utente non si è chiesto nulla: solo la sessione e, dalla pagina di accesso, i provider (T13).
+    expect(calls.map((call) => call.path).sort()).toEqual(['/api/identity/external/providers', SESSION_PATH].sort());
   });
 
   test('un percorso sconosciuto porta comunque all\'accesso', async ({ page }) => {

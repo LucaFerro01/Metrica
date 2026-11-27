@@ -3,6 +3,9 @@ export { bffLoginUrl, fetchSession, signOut, SignOutError, type Session } from '
 export { LoginPage } from './LoginPage';
 export { parseLoginSearch, type LoginNotice, type LoginSearch } from './loginSearch';
 export { sanitizeNext } from './next';
+export { ProfilePage } from './profile/ProfilePage';
+export { RegisterPage } from './RegisterPage';
+export { safeIdentityReturnUrl } from './returnUrl';
 export { sessionQueryKey, sessionQueryOptions } from './session';
 export { sessionGuard } from './sessionGuard';
 export { useSession } from './useSession';

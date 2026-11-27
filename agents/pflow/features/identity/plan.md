@@ -456,7 +456,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T13: Web: pagine Accedi, Registrati e Profilo
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-005, REQ-007, REQ-008, REQ-022, REQ-023; AC-001, AC-002, AC-003, AC-009, AC-010; DEC-003, DEC-018
 **Depends on:** T07, T12
 **Tier:** strong — gestione di `returnUrl` e dei redirect con `window.location.assign`, credenziali nei form.
