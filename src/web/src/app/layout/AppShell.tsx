@@ -1,5 +1,8 @@
 import { Outlet } from '@tanstack/react-router';
+import { LogOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useSession, useSessionWatcher, useSignOut } from '@/features/auth';
+import { Button } from '@/shared/ui';
 import { BottomNav } from './BottomNav';
 import { LanguageSwitch } from './LanguageSwitch';
 import { SideNav } from './SideNav';
@@ -15,6 +18,9 @@ import { ThemeToggle } from './ThemeToggle';
  */
 export function AppShell() {
   const { t } = useTranslation();
+  const session = useSession();
+  const { signOut, pending, failed } = useSignOut();
+  useSessionWatcher();
   return (
     <div className="flex min-h-dvh flex-col bg-background pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] text-foreground">
       <header className="sticky top-0 z-10 border-b border-border bg-surface pt-[env(safe-area-inset-top)]">
@@ -25,6 +31,24 @@ export function AppShell() {
             <LanguageSwitch />
           </div>
         </div>
+        {/* Utente e uscita su una riga propria: a 375 px non c'è posto accanto a tema e lingua. */}
+        <div className="flex min-h-12 items-center justify-end gap-2 border-t border-border px-4 md:px-6">
+          {session.data ? (
+            <span className="min-w-0 truncate text-sm text-muted" title={session.data.displayName}>
+              <span className="sr-only">{t('auth.user')}</span>
+              {session.data.displayName}
+            </span>
+          ) : null}
+          <Button variant="secondary" className="shrink-0" onClick={signOut} disabled={pending}>
+            <LogOut aria-hidden="true" className="size-4" />
+            {t('auth.signOut')}
+          </Button>
+        </div>
+        {failed ? (
+          <p role="alert" className="border-t border-border px-4 py-2 text-sm text-danger md:px-6">
+            {t('auth.signOutFailed')}
+          </p>
+        ) : null}
       </header>
       <div className="flex min-h-0 flex-1">
         <SideNav />

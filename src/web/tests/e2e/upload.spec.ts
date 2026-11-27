@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { horizontalOverflow, italianLight } from './support';
+import { horizontalOverflow, italianLight, mockSession } from './support';
 
 // Pagina Carica (T17) con l'API simulata: nessun servizio reale (`page.route`). Girano a 375 px e a 1280 px
 // (progetti di `playwright.config.ts`). La prova sullo stack vero è in `real-stack.spec.ts`.
@@ -13,6 +13,10 @@ const ACCEPTED = {
 };
 
 test.use({ storageState: italianLight });
+
+test.beforeEach(async ({ page }) => {
+  await mockSession(page);
+});
 
 function gpxFile(name = 'corsa.gpx') {
   return { name, mimeType: 'application/gpx+xml', buffer: Buffer.from('<gpx version="1.1"></gpx>') };

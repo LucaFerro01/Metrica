@@ -425,7 +425,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T12: Web: sessione, guardia delle rotte, intestazione CSRF
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-021, REQ-023; AC-003; DEC-003, DEC-011, DEC-012, DEC-018
 **Depends on:** T05, T09
 **Tier:** strong — sicurezza lato client (CSRF, gestione del 401, pulizia della cache tra utenti).

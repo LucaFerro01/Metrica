@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { horizontalOverflow, italianLight, reachActivityLink } from './support';
+import { fulfillSession, horizontalOverflow, italianLight, reachActivityLink, SESSION_PATH } from './support';
 
 // Elenco e dettaglio delle attività (T18) con l'API simulata: nessun servizio reale. Si intercettano solo i
 // percorsi che iniziano con /api/ (mai il glob `**/api/**`, che prenderebbe anche i moduli di Vite). Girano a
@@ -69,6 +69,7 @@ async function mockApi(page: Page, handler: (url: URL, route: Route) => Promise<
     (url) => url.pathname.startsWith('/api/'),
     async (route) => {
       const url = new URL(route.request().url());
+      if (url.pathname === SESSION_PATH) return fulfillSession(route);
       await handler(url, route);
     },
   );

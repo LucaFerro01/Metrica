@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Page, type Route } from '@playwright/test';
 
 /** Stato del browser di partenza deterministico: italiano e tema chiaro (le chiavi sono quelle di `shared`). */
 export const italianLight = {
@@ -55,4 +55,21 @@ export async function reachActivityLink(page: Page, id: string) {
     await expect(busy).toHaveCount(0);
   }
   throw new Error(`attività ${id} non trovata entro 50 pagine`);
+}
+
+/** Percorso del gateway che dice chi è in sessione (T12): ogni pagina protetta lo chiede prima di aprirsi. */
+export const SESSION_PATH = '/api/bff/session';
+
+/** Risponde a `GET /api/bff/session` con un utente in sessione (200). */
+export function fulfillSession(route: Route) {
+  return route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ userId: '11111111-1111-4111-8111-111111111111', displayName: 'Anna Rossi' }),
+  });
+}
+
+/** Intercetta SOLO la sessione, per i test che registrano poi rotte più specifiche (es. l'upload). */
+export async function mockSession(page: Page) {
+  await page.route((url) => url.pathname === SESSION_PATH, fulfillSession);
 }

@@ -1,5 +1,7 @@
 import { API_BASE, ingestionBaseUrl } from '@/shared/api/config';
+import { CSRF_HEADER, CSRF_VALUE } from '@/shared/api/csrf';
 import type { components, operations } from '@/shared/api/ingestion';
+import { notifyUnauthorized } from '@/shared/api/sessionEvents';
 
 // Invio di un file a `POST <base ingestion>/uploads` con avanzamento (REQ-026).
 //
@@ -98,6 +100,8 @@ function toProblemCode(body: unknown): ProblemCode | null {
 }
 
 function toResult(httpStatus: number, responseText: string): UploadResult {
+  // Sessione scaduta: si segnala come per ogni altra chiamata protetta (la guardia riporta all'accesso); l'esito resta un errore HTTP.
+  if (httpStatus === 401) notifyUnauthorized();
   const body = parseJson(responseText);
 
   if (httpStatus === 200 || httpStatus === 202) {
@@ -150,6 +154,7 @@ export function uploadFile(file: File, options: UploadOptions = {}): Promise<Upl
       const body = new FormData();
       body.append(FILE_FIELD, file);
       xhr.open('POST', `${ingestionBaseUrl(apiBase)}/uploads`);
+      xhr.setRequestHeader(CSRF_HEADER, CSRF_VALUE); // POST è un metodo non sicuro (DEC-011)
       xhr.responseType = 'text';
       xhr.send(body);
     } catch {

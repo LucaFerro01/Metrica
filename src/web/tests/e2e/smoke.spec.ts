@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { italianLight } from './support';
+import { fulfillSession, italianLight, SESSION_PATH } from './support';
 
 // Test di fumo (T16): redirect, navigazione per modalità di layout e assenza di scorrimento orizzontale.
 // Scritto in T16; eseguito per la prima volta in T17 (la prima esecuzione ha richiesto di restringere
@@ -18,7 +18,9 @@ test.beforeEach(async ({ page }) => {
   await page.route(
     (url) => url.pathname.startsWith('/api/'),
     (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], total: 0 }) }),
+      new URL(route.request().url()).pathname === SESSION_PATH
+        ? fulfillSession(route)
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [], total: 0 }) }),
   );
 });
 

@@ -153,5 +153,23 @@
         }
       }
     }
+  },
+  "auth": {
+    "login": {
+      "title": "Sign in",
+      "notice": {
+        "identity-logout-failed": "You are signed out, but Metrica could not also end the sign-in on this browser. On a shared computer, close the browser."
+      }
+    },
+    "user": "Signed in as",
+    "signOut": "Sign out",
+    "signOutFailed": "Could not sign out. Check your connection and try again."
+  },
+  "errors": {
+    "route": {
+      "title": "Something went wrong",
+      "description": "Could not verify your sign-in. Check your connection and try again.",
+      "retry": "Try again"
+    }
   }
 }

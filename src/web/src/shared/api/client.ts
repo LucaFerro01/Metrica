@@ -1,11 +1,18 @@
-import createClient from 'openapi-fetch';
+import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths as ActivitiesPaths } from './activities';
-import { activitiesBaseUrl, API_BASE, ingestionBaseUrl } from './config';
+import { activitiesBaseUrl, API_BASE, identityBaseUrl, ingestionBaseUrl } from './config';
+import { csrfMiddleware } from './csrf';
+import type { paths as IdentityPaths } from './identity';
 import type { paths as IngestionPaths } from './ingestion';
+import { notifyUnauthorized } from './sessionEvents';
 
-// Due istanze di openapi-fetch, una per servizio, con i tipi generati da `pnpm gen:api`
+// Tre istanze di openapi-fetch, una per servizio, con i tipi generati da `pnpm gen:api`
 // (REQ-029). Il web dialoga solo con il gateway (REQ-025). Le factory accettano la base dell'API
 // (non quella del singolo servizio) per poter essere provate con un URL assoluto.
+//
+// Tutte aggiungono l'intestazione anti-CSRF ai metodi non sicuri (DEC-011). Un 401 di `activities` e di
+// `ingestion` vuol dire sessione non più valida e si segnala (REQ-023); quello di `identity` NO: lì il 401
+// `unauthenticated` (cookie di identity scaduto) lo gestisce ogni pagina, e `invalid-credentials` non è un 401.
 
 /**
  * Chiama sempre il `fetch` globale CORRENTE, non quello catturato alla creazione del client: così un test può
@@ -22,13 +29,35 @@ export function resolveApiBase(base: string, origin: string | undefined = global
   return new URL(base === '' ? '/' : base, origin).href.replace(/\/+$/, '');
 }
 
+/** Segnala la sessione non più valida quando il servizio protetto risponde 401. */
+const unauthorizedMiddleware: Middleware = {
+  onResponse({ response }) {
+    if (response.status === 401) notifyUnauthorized();
+    return response;
+  },
+};
+
 export function createActivitiesClient(apiBase: string = API_BASE, fetchImpl: typeof fetch = globalFetch) {
-  return createClient<ActivitiesPaths>({ baseUrl: resolveApiBase(activitiesBaseUrl(apiBase)), fetch: fetchImpl });
+  const client = createClient<ActivitiesPaths>({
+    baseUrl: resolveApiBase(activitiesBaseUrl(apiBase)),
+    fetch: fetchImpl,
+  });
+  client.use(csrfMiddleware, unauthorizedMiddleware);
+  return client;
 }
 
 export function createIngestionClient(apiBase: string = API_BASE) {
-  return createClient<IngestionPaths>({ baseUrl: ingestionBaseUrl(apiBase) });
+  const client = createClient<IngestionPaths>({ baseUrl: ingestionBaseUrl(apiBase) });
+  client.use(csrfMiddleware, unauthorizedMiddleware);
+  return client;
+}
+
+export function createIdentityClient(apiBase: string = API_BASE, fetchImpl: typeof fetch = globalFetch) {
+  const client = createClient<IdentityPaths>({ baseUrl: resolveApiBase(identityBaseUrl(apiBase)), fetch: fetchImpl });
+  client.use(csrfMiddleware);
+  return client;
 }
 
 export const activitiesClient = createActivitiesClient();
 export const ingestionClient = createIngestionClient();
+export const identityClient = createIdentityClient();

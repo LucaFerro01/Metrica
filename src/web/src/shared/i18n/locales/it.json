@@ -153,5 +153,23 @@
         }
       }
     }
+  },
+  "auth": {
+    "login": {
+      "title": "Accedi",
+      "notice": {
+        "identity-logout-failed": "Sei uscito, ma non è stato possibile chiudere anche l'accesso di Metrica su questo browser. Su un computer condiviso chiudi il browser."
+      }
+    },
+    "user": "Utente collegato:",
+    "signOut": "Esci",
+    "signOutFailed": "Non è stato possibile uscire. Controlla la connessione e riprova."
+  },
+  "errors": {
+    "route": {
+      "title": "Qualcosa è andato storto",
+      "description": "Non è stato possibile verificare l'accesso. Controlla la connessione e riprova.",
+      "retry": "Riprova"
+    }
   }
 }
