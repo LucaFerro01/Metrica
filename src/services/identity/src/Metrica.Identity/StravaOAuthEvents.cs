@@ -148,6 +148,16 @@ internal sealed class StravaOAuthEvents(ILogger<Strava> logger) : OAuthEvents
     internal const string DeniedPath = "/accedi?error=strava-denied";
     internal const string UnavailablePath = "/accedi?error=strava-unavailable";
 
+    // Errori del COLLEGAMENTO (modalita' link): l'utente e' nella sua sessione, torna al Profilo. Percorsi locali fissi,
+    // costruiti solo da costanti (mai da input, da testo di Strava o dal returnUrl): lista chiusa di quattro codici.
+    internal const string ProfileAlreadyLinkedPath = "/profilo?error=strava-already-linked";
+    internal const string ProfileSessionPath = "/profilo?error=strava-session";
+    internal const string ProfileDeniedPath = "/profilo?error=strava-denied";
+    internal const string ProfileUnavailablePath = "/profilo?error=strava-unavailable";
+
+    /// <summary>Chiave in <see cref="HttpContext.Items"/> con cui il gestore ricorda la modalita' quando lo scambio fallisce (le proprieta' dello <c>state</c> non arrivano a <see cref="RemoteFailure"/>).</summary>
+    internal const string ModeItemKey = "metrica.strava.mode";
+
     private const string GrantItemKey = "metrica.strava.grant";
 
     public override Task CreatingTicket(OAuthCreatingTicketContext context)
@@ -167,7 +177,7 @@ internal sealed class StravaOAuthEvents(ILogger<Strava> logger) : OAuthEvents
             ?? throw new InvalidOperationException("Manca la risposta di Strava del ritorno.");
         http.Items.Remove(GrantItemKey);
 
-        var link = context.Properties is { } properties && properties.Items.TryGetValue(ModeKey, out var mode) && mode == LinkMode;
+        var link = IsLinkMode(context.Properties);
         // Il returnUrl e' nello state protetto (non falsificabile), ma lo si ricontrolla: mai un redirect aperto.
         var returnUrl = ReturnUrls.IsValid(context.ReturnUri) ? context.ReturnUri! : ReturnUrls.Root;
         var accounts = http.RequestServices.GetRequiredService<StravaAccounts>();
@@ -181,18 +191,18 @@ internal sealed class StravaOAuthEvents(ILogger<Strava> logger) : OAuthEvents
             {
                 // Nessuna sessione, o una sessione diversa da quella che ha avviato il collegamento (utente cambiato nel mezzo).
 
-                await AccountProblems.Unauthenticated().ExecuteAsync(http);
+                http.Response.Redirect(ProfileSessionPath);
                 return;
             }
 
             switch (await accounts.LinkAsync(userId.Value, grant, correlationId, http.RequestAborted))
             {
                 case StravaLinkOutcome.AlreadyLinked:
-                    await AccountProblems.StravaAlreadyLinked().ExecuteAsync(http);
+                    http.Response.Redirect(ProfileAlreadyLinkedPath);
                     return;
                 case StravaLinkOutcome.NoUser:
                     await http.SignOutAsync(IdentityConstants.ApplicationScheme);
-                    await AccountProblems.Unauthenticated().ExecuteAsync(http);
+                    http.Response.Redirect(ProfileSessionPath);
                     return;
             }
 
@@ -226,10 +236,17 @@ internal sealed class StravaOAuthEvents(ILogger<Strava> logger) : OAuthEvents
             logger.LogInformation("Accesso con Strava non completato ({ExceptionType}).", context.Failure?.GetType().Name);
         }
 
-        context.Response.Redirect(unavailable ? UnavailablePath : DeniedPath);
+        var link = IsLinkMode(context.Properties)
+            || (context.HttpContext.Items.TryGetValue(ModeItemKey, out var remembered) && remembered as string == LinkMode);
+        context.Response.Redirect(link
+            ? (unavailable ? ProfileUnavailablePath : ProfileDeniedPath)
+            : (unavailable ? UnavailablePath : DeniedPath));
         context.HandleResponse();
         return Task.CompletedTask;
     }
+
+    internal static bool IsLinkMode(AuthenticationProperties? properties) =>
+        properties is not null && properties.Items.TryGetValue(ModeKey, out var mode) && mode == LinkMode;
 
     /// <summary>L'utente della sessione di identity (cookie <c>metrica.identity</c>, security stamp verificato), oppure <c>null</c>.</summary>
     private static async Task<Guid?> SessionUserIdAsync(HttpContext http)

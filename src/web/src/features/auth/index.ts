@@ -3,6 +3,7 @@ export { bffLoginUrl, fetchSession, signOut, SignOutError, type Session } from '
 export { LoginPage } from './LoginPage';
 export { parseLoginSearch, type LoginNotice, type LoginSearch } from './loginSearch';
 export { sanitizeNext } from './next';
+export { parseProfileSearch, type ProfileError, type ProfileSearch } from './profileSearch';
 export { ProfilePage } from './profile/ProfilePage';
 export { RegisterPage } from './RegisterPage';
 export { safeIdentityReturnUrl } from './returnUrl';

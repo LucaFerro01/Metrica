@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '@/shared/i18n';
@@ -463,5 +463,62 @@ describe('Strava', () => {
     api(account({ stravaLinked: true }), { providers: () => new Response(null, { status: 500 }) });
     await mountLoaded();
     expect(await screen.findByRole('button', { name: 'Scollega Strava' })).toBeInTheDocument();
+  });
+});
+
+describe('esito del collegamento con Strava (?error=)', () => {
+  const MESSAGES = {
+    'strava-already-linked': 'Non è stato possibile collegare Strava: quell’account Strava è già in uso, oppure ne hai già collegato un altro.',
+    'strava-session': 'La sessione è cambiata durante il collegamento. Riprova a collegare Strava.',
+    'strava-denied': 'Il collegamento con Strava non è stato completato.',
+    'strava-unavailable': 'Strava non è raggiungibile in questo momento. Riprova più tardi.',
+  } as const;
+
+  it.each(Object.entries(MESSAGES))('«%s» mostra un messaggio tradotto con role="alert" e ripulisce l’indirizzo', async (code, message) => {
+    api(account({ stravaLinked: false }));
+    const result = await renderApp(`/profilo?error=${code}`);
+    disposeTheme = result.disposeTheme;
+    await screen.findByLabelText('Nome visualizzato');
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+    await waitFor(() => expect(result.router.state.location.search).toEqual({}));
+    expect(result.router.state.location.pathname).toBe('/profilo');
+    // Il messaggio resta anche dopo la pulizia dell'indirizzo.
+    expect(screen.getByRole('alert')).toHaveTextContent(message);
+  });
+
+  it('in inglese il messaggio è tradotto', async () => {
+    api(account({ stravaLinked: false }));
+    const result = await renderApp('/profilo?error=strava-denied');
+    disposeTheme = result.disposeTheme;
+    expect(await screen.findByRole('alert')).toHaveTextContent('Il collegamento con Strava non è stato completato.');
+    await act(() => i18n.changeLanguage('en'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Linking Strava was not completed.');
+  });
+
+  it.each(['', 'altro', 'strava-denied%20', '%3Cscript%3E', 'constructor', '__proto__', 'Strava-Denied'])(
+    'un codice non in elenco («%s») non mostra nulla e viene scartato dall’indirizzo',
+    async (value) => {
+      api(account({ stravaLinked: false }));
+      const result = await renderApp(`/profilo?error=${value}`);
+      disposeTheme = result.disposeTheme;
+      await screen.findByLabelText('Nome visualizzato');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(result.router.state.location.search).toEqual({});
+    },
+  );
+
+  it('un testo arbitrario del server nell’indirizzo non compare mai nella pagina', async () => {
+    api(account({ stravaLinked: false }));
+    const result = await renderApp('/profilo?error=strava-denied&message=Hacked&detail=evil');
+    disposeTheme = result.disposeTheme;
+    await screen.findByLabelText('Nome visualizzato');
+    expect(document.body).not.toHaveTextContent('Hacked');
+    expect(document.body).not.toHaveTextContent('evil');
+  });
+
+  it('senza ?error= nessun avviso', async () => {
+    api(account({ stravaLinked: false }));
+    await mountLoaded();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

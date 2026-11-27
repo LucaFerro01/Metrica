@@ -75,7 +75,7 @@ public sealed class StravaLinkTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task Link_WhenTheSessionIsGoneAtTheCallback_Is401_AndLinksNothing()
+    public async Task Link_WhenTheSessionIsGoneAtTheCallback_RedirectsToTheProfileWithStravaSession_AndLinksNothing()
     {
         var athlete = TestStravaServer.NewAthlete();
         await using var system = await StravaSystem.StartAsync(db, nats, athlete: athlete);
@@ -85,14 +85,13 @@ public sealed class StravaLinkTests(TimescaleFixture db, NatsFixture nats)
 
         var reply = await browser.GetAsync(callbackPath!);
 
-        Assert.Equal(401, reply.Code);
-        Assert.Equal("urn:metrica:problem:unauthenticated", reply.ProblemType);
+        AssertProfileError(reply, "strava-session");
         Assert.Equal(0, await StravaDb.CountLoginsOfAthleteAsync(system.AdminConnectionString, athlete.AthleteId));
         Assert.Equal(0, await StravaDb.CountConnectionsOfAthleteAsync(system.AdminConnectionString, athlete.AthleteId));
     }
 
     [Fact]
-    public async Task Link_WhenTheSessionAtTheCallbackIsAnotherUsers_Is401_AndLinksNothing()
+    public async Task Link_WhenTheSessionAtTheCallbackIsAnotherUsers_RedirectsToTheProfileWithStravaSession_AndLinksNothing()
     {
         var athlete = TestStravaServer.NewAthlete();
         await using var system = await StravaSystem.StartAsync(db, nats, athlete: athlete);
@@ -104,14 +103,13 @@ public sealed class StravaLinkTests(TimescaleFixture db, NatsFixture nats)
         starter.CopySessionFrom(otherBrowser);
         var reply = await starter.GetAsync(callbackPath!);
 
-        Assert.Equal(401, reply.Code);
-        Assert.Equal("urn:metrica:problem:unauthenticated", reply.ProblemType);
+        AssertProfileError(reply, "strava-session");
         Assert.Equal(0, await StravaDb.CountLoginsOfAthleteAsync(system.AdminConnectionString, athlete.AthleteId));
         Assert.Equal(0, await StravaDb.CountLoginsOfUserAsync(system.AdminConnectionString, other.Id));
     }
 
     [Fact]
-    public async Task Link_OfAnAthleteAlreadyLinkedToAnotherUser_Is409_AndChangesNothing()
+    public async Task Link_OfAnAthleteAlreadyLinkedToAnotherUser_RedirectsToTheProfileWithStravaAlreadyLinked_AndChangesNothing()
     {
         var athlete = TestStravaServer.NewAthlete();
         await using var system = await StravaSystem.StartAsync(db, nats, athlete: athlete);
@@ -123,9 +121,7 @@ public sealed class StravaLinkTests(TimescaleFixture db, NatsFixture nats)
         system.Strava.NextAthlete = athlete with { AccessToken = "acc-intruso-" + Guid.NewGuid().ToString("N") };
         var flow = await system.RunAsync(browser, "/external/strava/link");
 
-        Assert.Equal(409, flow.Callback?.Code);
-        Assert.Equal("urn:metrica:problem:strava-already-linked", flow.Callback!.ProblemType);
-        Assert.Null(flow.Callback.Header("Location"));
+        AssertProfileError(flow.Callback!, "strava-already-linked");
 
         // Il proprietario conserva collegamento e token; l'altro utente resta senza Strava e con la sua sessione.
         Assert.Equal(owner, await StravaDb.UserOfAthleteAsync(system.AdminConnectionString, athlete.AthleteId));
@@ -142,7 +138,7 @@ public sealed class StravaLinkTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task Link_OfAnotherAthlete_WhenTheUserIsAlreadyLinked_Is409_AndKeepsTheFirstLink()
+    public async Task Link_OfAnotherAthlete_WhenTheUserIsAlreadyLinked_RedirectsToTheProfileWithStravaAlreadyLinked_AndKeepsTheFirstLink()
     {
         var first = TestStravaServer.NewAthlete();
         await using var system = await StravaSystem.StartAsync(db, nats, athlete: first);
@@ -154,8 +150,7 @@ public sealed class StravaLinkTests(TimescaleFixture db, NatsFixture nats)
         system.Strava.NextAthlete = other;
         var flow = await system.RunAsync(browser, "/external/strava/link");
 
-        Assert.Equal(409, flow.Callback?.Code);
-        Assert.Equal("urn:metrica:problem:strava-already-linked", flow.Callback!.ProblemType);
+        AssertProfileError(flow.Callback!, "strava-already-linked");
         Assert.Equal(account.Id, await StravaDb.UserOfAthleteAsync(system.AdminConnectionString, first.AthleteId));
         Assert.Null(await StravaDb.UserOfAthleteAsync(system.AdminConnectionString, other.AthleteId));
         var after = await StravaDb.ConnectionOfUserAsync(system.AdminConnectionString, account.Id);
@@ -194,6 +189,70 @@ public sealed class StravaLinkTests(TimescaleFixture db, NatsFixture nats)
 
         Assert.Equal(account.Id, userId);
         Assert.Single(await AccountsDb.OutboxOfUserAsync(system.AdminConnectionString, account.Id), e => e.Type == EventNames.UserRegistered);
+    }
+
+    // ------------------------------------------------------------------------------------------ errori del collegamento: reindirizzamento al Profilo
+
+    /// <summary>302 a un percorso locale fisso con un codice di una lista chiusa; nessun cookie di sessione toccato.</summary>
+    private static void AssertProfileError(Reply reply, string code)
+    {
+        Assert.Equal(302, reply.Code);
+        Assert.Equal("/profilo?error=" + code, reply.Header("Location"));
+        Assert.Null(reply.ProblemType);
+        Assert.DoesNotContain(reply.SetCookies, c => c.StartsWith(AccountClient.CookieName + "=", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(StravaAuthorizeBehavior.Deny, StravaTokenBehavior.Normal, "strava-denied")]
+    [InlineData(StravaAuthorizeBehavior.Approve, StravaTokenBehavior.ServerError, "strava-unavailable")]
+    [InlineData(StravaAuthorizeBehavior.Approve, StravaTokenBehavior.TooManyRequests, "strava-unavailable")]
+    [InlineData(StravaAuthorizeBehavior.Approve, StravaTokenBehavior.MissingAthlete, "strava-unavailable")]
+    public async Task Link_WhenStravaDeniesOrIsUnavailable_RedirectsToTheProfile_AndKeepsTheSession(
+        StravaAuthorizeBehavior authorize, StravaTokenBehavior token, string error)
+    {
+        var athlete = TestStravaServer.NewAthlete();
+        await using var system = await StravaSystem.StartAsync(db, nats, athlete: athlete);
+        var (account, browser) = await system.RegisterWithBrowserAsync();
+        system.Strava.AuthorizeBehavior = authorize;
+        system.Strava.TokenBehavior = token;
+
+        var flow = await system.RunAsync(browser, "/external/strava/link?returnUrl=%2Fprofilo");
+
+        AssertProfileError(flow.Callback!, error);
+        Assert.Equal(0, await StravaDb.CountLoginsOfUserAsync(system.AdminConnectionString, account.Id));
+        Assert.Equal(0, await StravaDb.CountLoginsOfAthleteAsync(system.AdminConnectionString, athlete.AthleteId));
+        Assert.Equal(200, (await browser.GetAsync("/account/me")).Code);
+    }
+
+    [Fact]
+    public async Task Link_Errors_NeverRedirectOutsideTheFixedLocalPath_WhateverTheRequestCarries()
+    {
+        var athlete = TestStravaServer.NewAthlete();
+        await using var system = await StravaSystem.StartAsync(db, nats, athlete: athlete);
+        var (_, browser) = await system.RegisterWithBrowserAsync();
+        var (_, callbackPath) = await system.PrepareAsync(browser, "/external/strava/link?returnUrl=%2Fprofilo");
+        browser.DropCookie(AccountClient.CookieName);
+
+        var reply = await browser.GetAsync(callbackPath! + "&returnUrl=" + Uri.EscapeDataString("https://evil.example/") + "&error_description=%2F%2Fevil.example");
+
+        var location = reply.Header("Location")!;
+        Assert.Equal(302, reply.Code);
+        Assert.StartsWith("/profilo?error=strava-", location, StringComparison.Ordinal);
+        Assert.DoesNotContain("evil", location, StringComparison.Ordinal);
+        Assert.DoesNotContain("//", location, StringComparison.Ordinal);
+        Assert.DoesNotContain("state=", location, StringComparison.Ordinal);
+        Assert.DoesNotContain("code=", location, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SignIn_Errors_StillRedirectToTheLoginPage_NotToTheProfile()
+    {
+        await using var system = await StravaSystem.StartAsync(db, nats);
+        system.Strava.AuthorizeBehavior = StravaAuthorizeBehavior.Deny;
+
+        var flow = await system.RunAsync(system.NewBrowser(), "/external/strava/start");
+
+        Assert.Equal("/accedi?error=strava-denied", flow.Callback!.Header("Location"));
     }
 
     // ------------------------------------------------------------------------------------------ scollegamento

@@ -50,6 +50,13 @@ public sealed class StravaOAuthHandler(IOptionsMonitor<OAuthOptions> options, IL
     /// <inheritdoc />
     protected override async Task<OAuthTokenResponse> ExchangeCodeAsync(OAuthCodeExchangeContext context)
     {
+        // Se lo scambio fallisce le proprieta' dello state non arrivano al gestore del fallimento: la modalita' (accesso o
+        // collegamento) si ricorda qui, cosi' l'errore riporta l'utente alla pagina giusta.
+        if (StravaOAuthEvents.IsLinkMode(context.Properties))
+        {
+            Context.Items[StravaOAuthEvents.ModeItemKey] = StravaOAuthEvents.LinkMode;
+        }
+
         // Il segreto va nel corpo del POST, come fa il gestore del framework. Senza PKCE (DEC-005).
         var form = new Dictionary<string, string>
         {

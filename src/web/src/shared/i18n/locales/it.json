@@ -208,6 +208,12 @@
       "loading": "Caricamento del profilo…",
       "loadError": "Non è stato possibile caricare il profilo. Controlla la connessione e riprova.",
       "retry": "Riprova",
+      "linkError": {
+        "strava-already-linked": "Non è stato possibile collegare Strava: quell’account Strava è già in uso, oppure ne hai già collegato un altro.",
+        "strava-session": "La sessione è cambiata durante il collegamento. Riprova a collegare Strava.",
+        "strava-denied": "Il collegamento con Strava non è stato completato.",
+        "strava-unavailable": "Strava non è raggiungibile in questo momento. Riprova più tardi."
+      },
       "rateLimited": "Troppe richieste. Riprova tra qualche minuto.",
       "account": {
         "title": "Account",

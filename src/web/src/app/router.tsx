@@ -8,7 +8,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { ActivityDetailPage, ActivityListPage, parseActivitiesSearch, UploadPage } from '@/features/activities';
-import { LoginPage, parseLoginSearch, ProfilePage, RegisterPage, sessionGuard } from '@/features/auth';
+import { LoginPage, parseLoginSearch, parseProfileSearch, ProfilePage, RegisterPage, sessionGuard } from '@/features/auth';
 import { AppShell } from './layout/AppShell';
 import { PublicShell } from './layout/PublicShell';
 import { NotFoundPage } from './NotFoundPage';
@@ -107,7 +107,11 @@ const uploadRoute = createRoute({
 const profileRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'profilo',
-  component: ProfilePage,
+  // `?error=` (collegamento Strava non riuscito, valori fissi): il resto si scarta.
+  validateSearch: parseProfileSearch,
+  component: function ProfileRoute() {
+    return <ProfilePage {...profileRoute.useSearch()} />;
+  },
 });
 
 const notFoundRoute = createRoute({

@@ -208,6 +208,12 @@
       "loading": "Loading your profile…",
       "loadError": "Could not load your profile. Check your connection and try again.",
       "retry": "Try again",
+      "linkError": {
+        "strava-already-linked": "Could not link Strava: that Strava account is already in use, or you have already linked another one.",
+        "strava-session": "Your session changed while linking. Try linking Strava again.",
+        "strava-denied": "Linking Strava was not completed.",
+        "strava-unavailable": "Strava is not reachable right now. Try again later."
+      },
       "rateLimited": "Too many requests. Try again in a few minutes.",
       "account": {
         "title": "Account",

@@ -170,7 +170,7 @@ public sealed class IdentityStravaTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task Ac009_LinkingAnAthleteOfAnotherUser_Is409WithoutChanges_AFreeOneLinks_AndUnlinkingNeedsAPassword()
+    public async Task Ac009_LinkingAnAthleteOfAnotherUser_RedirectsToTheProfileWithoutChanges_AFreeOneLinks_AndUnlinkingNeedsAPassword()
     {
         // Un utente con password (quello dello scenario) e un utente nato da Strava che ha gia' l'atleta X.
         await using var system = await EndToEndSystem.StartAsync(db, nats, new SystemOptions { Strava = true });
@@ -184,11 +184,11 @@ public sealed class IdentityStravaTests(TimescaleFixture db, NatsFixture nats)
         var takenBefore = (await system.Db.StravaConnectionOfAthleteAsync(taken.AthleteId))!;
         Assert.Equal(stravaUser.UserId, takenBefore.UserId);
 
-        // 1. Collegare l'atleta X dal primo utente: 409, nulla cambia (nemmeno i token di X).
+        // 1. Collegare l'atleta X dal primo utente: 302 a /profilo?error=strava-already-linked (non piu' il JSON grezzo), nulla cambia (nemmeno i token di X).
         strava.NextAthlete = system.RenewedTokens(taken);
         var linkTaken = (await owner.LinkStravaAsync()).Last;
-        Assert.Equal(HttpStatusCode.Conflict, linkTaken.Status);
-        Assert.Equal("urn:metrica:problem:strava-already-linked", linkTaken.ProblemType);
+        Assert.Equal(HttpStatusCode.Found, linkTaken.Status);
+        Assert.Equal("/profilo?error=strava-already-linked", linkTaken.Location);
         Assert.Null(await system.Db.StravaConnectionOfAsync(owner.UserId));
         var takenAfter = (await system.Db.StravaConnectionOfAthleteAsync(taken.AthleteId))!;
         Assert.Equal(stravaUser.UserId, takenAfter.UserId);

@@ -259,6 +259,14 @@ test.describe('Profilo', () => {
     await expect(nav.getByRole('link', { name: 'Profilo' })).toHaveAttribute('aria-current', 'page');
   });
 
+  test('collegamento Strava non riuscito: ?error= mostra il messaggio e ripulisce l’indirizzo', async ({ page }) => {
+    await mockApi(page, { authenticated: true, strava: true });
+    await page.goto('/profilo?error=strava-already-linked&x=evil');
+    await expect(page.getByRole('alert')).toContainText('già in uso');
+    await expect(page).toHaveURL(/\/profilo$/);
+    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  });
+
   test('dati molto lunghi non allargano la pagina', async ({ page }) => {
     await mockApi(page, {
       authenticated: true,
