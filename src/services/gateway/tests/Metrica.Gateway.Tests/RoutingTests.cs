@@ -150,11 +150,10 @@ public sealed class RoutingTests
         app.MapGet("/activities/{id:guid}", (Guid id) => id.ToString());
         await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
-        await using var host = new GatewayHost(activitiesAddress: address);
-        using var client = host.StartClient();
+        await using var scenario = await Scenario.StartAsync(activitiesAddress: address);
 
-        using var list = await client.GetAsync("/api/activities/");
-        using var detail = await client.GetAsync("/api/activities/" + Id + "/");
+        using var list = await scenario.Client.GetAsync("/api/activities/");
+        using var detail = await scenario.Client.GetAsync("/api/activities/" + Id + "/");
 
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
         Assert.Equal("list", await list.Content.ReadAsStringAsync());

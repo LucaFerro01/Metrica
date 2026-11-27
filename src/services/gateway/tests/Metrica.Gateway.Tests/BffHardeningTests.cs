@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using static Metrica.Gateway.Tests.BffTests;
 
 namespace Metrica.Gateway.Tests;
@@ -16,6 +17,11 @@ public sealed class BffHardeningTests
     {
         using var request = new HttpRequestMessage(method, url);
         request.Headers.TryAddWithoutValidation("Cookie", $"metrica.session={cookie}");
+        if (method == HttpMethod.Post)
+        {
+            request.Headers.TryAddWithoutValidation(TestHeaders.CsrfHeader, "1");
+        }
+
         return await client.SendAsync(request, cancel);
     }
 
@@ -421,6 +427,80 @@ public sealed class BffHardeningTests
         foreach (var text in new[] { tokens.ToString(), result.ToString(), $"{tokens}", $"{result}" })
         {
             Assert.DoesNotContain("SEGRETO", text, StringComparison.Ordinal);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------- T09: residui di T08
+
+    [Fact]
+    public async Task ARepeatedLoginWithADefectiveIdToken_LeavesTheExistingSessionUntouched()
+    {
+        // La vecchia sessione si rimuove solo DOPO il controllo di `sub`: un id_token difettoso non deve toccarla.
+        await using var harness = await BffHarness.StartAsync();
+        using var browser = harness.NewBrowser();
+        await browser.LoginAsync();
+        var existing = browser.CookieValue("metrica.session")!;
+        harness.Provider.IdTokenDefect = IdTokenDefect.NonUuidSubject;
+
+        var second = await browser.LoginAsync(); // il browser rimanda il cookie esistente al ritorno
+        harness.Provider.IdTokenDefect = IdTokenDefect.None;
+        var stillThere = await browser.GatewayAsync(
+            HttpMethod.Get, "/api/bff/session", cookies: new Dictionary<string, string> { ["metrica.session"] = existing });
+
+        Assert.Equal("/", second.Callback.Location);
+        Assert.Equal(200, stillThere.StatusCode);
+        using var client = RawClient();
+        Assert.StartsWith("eyJ", await TokenAsync(client, harness.Address, existing), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ARepeatedValidLogin_RemovesThePreviousSession_AndOpensANewOne()
+    {
+        await using var harness = await BffHarness.StartAsync();
+        using var browser = harness.NewBrowser();
+        await browser.LoginAsync();
+        var first = browser.CookieValue("metrica.session")!;
+
+        await browser.LoginAsync();
+        var second = browser.CookieValue("metrica.session")!;
+
+        Assert.NotEqual(first, second);
+        var old = await browser.GatewayAsync(HttpMethod.Get, "/api/bff/session", cookies: new Dictionary<string, string> { ["metrica.session"] = first });
+        var current = await browser.GatewayAsync(HttpMethod.Get, "/api/bff/session", cookies: new Dictionary<string, string> { ["metrica.session"] = second });
+        Assert.Equal(401, old.StatusCode);
+        Assert.Equal(200, current.StatusCode);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task LogoutWhenTheRenewalGateCannotBeTaken_RemovesTheSessionAnyway_AndLogsAWarningWithoutData()
+    {
+        await using var harness = await BffHarness.StartAsync();
+        using var browser = harness.NewBrowser();
+        await browser.LoginAsync();
+        var cookie = browser.CookieValue("metrica.session")!;
+        Assert.True(SessionKey.TryParse(cookie, out var key));
+        var entry = harness.Host.Services.GetRequiredService<SessionStore>().Find(key)!;
+        await entry.RefreshGate.WaitAsync(); // un rinnovo "in corso" che non finisce
+        try
+        {
+            // L'attesa massima del logout e' di 15 s di orologio vero (il semaforo non usa l'orologio di prova).
+            var logout = await browser.GatewayAsync(HttpMethod.Post, "/api/bff/logout");
+
+            Assert.Equal(204, logout.StatusCode);
+        }
+        finally
+        {
+            entry.RefreshGate.Release();
+        }
+
+        Assert.Equal(401, (await browser.GatewayAsync(HttpMethod.Get, "/api/bff/session", cookies: new Dictionary<string, string> { ["metrica.session"] = cookie })).StatusCode);
+        Assert.Empty(harness.Provider.RevocationRequests); // senza il semaforo il refresh token non e' quello giusto: non si revoca
+        var warning = Assert.Single(harness.Logs.Entries, e => e.Contains("Logout senza revoca", StringComparison.Ordinal));
+        Assert.StartsWith("[Warning]", warning, StringComparison.Ordinal);
+        foreach (var secret in new[] { cookie, harness.Provider.LastRefreshToken, harness.Provider.LastAccessToken })
+        {
+            Assert.DoesNotContain(secret, warning, StringComparison.Ordinal);
         }
     }
 

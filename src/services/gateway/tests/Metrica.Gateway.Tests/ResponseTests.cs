@@ -63,10 +63,9 @@ public sealed class ResponseTests
     public async Task BackendDown_Returns502_WithoutInternalDetails(string target)
     {
         // Nessun backend in ascolto: porta chiusa su loopback.
-        await using var host = new GatewayHost();
-        using var client = host.StartClient();
+        await using var scenario = await Scenario.StartAsync(ingestionAddress: ClosedPort.Address(), activitiesAddress: ClosedPort.Address());
 
-        using var response = await client.GetAsync(target);
+        using var response = await scenario.Client.GetAsync(target);
         var body = await response.Content.ReadAsStringAsync();
 
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
@@ -81,12 +80,10 @@ public sealed class ResponseTests
     [Fact]
     public async Task OneBackendDown_DoesNotAffectTheOther()
     {
-        await using var activities = await StubBackend.StartAsync();
-        await using var host = new GatewayHost(activitiesAddress: activities.Address); // ingestion non in ascolto
-        using var client = host.StartClient();
+        await using var scenario = await Scenario.StartAsync(ingestionAddress: ClosedPort.Address()); // ingestion non in ascolto
 
-        using var down = await client.GetAsync("/api/ingestion/uploads");
-        using var up = await client.GetAsync("/api/activities");
+        using var down = await scenario.Client.GetAsync("/api/ingestion/uploads");
+        using var up = await scenario.Client.GetAsync("/api/activities");
 
         Assert.Equal(HttpStatusCode.BadGateway, down.StatusCode);
         Assert.Equal(HttpStatusCode.OK, up.StatusCode);

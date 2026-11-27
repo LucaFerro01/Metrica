@@ -47,6 +47,9 @@ internal static class BffExtensions
     public const string SessionCookieName = "metrica.session";
     public const string CookieScheme = CookieAuthenticationDefaults.AuthenticationScheme;
     public const string OidcScheme = "oidc";
+
+    /// <summary>Politica delle rotte dei servizi (<c>AuthorizationPolicy</c> nel file di YARP): serve una sessione valida.</summary>
+    public const string SessionPolicy = "session";
     public const string ProblemTypeInvalidNext = "urn:metrica:problem:invalid-next";
 
     private const string Scopes = "openid profile offline_access activities ingestion";
@@ -221,6 +224,10 @@ internal static class BffExtensions
                     return Task.CompletedTask;
                 };
             });
+
+        services.AddAuthorization(options => options.AddPolicy(
+            SessionPolicy,
+            policy => policy.AddAuthenticationSchemes(CookieScheme).RequireAuthenticatedUser()));
 
         services.AddOptions<CookieAuthenticationOptions>(CookieScheme)
             .Configure<SessionStore, TimeProvider>((options, store, time) =>

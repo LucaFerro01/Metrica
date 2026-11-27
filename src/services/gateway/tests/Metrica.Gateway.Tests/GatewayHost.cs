@@ -27,7 +27,8 @@ internal sealed class GatewayHost(
     ILoggerProvider? logs = null,
     TimeProvider? time = null,
     string environment = "Development",
-    Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
+    Action<IServiceCollection>? configureServices = null,
+    string? identityAddress = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -37,6 +38,7 @@ internal sealed class GatewayHost(
             ["Kestrel:Endpoints:Http:Url"] = "http://127.0.0.1:0",
             ["ReverseProxy:Clusters:ingestion:Destinations:primary:Address"] = ingestionAddress ?? ClosedPort.Address(),
             ["ReverseProxy:Clusters:activities:Destinations:primary:Address"] = activitiesAddress ?? ClosedPort.Address(),
+            ["ReverseProxy:Clusters:identity:Destinations:primary:Address"] = identityAddress ?? ClosedPort.Address(),
         };
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {

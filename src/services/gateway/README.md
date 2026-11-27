@@ -2,7 +2,7 @@
 
 Punto d'ingresso unico verso i servizi (YARP). **Non contiene logica di business né database.**
 
-- **Responsabilità:** routing `/api/<servizio>/...`, confine di sicurezza sull'identità del client, limite del corpo delle richieste e **BFF**: client OIDC riservato di `identity` con sessione in memoria (vedi «Sessione BFF»). Previsti più avanti (T09): rotte protette dalla sessione, token ai servizi, intestazione anti-CSRF; poi rate limiting, inoltro del webhook di Strava a `ingestion`.
+- **Responsabilità:** routing `/api/<servizio>/...`, confine di sicurezza sull'identità del client, limite del corpo delle richieste e **BFF**: client OIDC riservato di `identity` con sessione in memoria (vedi «Sessione BFF»). Le rotte dei servizi richiedono la sessione e ricevono solo il token del gateway, ogni metodo non sicuro verso `/api/*` richiede l'intestazione anti-CSRF (vedi «Rotte protette e CSRF»). Previsti più avanti: rate limiting, inoltro del webhook di Strava a `ingestion`.
 - **Dati posseduti:** nessuno.
 - **Eventi:** nessuno (nessuna dipendenza da NATS né da `Metrica.Messaging`).
 - **Dipendenze:** solo `Yarp.ReverseProxy`, `Microsoft.AspNetCore.Authentication.OpenIdConnect` (client OIDC del BFF, T08) e `Metrica.ServiceDefaults` (correlationId, `/health/live`, telemetria, log JSON).
@@ -18,6 +18,7 @@ un metodo inconsueto (TRACE, PROPFIND…) su un percorso valido arriva al backen
 
 | Richiesta al gateway | Cluster | Il backend riceve |
 |---|---|---|
+| `/api/identity/{**remainder}` | `identity` (`http://127.0.0.1:5083`) | `/{**remainder}` (prefisso `/api/identity` tolto; senza sessione) |
 | `/api/ingestion/{**remainder}` | `ingestion` (`http://127.0.0.1:5081`) | `/{**remainder}` (es. `POST /api/ingestion/uploads` → `POST /uploads`) |
 | `/api/activities` e `/api/activities/{**remainder}` | `activities` (`http://127.0.0.1:5082`) | `/activities/{**remainder}` (es. `/api/activities` → `/activities`, `/api/activities/{id}` → `/activities/{id}`) |
 
@@ -49,7 +50,7 @@ I backend ricavano l'utente solo dal proprio principal; il gateway non aggiunge 
 - **Non è un elenco esaustivo:** i nomi con underscore (`X_User_Id`) e altre intestazioni di identità di proxy specifici (`X-Original-User`,
   `X-MS-CLIENT-PRINCIPAL-ID`, …) passano. È una rete di sicurezza: i backend ricavano l'utente solo dal proprio principal e non leggono
   nessuna di queste intestazioni (REQ-021).
-- **Passano:** `Authorization` (invariata), `Content-*`, `X-Forwarded-For/Proto/Host` (impostate da YARP, sovrascrivono quelle del client).
+- **Passano:** `Content-*`, `X-Forwarded-For/Proto/Host` (impostate da YARP, sovrascrivono quelle del client; per `identity` la trasformazione `X-Forwarded` è dichiarata esplicitamente in modalità `Set`, DEC-015). `Authorization` e i cookie del client **non** passano (vedi «Rotte protette e CSRF»).
 - **`X-Correlation-Id`:** il correlationId valido del client, o quello generato da ServiceDefaults, viene impostato anche sulla richiesta
   verso il backend (stesso valore della risposta al client); un valore non valido del client non arriva ai backend.
 - **Log:** nessun valore di intestazione, query, corpo o nome di file; `Yarp.ReverseProxy` è filtrato a Warning in codice (a Information
@@ -81,9 +82,9 @@ I backend ricavano l'utente solo dal proprio principal; il gateway non aggiunge 
 ## Configurazione
 
 `appsettings.json`: Kestrel **solo** su `http://localhost:5080` (DEC-009: il gateway ascolta su `localhost`, i servizi su `127.0.0.1`;
-mai `0.0.0.0`), `Gateway:MaxRequestBodyBytes` e la sezione `ReverseProxy` (rotte e cluster, indirizzi `127.0.0.1:5081` e `127.0.0.1:5082`).
-`AllowedHosts` è `*` (limite noto: nessuna restrizione dell'`Host`; ristretto a `localhost;127.0.0.1` fermerebbe il DNS rebinding, non il CSRF). In `Development`, con l'identità fissa dei servizi, un form cross-site (multipart, senza preflight) verso `http://localhost:5080` è accettato e `ingestion` dichiara `DisableAntiforgery()`: nessuna mitigazione presente oggi (servirebbero un controllo di `Origin` e/o un token anti-falsificazione, oppure un'identità reale con token Bearer **[Ipotesi]**). `appsettings.Development.json` (T08) contiene solo `Auth` e `Bff` con i valori di sviluppo (secret `dev_only_gateway_secret`); nessuna identità di sviluppo fissa (l'identità la dà la sessione). Il dev server di Vite
-inoltra `/api` al gateway. Per ridefinire un indirizzo: `ReverseProxy:Clusters:<ingestion|activities>:Destinations:primary:Address`.
+mai `0.0.0.0`), `Gateway:MaxRequestBodyBytes` e la sezione `ReverseProxy` (rotte e cluster, indirizzi `127.0.0.1:5081`, `127.0.0.1:5082` e `127.0.0.1:5083`).
+`AllowedHosts` è `*` (limite noto: nessuna restrizione dell'`Host`; ristretto a `localhost;127.0.0.1` fermerebbe il DNS rebinding, non il CSRF). Il CSRF è chiuso dall'intestazione obbligatoria `X-Metrica-Csrf: 1` sui metodi non sicuri (T09, DEC-011) e dalla sessione (un form cross-site non può né impostare l'intestazione né ottenere un token). `appsettings.Development.json` (T08) contiene solo `Auth` e `Bff` con i valori di sviluppo (secret `dev_only_gateway_secret`); nessuna identità di sviluppo fissa (l'identità la dà la sessione). Il dev server di Vite
+inoltra `/api` al gateway. Per ridefinire un indirizzo: `ReverseProxy:Clusters:<ingestion|activities|identity>:Destinations:primary:Address`.
 
 ## Salute
 
@@ -95,10 +96,26 @@ il processo è vivo: il gateway non ha database e non sonda i backend, la cui sa
 `dotnet test src/services/gateway/tests/Metrica.Gateway.Tests`: server di prova veri su loopback con porta effimera al posto dei servizi
 (nessun contenitore, nessun servizio reale; le porte 5080-5082 non si usano).
 
+## Rotte protette e CSRF (T09)
+
+- **Politiche:** `ingestion` e `activities` hanno `AuthorizationPolicy: session` (cookie `metrica.session` valido, definita in `BffExtensions`):
+  senza sessione 401 a **corpo vuoto**, mai un redirect. `identity` ha `anonymous`. Una rotta aggiunta per configurazione senza politica è
+  comunque chiusa: ogni rotta diversa da `identity` ottiene il token dalla sessione e, se non c'è, risponde 401 senza contattare il servizio.
+- **Verso `ingestion` e `activities`** (`CredentialBoundary`): `Authorization`, `Proxy-Authorization` e **tutti** i cookie del client
+  (compreso `metrica.session`) sono scartati; si aggiunge `Authorization: Bearer <access token della sessione>`, rinnovato se in scadenza.
+  Il token è letto all'inizio della richiesta: un upload già avviato termina anche se la sessione scade subito dopo, il successivo riceve 401.
+- **Verso `identity`:** `Authorization` scartata, nessun token aggiunto; dei cookie passano solo `metrica.identity`, `metrica.external` e
+  `.AspNetCore.Correlation.Strava.*` (confronto esatto, maiuscole comprese). Mai `metrica.session` né i cookie di correlazione e di nonce
+  del client OIDC del gateway (`.AspNetCore.Correlation.oidc.*`, `.AspNetCore.OpenIdConnect.Nonce.*`). `X-Forwarded-For` lo imposta il gateway.
+- **CSRF (DEC-011):** `CsrfMiddleware` è il primo middleware: ogni metodo diverso da GET, HEAD e OPTIONS verso `/api/*` (anche `/api/bff/logout` e
+  `/api/identity/*`) senza `X-Metrica-Csrf: 1` (un solo valore, esattamente `1`) dà 403 ProblemDetails `urn:metrica:problem:csrf-required`, prima di
+  limite del corpo, autenticazione e proxy (il corpo non è letto, il backend non è contattato, anche con cookie valido). Nessun CORS: un preflight
+  non è approvato. Ogni client scritto a mano (curl, script) deve inviare l'intestazione sui metodi non sicuri.
+
 ## Sessione BFF (T08)
 
 Il gateway è il client OIDC riservato `metrica-gateway` di `identity` (DEC-002): codice + PKCE, token **solo sul server**, al browser un
-cookie opaco. Le rotte `/api/ingestion` e `/api/activities` non richiedono ancora la sessione (T09).
+cookie opaco. Le rotte `/api/ingestion` e `/api/activities` richiedono la sessione (vedi sotto).
 
 - **Endpoint** (tutti sotto `/api/bff`): `GET /login?next=` (avvia l'accesso; `next` solo percorso locale: inizia con `/`, non con `//` né
   `/\`, nessun carattere di controllo, altrimenti 400 `urn:metrica:problem:invalid-next` senza contattare il provider; predefinito `/`),

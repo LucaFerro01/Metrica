@@ -339,7 +339,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T09: Gateway: rotte protette, token ai servizi, intestazione CSRF
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-020, REQ-021, REQ-026; AC-003, AC-005, AC-007; DEC-011, DEC-012, DEC-015, DEC-018
 **Depends on:** T08
 **Tier:** strong — confine di sicurezza del gateway, CSRF e scarto delle credenziali del client.

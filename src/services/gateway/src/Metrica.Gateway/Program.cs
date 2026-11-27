@@ -35,10 +35,13 @@ builder.Services.AddOptions<KestrelServerOptions>()
 // Il gateway non ha database ne' controlli di prontezza propri: /health/ready di ServiceDefaults, senza controlli, risponde 200.
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
-    .AddTransforms(IdentityBoundary.AddTransforms);
+    .AddTransforms(IdentityBoundary.AddTransforms)
+    .AddTransforms(CredentialBoundary.AddTransforms);
 
 var app = builder.Build();
 
+// CSRF (DEC-011): per primo, prima di limite del corpo, autenticazione ed endpoint (anche /api/bff/logout e /api/identity/*).
+app.UseMiddleware<CsrfMiddleware>();
 app.UseMiddleware<RequestBodyLimitMiddleware>();
 
 // Il parametro userId del client non deve arrivare ai backend (REQ-021): si toglie prima di YARP, sulla stringa grezza,
@@ -51,6 +54,9 @@ app.Use((context, next) =>
 
 // Autenticazione dopo i middleware esistenti (limite del corpo, userId): gestisce anche il ritorno OIDC /api/bff/signin-oidc.
 app.UseAuthentication();
+
+// Le rotte dei servizi dichiarano la politica `session`: senza sessione 401 a corpo vuoto, mai un redirect.
+app.UseAuthorization();
 
 app.MapServiceDefaults();
 app.MapBff();

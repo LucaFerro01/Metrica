@@ -5,8 +5,9 @@ namespace Metrica.Gateway;
 
 /// <summary>
 /// CONFINE DI SICUREZZA (REQ-021): cio' con cui il client dichiara chi e' (intestazioni di identita' e parametro di query
-/// <c>userId</c>) non raggiunge mai i backend, che ricavano l'utente solo dal proprio principal. <c>Authorization</c> passa
-/// invariata e il gateway non aggiunge mai identita'. Nessun valore rimosso viene registrato nei log (REQ-034).
+/// <c>userId</c>) non raggiunge mai i backend, che ricavano l'utente solo dal proprio principal. L'<c>Authorization</c> e i cookie
+/// del client sono scartati da <see cref="CredentialBoundary"/>; il gateway non aggiunge mai intestazioni di identita' in chiaro
+/// (solo il token della sessione). Nessun valore rimosso viene registrato nei log (REQ-034).
 /// </summary>
 internal static class IdentityBoundary
 {

@@ -65,7 +65,8 @@ internal sealed class TestBrowser : IDisposable
         string? host = null,
         string? forwardedProto = null,
         bool sendCookies = true,
-        IReadOnlyDictionary<string, string>? cookies = null)
+        IReadOnlyDictionary<string, string>? cookies = null,
+        bool csrf = true)
     {
         var request = new HttpRequestMessage(method, _gateway + pathAndQuery);
         if (host is not null)
@@ -76,6 +77,11 @@ internal sealed class TestBrowser : IDisposable
         if (forwardedProto is not null)
         {
             request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", forwardedProto);
+        }
+
+        if (csrf && method != HttpMethod.Get && method != HttpMethod.Head && method != HttpMethod.Options)
+        {
+            request.Headers.TryAddWithoutValidation(TestHeaders.CsrfHeader, "1");
         }
 
         var jar = cookies ?? (sendCookies ? _jar : new Dictionary<string, string>());
@@ -137,6 +143,12 @@ internal sealed class TestBrowser : IDisposable
     }
 }
 
+/// <summary>Intestazione anti-CSRF (DEC-011), ripetuta qui di proposito: i test non leggono le costanti del codice di produzione.</summary>
+internal static class TestHeaders
+{
+    public const string CsrfHeader = "X-Metrica-Csrf";
+}
+
 internal sealed record LoginResult(Reply Start, Reply Authorize, Reply Callback, string CallbackPathAndQuery);
 
 /// <summary>Prova di test: espone <see cref="ISessionTokenProvider"/> su <c>/__test/token</c> (T09 lo usera' dalle rotte protette).</summary>
@@ -192,20 +204,23 @@ internal sealed class BffHarness : IAsyncDisposable
 
     public TestBrowser NewBrowser() => new(Address);
 
+    /// <summary>Sezioni Auth e Bff del gateway di prova, puntate al finto provider.</summary>
+    public static Dictionary<string, string?> AuthSettings(FakeOidcProvider provider) => new()
+    {
+        ["Auth:Issuer"] = provider.Issuer,
+        ["Auth:BackchannelAddress"] = provider.Origin,
+        ["Bff:PublicOrigin"] = PublicOrigin,
+        ["Bff:ClientId"] = FakeOidcProvider.ClientId,
+        ["Bff:ClientSecret"] = FakeOidcProvider.ClientSecret,
+    };
+
     public static async Task<BffHarness> StartAsync(IReadOnlyDictionary<string, string?>? settings = null)
     {
         var clock = new ManualTimeProvider();
         var provider = await FakeOidcProvider.StartAsync(clock);
         var logs = new InMemoryLoggerProvider();
-        var all = new Dictionary<string, string?>
-        {
-            ["Auth:Issuer"] = provider.Issuer,
-            ["Auth:BackchannelAddress"] = provider.Origin,
-            ["Bff:PublicOrigin"] = PublicOrigin,
-            ["Bff:ClientId"] = FakeOidcProvider.ClientId,
-            ["Bff:ClientSecret"] = FakeOidcProvider.ClientSecret,
-            ["Logging:LogLevel:Default"] = "Trace",
-        };
+        var all = AuthSettings(provider);
+        all["Logging:LogLevel:Default"] = "Trace";
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {
             all[key] = value;

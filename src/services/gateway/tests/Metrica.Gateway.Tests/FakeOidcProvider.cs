@@ -6,6 +6,9 @@ using System.Text.Json;
 using Metrica.TestInfrastructure;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -59,6 +62,7 @@ internal sealed class FakeOidcProvider : IAsyncDisposable
     private readonly ConcurrentQueue<ProviderRequest> _tokens = new();
     private readonly ConcurrentQueue<ProviderRequest> _revocations = new();
     private readonly ConcurrentQueue<string> _issued = new();
+    private readonly ConcurrentQueue<string> _accessTokens = new();
     private int _codeExchanges;
     private int _refreshExchanges;
 
@@ -118,33 +122,33 @@ internal sealed class FakeOidcProvider : IAsyncDisposable
     /// <summary>Ogni token (access, refresh, id) emesso da quando il provider e' partito.</summary>
     public IReadOnlyList<string> IssuedTokens => [.. _issued];
 
+    /// <summary>Ultimo access token emesso (quello che il gateway deve inoltrare ai servizi).</summary>
+    public string LastAccessToken => _accessTokens.Last();
+
     /// <summary>Ultimo refresh token emesso.</summary>
     public string LastRefreshToken => _issued.Where(t => t.StartsWith("rt-", StringComparison.Ordinal)).Last();
 
     public static async Task<FakeOidcProvider> StartAsync(TimeProvider? clock = null)
     {
-        var port = FreePortAllocator.Allocate(1)[0];
-        var issuer = $"http://127.0.0.1:{port}/api/identity";
-        var tokens = new TestTokenIssuer(issuer: issuer);
-
         var builder = WebApplication.CreateBuilder();
         // Niente configurazione ereditata: la cartella dei binari contiene l'appsettings.json del gateway (Kestrel su localhost:5080).
         builder.Configuration.Sources.Clear();
         builder.Logging.ClearProviders();
-        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, port));
+        // Porta 0: la sceglie il sistema operativo al momento del bind (nessuna porta "prenotata e rilasciata" che un altro processo
+        // o un altro server di prova potrebbe prendere nel frattempo). L'issuer dei token dipende dalla porta: si crea dopo l'avvio.
+        builder.WebHost.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
         var app = builder.Build();
-        var provider = new FakeOidcProvider(app, port, clock ?? TimeProvider.System, tokens);
-        provider.Map();
+        FakeOidcProvider? provider = null;
+        app.MapGet("/api/identity/connect/authorize", (HttpContext context) => provider!.Authorize(context));
+        app.MapPost("/connect/token", (Delegate)((HttpContext context) => provider!.TokenAsync(context)));
+        app.MapPost("/connect/revocation", (Delegate)((HttpContext context) => provider!.RevokeAsync(context)));
+        app.MapGet("/.well-known/jwks", () => Results.Content(provider!.Tokens.JwksJson, "application/json"));
         await app.StartAsync();
-        return provider;
-    }
 
-    private void Map()
-    {
-        _app.MapGet("/api/identity/connect/authorize", (HttpContext context) => Authorize(context));
-        _app.MapPost("/connect/token", (Delegate)TokenAsync);
-        _app.MapPost("/connect/revocation", (Delegate)RevokeAsync);
-        _app.MapGet("/.well-known/jwks", () => Results.Content(Tokens.JwksJson, "application/json"));
+        var port = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First()).Port;
+        var tokens = new TestTokenIssuer(issuer: $"http://127.0.0.1:{port}/api/identity");
+        provider = new FakeOidcProvider(app, port, clock ?? TimeProvider.System, tokens);
+        return provider;
     }
 
     // Come identity: un errore di authorize e' un 400 locale in text/plain, mai un redirect con error=.
@@ -224,6 +228,7 @@ internal sealed class FakeOidcProvider : IAsyncDisposable
             ["scope"] = grant.Scope,
         };
         _issued.Enqueue((string)response["access_token"]);
+        _accessTokens.Enqueue((string)response["access_token"]);
         _issued.Enqueue((string)response["id_token"]);
         return Results.Json(response);
     }
@@ -270,6 +275,7 @@ internal sealed class FakeOidcProvider : IAsyncDisposable
             ["refresh_token"] = NewRefreshToken(family),
         };
         _issued.Enqueue((string)response["access_token"]);
+        _accessTokens.Enqueue((string)response["access_token"]);
         return Results.Json(response);
     }
 
