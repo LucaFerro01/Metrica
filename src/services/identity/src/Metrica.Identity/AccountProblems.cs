@@ -44,6 +44,21 @@ internal static class AccountProblems
     public static IResult AlreadyHasPassword() =>
         Problem("already-has-password", StatusCodes.Status409Conflict, "Password già impostata", "L'account ha già una password.");
 
+    public static IResult InvalidReturnUrl() =>
+        Problem("invalid-return-url", StatusCodes.Status400BadRequest, "Indirizzo di ritorno non valido",
+            "L'indirizzo di ritorno deve essere un percorso locale.");
+
+    public static IResult StravaUnavailable() =>
+        Problem("strava-unavailable", StatusCodes.Status404NotFound, "Strava non disponibile", "L'accesso con Strava non è disponibile.");
+
+    public static IResult StravaAlreadyLinked() =>
+        Problem("strava-already-linked", StatusCodes.Status409Conflict, "Strava già collegato",
+            "Questo atleta Strava, o questo account, ha già un collegamento Strava.");
+
+    public static IResult StravaLastLogin() =>
+        Problem("strava-last-login", StatusCodes.Status409Conflict, "Unico modo di accesso",
+            "Strava è l'unico modo di accesso: imposta prima email e password.");
+
     public static IResult RateLimited() =>
         Problem("rate-limited", StatusCodes.Status429TooManyRequests, "Troppe richieste", "Troppe richieste: riprova tra poco.");
 

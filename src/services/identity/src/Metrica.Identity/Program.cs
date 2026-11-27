@@ -39,6 +39,9 @@ builder.Services.AddAccounts();
 // Server OAuth/OIDC (OpenIddict): codice con PKCE, refresh token con rotazione, chiavi e client del gateway (T06).
 builder.Services.AddOidcServer();
 
+// Accesso con Strava: opzioni `Strava:*`, gestore OAuth, cookie esterno, token cifrati ed eventi (T07).
+builder.Services.AddStravaLogin();
+
 if (builder.Environment.IsDevelopment())
 {
     // Chiavi di sviluppo generate una volta FUORI dal repository (DEC-004); mai registrato negli altri ambienti.
@@ -91,6 +94,7 @@ if (app.Environment.IsDevelopment())
 app.MapServiceDefaults();
 app.MapAccountEndpoints();
 app.MapOidcEndpoints();
+app.MapStravaEndpoints();
 
 app.Run();
 

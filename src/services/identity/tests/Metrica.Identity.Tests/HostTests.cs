@@ -121,7 +121,7 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task Development_ExposesHealthOpenApiTheAccountAndTheOidcEndpointsOnly()
+    public async Task Development_ExposesHealthOpenApiTheAccountTheOidcAndTheExternalEndpointsOnly()
     {
         await using var host = IdentityHost.Development(db, nats);
         host.Start();
@@ -134,7 +134,7 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
             .ToList();
 
         // T05: gli endpoint degli account; T06: authorize, token e logout (revoca, discovery e JWKS sono middleware di OpenIddict,
-        // non endpoint); /external arriva con T07.
+        // non endpoint); T07: /external (il ritorno da Strava e' del gestore OAuth, non un endpoint).
         Assert.Equal(
             [
                 "/account/credentials",
@@ -147,6 +147,10 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
                 "/connect/authorize",
                 "/connect/logout",
                 "/connect/token",
+                "/external/providers",
+                "/external/strava",
+                "/external/strava/link",
+                "/external/strava/start",
                 "/health/live",
                 "/health/ready",
                 "/openapi/{documentName}.json",
@@ -195,6 +199,10 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
                 "/connect/authorize",
                 "/connect/logout",
                 "/connect/token",
+                "/external/providers",
+                "/external/strava",
+                "/external/strava/link",
+                "/external/strava/start",
                 "/health/live",
                 "/health/ready",
             ],

@@ -7,14 +7,14 @@ Utenti, sessioni, token e collegamenti OAuth ai servizi esterni.
 - **Pubblica:** `UserRegistered`, `ConnectionLinked`, `ConnectionRevoked`, `UserDeleted`.
 - **Consuma:** nessuno.
 - **Decisione:** ASP.NET Core Identity (utenti e password) + OpenIddict (server OAuth/OIDC, codice con PKCE e refresh token), vedi `agents/pflow/features/identity/decisions.md` (DEC-001) e [`06-security.md`](../../../ARCHITECTURE/06-security.md).
-- **Stato:** implementati l'host e il modello dati (T04), le **API degli account** (T05: registrazione, accesso, uscita, profilo, cambio password, credenziali per gli account senza password) e il **server OAuth/OIDC** (T06: codice con PKCE, refresh token con rotazione, chiavi, client del gateway, revoca). L'accesso con Strava (T07) non c'è ancora. L'host espone `/account/*`, `/connect/*`, `/.well-known/*`, `/health/live`, `/health/ready` (solo il database) e, in Development, `/openapi/v1.json`.
+- **Stato:** implementati l'host e il modello dati (T04), le **API degli account** (T05: registrazione, accesso, uscita, profilo, cambio password, credenziali per gli account senza password) e il **server OAuth/OIDC** (T06: codice con PKCE, refresh token con rotazione, chiavi, client del gateway, revoca) e l'**accesso con Strava** (T07: accesso e registrazione, collegamento, scollegamento, token cifrati). L'host espone `/account/*`, `/external/*`, `/connect/*`, `/.well-known/*`, `/health/live`, `/health/ready` (solo il database) e, in Development, `/openapi/v1.json`.
 
 ## Host
 
 - `src/Metrica.Identity` (`Microsoft.NET.Sdk.Web`, `net10.0`): content root = cartella dell'assembly, Kestrel **solo** su `127.0.0.1:5083` (da `appsettings.json`; `ASPNETCORE_URLS` è ignorata), `AddServiceDefaults`, NATS, outbox e relay (`AddOutbox`/`AddOutboxRelay<IdentityDbContext>`), migrazioni e OpenAPI solo in Development. Autenticazione dell'host: il cookie di `identity` (vedi «API degli account»).
 - `UseForwardedHeaders` (`X-Forwarded-For`, `X-Forwarded-Proto`): ci si fida **solo** dei proxy di `Identity:TrustedProxies` (indirizzi IP, predefinito `127.0.0.1` e `::1`); le reti note predefinite sono svuotate e l'host non si inoltra (DEC-015, DEC-017).
   `TrustedProxies` è un **array**: se più sorgenti di configurazione (file, variabili d'ambiente `Identity__TrustedProxies__0`, segreti) lo impostano per indice, i valori si fondono per posizione in modo confuso (un indice di una sorgente sovrascrive lo stesso indice dell'altra, gli altri restano). Definirlo da **una sola sorgente** e con tutti gli indirizzi.
-- Opzioni `Identity:*` in una sola classe (`IdentityServiceOptions`): chiavi sconosciute rifiutate, avvio fallito se non valide. Si usano `TokenEncryption`, `TrustedProxies`, `RateLimit` e `Lockout` (T05) e `Tokens`, `Gateway`, `SigningKeyPem` e `EncryptionKeyPem` (T06); gli intervalli numerici sono validati all'avvio (`Tokens:AccessTokenSeconds` 1–900, cioè al massimo 15 minuti; `RefreshTokenDays` 1–90; `ReuseLeewaySeconds` 0–300; `RateLimit:PermitPerMinute` 1–10000; `Lockout:MaxFailedAttempts` 1–100; `Lockout:Minutes` 1–1440): un valore fuori intervallo fa fallire l'avvio con un messaggio che nomina la chiave, non il valore.
+- Opzioni `Identity:*` in una sola classe (`IdentityServiceOptions`): chiavi sconosciute rifiutate, avvio fallito se non valide. L'accesso con Strava ha una sezione a parte, `Strava:*` (vedi «Accesso con Strava»). Si usano `TokenEncryption`, `TrustedProxies`, `RateLimit` e `Lockout` (T05) e `Tokens`, `Gateway`, `SigningKeyPem` e `EncryptionKeyPem` (T06); gli intervalli numerici sono validati all'avvio (`Tokens:AccessTokenSeconds` 1–900, cioè al massimo 15 minuti; `RefreshTokenDays` 1–90; `ReuseLeewaySeconds` 0–300; `RateLimit:PermitPerMinute` 1–10000; `Lockout:MaxFailedAttempts` 1–100; `Lockout:Minutes` 1–1440): un valore fuori intervallo fa fallire l'avvio con un messaggio che nomina la chiave, non il valore.
 
 ## API degli account (T05)
 
@@ -65,6 +65,53 @@ OpenIddict 7.9 (`UseEntityFrameworkCore` sullo stesso `IdentityDbContext`, chiav
   - `/connect/token` e `/connect/revocation` **non hanno una limitazione di richieste propria** (il segreto del client è lungo e casuale, ma non c'è un tetto ai tentativi);
   - `GET /connect/logout` senza `id_token_hint` chiude comunque la sessione di identity (logout CSRF: un'uscita forzata da un altro sito è possibile, impatto basso, nessun accesso concesso).
 
+## Accesso con Strava (T07)
+
+OAuth 2 con codice di autorizzazione verso Strava, con il gestore `AddOAuth` del framework (`StravaOAuthHandler`, nessun pacchetto di terzi, DEC-005). Sotto la radice del servizio (dal web: `/api/identity/external/*`).
+
+| Endpoint | Note |
+|---|---|
+| `GET /external/providers` (`GetExternalProviders`) | pubblico: `{ "strava": true }` o `{ "strava": false }`; `true` solo con `Strava:ClientId` e `Strava:ClientSecret` entrambi presenti |
+| `GET /external/strava/start?returnUrl=` | accesso o registrazione: 302 a Strava (con `state` e cookie di correlazione). 404 `strava-unavailable` senza credenziali; 400 `invalid-return-url` |
+| `GET /external/strava/link?returnUrl=` | collegamento a un account esistente: richiede la sessione di identity (senza: 401 `unauthenticated`); stessi 404 e 400 |
+| `GET /external/strava/callback` | ritorno da Strava, gestito dal gestore OAuth (non è un endpoint dell'applicazione; senza credenziali risponde 404) |
+| `DELETE /external/strava` (`UnlinkStrava`) | richiede la sessione; 204 (anche se non c'era nulla da scollegare: nessun evento); 409 `strava-last-login` se l'utente non ha una password; 401 |
+
+- **`returnUrl`:** accettato solo se è un percorso locale: inizia con `/`, non con `//` né `/\`, nessun carattere di controllo (CR, LF, tabulazione, DEL, C1), al massimo 2048 caratteri, un solo parametro; assente o vuoto vale `/`. Altrimenti 400 `invalid-return-url` prima di ogni reindirizzamento. Viene ricontrollato al ritorno (è nello `state` protetto) e la destinazione finale è sempre un percorso locale.
+- **`redirect_uri`:** `<Auth:Issuer>/external/strava/callback`, mai l'`Host` della richiesta (DEC-017; è lo stesso valore all'andata e allo scambio del codice: il `BuildRedirectUri` del framework non è virtuale, quindi il gestore sostituisce l'indirizzo in `BuildChallengeUrl` e in `ExchangeCodeAsync`). Scope: `read,activity:read_all` come unica voce, non configurabile. `state` sì, PKCE no (Strava non lo documenta).
+- **Ritorno (`callback`):** se l'atleta (`athlete.id` della risposta del token) è già in `user_logins` (provider `Strava`, chiave = id atleta) si accede come quell'utente e si aggiornano i token cifrati; altrimenti, in modalità accesso, si crea un utente **senza email né password** (`user_name` = id utente "D", nome = `firstname lastname` senza caratteri di controllo e tagliato a 60, di ripiego `Atleta Strava`) con login, token cifrati, `UserRegistered(strava)` e `ConnectionLinked(strava)` nell'outbox nella **stessa transazione**; in modalità collegamento un atleta già di un altro utente (o un utente che ha già un altro atleta) → 409 `strava-already-linked` senza modifiche (lo stesso atleta già dello stesso utente aggiorna solo i token, senza un secondo evento). Poi si apre la sessione (cookie `metrica.identity`) e si reindirizza a `returnUrl`. Un utente **bloccato** (dopo i tentativi di password) non riceve la sessione e non viene modificato.
+- **Errori del ritorno:** consenso negato (`error=access_denied` o qualunque altro `error`), `state` errato o assente, cookie di correlazione mancante (anche un ritorno ripetuto), scambio rifiutato (4xx diverso da 429) → 302 a `/accedi?error=strava-denied`; Strava che risponde 429 o 5xx, irraggiungibile, in ritardo oltre 10 secondi o con un corpo anomalo (senza `athlete.id`, `access_token`, `refresh_token` o scadenza) → 302 a `/accedi?error=strava-unavailable`. Percorsi locali fissi, mai un redirect aperto; nessun utente, nessuna sessione, nessuna riga. Il messaggio dell'eccezione del framework (che conterrebbe il corpo di Strava) non viene mai registrato.
+- **Token (REQ-012):** `access_token` e `refresh_token` si cifrano con `TokenProtector` (AES-256-GCM, contesto `strava:<userId>:access` e `strava:<userId>:refresh`, `key_id` = chiave in uso) e si salvano in `strava_connections` con `athlete_id`, `expires_at` (da `expires_at` di Strava, in secondi dall'epoca; di ripiego `expires_in`) e `scope` (quello restituito da Strava, di ripiego quello chiesto: nessuna riga parziale, tutte le colonne sono `NOT NULL`). In chiaro vivono solo in memoria per la durata della richiesta: `SaveTokens` è falso, nessun cookie li contiene, nessun endpoint li restituisce, nessun evento li riporta, nessun log li contiene (il gestore OAuth scrive con una categoria di `Microsoft.AspNetCore.Authentication`, quindi sotto il livello minimo Warning di `ServiceDefaults`: il suo log Debug dell'indirizzo di consenso riporterebbe `state` e `Set-Cookie`). Il cookie esterno `metrica.external` (10 minuti, `HttpOnly`, `SameSite=Lax`) è lo schema di accesso del gestore ma il ritorno si completa nella stessa richiesta: non riceve nulla. Il cookie di correlazione ha `SameSite=Lax` e `Secure` secondo la richiesta (mai `SameSite=None`, che il browser scarta su `http://localhost`).
+- **Scollegamento:** solo con una password (account nato da Strava: prima `POST /account/credentials`, poi `DELETE /external/strava`); cancella `user_logins` e `strava_connections` in una transazione e pubblica `ConnectionRevoked(strava)`.
+- **Concorrenza:** blocchi consultivi di PostgreSQL (`AccountLocks`) nello stesso ordine di T05: utente, poi atleta (`identity:strava:<id>`); nessun percorso prende atleta ed email insieme. Due ritorni concorrenti dello stesso atleta nuovo creano un solo utente.
+- **Errori inattesi:** `ProblemExceptionMiddleware` vale anche per `/external/*`: un guasto diventa 500 `internal-error` con il solo tipo dell'eccezione nel log.
+
+### Configurazione `Strava:*`
+
+| Chiave | Note |
+|---|---|
+| `Strava:ClientId`, `Strava:ClientSecret` | dell'applicazione registrata su Strava. **Assenti (anche uno solo): funzione non disponibile e nessun errore** (`providers.strava=false`, `start` e `link` 404); l'avvio registra quale chiave manca, mai un valore. Al massimo 256 caratteri, senza caratteri di controllo |
+| `Strava:AuthorizationEndpoint`, `Strava:TokenEndpoint` | predefiniti `https://www.strava.com/oauth/authorize` e `https://www.strava.com/oauth/token`; sostituibili (per i test, con un finto Strava). URI assoluti https (http solo in Development), senza credenziali né frammento |
+
+Lo scope non è una chiave di configurazione. Le chiavi sconosciute (`Strava:Scope`, un refuso) e i valori non validi fanno **fallire l'avvio** con un messaggio che nomina la chiave senza mostrare il valore (mai il secret). I segreti non vanno in `appsettings`: in sviluppo
+
+```
+dotnet user-secrets set "Strava:ClientId" "<client id>" --project src/services/identity/src/Metrica.Identity
+dotnet user-secrets set "Strava:ClientSecret" "<client secret>" --project src/services/identity/src/Metrica.Identity
+```
+
+altrove da variabili d'ambiente (`Strava__ClientId`, `Strava__ClientSecret`) o dal gestore dei segreti dell'ambiente. Sull'applicazione Strava il dominio di callback deve essere quello dell'`Auth:Issuer` pubblico (il `redirect_uri` è `<Auth:Issuer>/external/strava/callback`).
+
+### CSRF e limiti noti
+
+- I `GET /external/*` **non hanno una protezione CSRF propria**: reggono `SameSite=Lax` sui cookie (il cookie di sessione non parte sulle richieste incrociate che non siano navigazioni di primo livello) e l'assenza di effetti prima del consenso: `start` e `link` reindirizzano e basta; lo stato cambia solo al ritorno, e il ritorno richiede uno `state` legato al cookie di correlazione del browser che ha iniziato il flusso. Un sito esterno può far partire un `start` o un `link` verso Strava ma non completare un collegamento a nome dell'utente senza il suo consenso su Strava. `DELETE /external/strava` non è raggiungibile da una richiesta incrociata con cookie `SameSite=Lax`; il gateway richiede comunque `X-Metrica-Csrf` (T09).
+- `state` e cookie di correlazione usano la **Data Protection** di ASP.NET Core: con più istanze di `identity` il key ring va condiviso, altrimenti un ritorno su un'istanza diversa da quella dell'andata è rifiutato (`strava-denied`). In Development il key ring è locale.
+- `start` e `link` non hanno una limitazione di richieste propria (non contattano Strava); lo scambio del codice avviene solo con uno `state` valido.
+- Lo scollegamento **non revoca** l'autorizzazione presso Strava (nessuna chiamata di deauthorize): cancella i token locali. Questo servizio non rinnova né usa ancora i token (restano cifrati a riposo per i task successivi; `expires_at` dice quando scadono).
+- Se l'utente toglie lo scope `activity:read_all` nella schermata di consenso di Strava, il collegamento riesce lo stesso con lo scope restituito (o, se Strava non lo restituisce nella risposta del token, con quello chiesto): lo scope realmente concesso è nella query del ritorno e non viene verificato qui.
+- Il formato della risposta di Strava (`athlete`, `expires_at`, `scope`) è assunto dalla documentazione e dal finto Strava dei test: da verificare con l'app vera (T15).
+- Il nome non si aggiorna agli accessi successivi; un atleta con nome vuoto su Strava diventa `Atleta Strava`.
+
 ## Modello dati (schema `identity`, ruolo `identity_svc`)
 
 | Tabella | Contenuto |
@@ -85,4 +132,4 @@ In Development, se `Identity:TokenEncryption` non è configurata, una chiave vie
 
 ## Test
 
-`dotnet test src/services/identity/tests/Metrica.Identity.Tests` (serve Docker: PostgreSQL con TimescaleDB via Testcontainers). Categorie: `Host`, `Schema`, `TokenProtector`, `Accounts` e `RateLimit` (T05), `Oidc` (T06: flusso codice+PKCE con `HttpClient` con cookie e redirect manuali, rotazione e revoca, chiavi e client, validazione dei token da un servizio vero con `AddServiceAuthentication` sul JWKS di un host su porta effimera, log). Il blocco si prova senza attendere 15 minuti spostando indietro `lockout_end` nel database: `UserManager` legge l'orologio di sistema e non un `TimeProvider`.
+`dotnet test src/services/identity/tests/Metrica.Identity.Tests` (serve Docker: PostgreSQL con TimescaleDB via Testcontainers). Categorie: `Host`, `Schema`, `TokenProtector`, `Accounts` e `RateLimit` (T05), `Strava` (T07: finto Strava in processo, `TestStravaServer` di `tests/Metrica.TestInfrastructure`, client con barattolo di cookie e redirect manuali: `redirect_uri` e scope, primo accesso e successivi, token cifrati, rifiuti, concorrenza, collegamento e scollegamento, configurazione, privacy dei log), `Oidc` (T06: flusso codice+PKCE con `HttpClient` con cookie e redirect manuali, rotazione e revoca, chiavi e client, validazione dei token da un servizio vero con `AddServiceAuthentication` sul JWKS di un host su porta effimera, log). Il blocco si prova senza attendere 15 minuti spostando indietro `lockout_end` nel database: `UserManager` legge l'orologio di sistema e non un `TimeProvider`.

@@ -22,6 +22,12 @@ internal static class AccountLocks
 
     public static string ForUser(Guid userId) => "identity:user:" + userId.ToString("D");
 
+    /// <summary>
+    /// Un atleta Strava (T07): serializza le registrazioni e i collegamenti dello stesso atleta. Si prende DOPO il blocco
+    /// dell'utente quando servono entrambi (utente, poi atleta; mai il contrario); nessun percorso prende email e atleta insieme.
+    /// </summary>
+    public static string ForStravaAthlete(long athleteId) => "identity:strava:" + athleteId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>Acquisisce il blocco nella transazione corrente del contesto (obbligatoria: senza, si rilascerebbe subito).</summary>
     public static async Task AcquireAsync(IdentityDbContext db, string key, CancellationToken ct)
     {

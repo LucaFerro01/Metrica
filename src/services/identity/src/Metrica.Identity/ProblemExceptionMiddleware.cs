@@ -12,7 +12,7 @@ namespace Metrica.Identity;
 /// codice SQLSTATE di PostgreSQL): il messaggio e lo stack possono contenere valori (ad esempio il <c>Detail</c> di una
 /// violazione di indice, se la stringa di connessione abilitasse <c>Include Error Detail</c>, riporta l'email) e la pagina di errore di sviluppo mostrerebbe le intestazioni, cookie compresi.</item>
 /// </list>
-/// Vale per /account/*: le risposte di /connect/*, /.well-known/* e i redirect di OpenIddict non si alterano (le richieste HTTP
+/// Vale per /account/* e /external/*: le risposte di /connect/*, /.well-known/* e i redirect di OpenIddict non si alterano (le richieste HTTP
 /// errate fuori da /account/* restano a Kestrel; un guasto vero resta un 500).
 /// Sta dentro la pagina di errore di sviluppo e prima di tutto cio' che scrive la risposta.
 /// </summary>
@@ -61,8 +61,11 @@ internal sealed class ProblemExceptionMiddleware(RequestDelegate next, ILogger<P
         }
     }
 
+    // /account/* e /external/* (T07): API JSON e ritorno da Strava; senza, un guasto nel ritorno mostrerebbe la pagina di errore di
+    // sviluppo (che riporta intestazioni e cookie) o lascerebbe il framework a registrare il messaggio dell'eccezione.
     private static bool IsAccountRequest(HttpContext context) =>
-        context.Request.Path.StartsWithSegments("/account", StringComparison.OrdinalIgnoreCase);
+        context.Request.Path.StartsWithSegments("/account", StringComparison.OrdinalIgnoreCase)
+        || context.Request.Path.StartsWithSegments("/external", StringComparison.OrdinalIgnoreCase);
 
     private static string Describe(Exception exception)
     {

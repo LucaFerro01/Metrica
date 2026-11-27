@@ -1,0 +1,246 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.OAuth;
+using Microsoft.AspNetCore.Identity;
+
+namespace Metrica.Identity;
+
+/// <summary>Categoria di log dell'accesso con Strava (<c>Metrica.Identity.Strava</c>).</summary>
+internal sealed class Strava;
+
+/// <summary>
+/// Cio' che Strava ha restituito allo scambio del codice: l'atleta e i token IN CHIARO. Vive solo per la durata della
+/// richiesta (<see cref="HttpContext.Items"/>), non e' mai serializzato e non ha <c>ToString</c> utile: i token non devono
+/// finire per sbaglio in un log o in un messaggio.
+/// </summary>
+internal sealed class StravaGrant(long athleteId, string displayName, string accessToken, string refreshToken, DateTimeOffset expiresAt, string scope)
+{
+    public long AthleteId { get; } = athleteId;
+
+    public string DisplayName { get; } = displayName;
+
+    public string AccessToken { get; } = accessToken;
+
+    public string RefreshToken { get; } = refreshToken;
+
+    public DateTimeOffset ExpiresAt { get; } = expiresAt;
+
+    public string Scope { get; } = scope;
+
+    public override string ToString() => nameof(StravaGrant);
+}
+
+/// <summary>Come si legge la risposta del token endpoint di Strava (<c>athlete</c> e token) senza fidarsi del suo formato.</summary>
+internal static class StravaGrantReader
+{
+    public const string FallbackDisplayName = "Atleta Strava";
+
+    /// <summary>Lunghezza massima accettata per un token (quelli veri sono di 40 caratteri).</summary>
+    public const int MaxTokenLength = 2048;
+
+    private const int MaxScopeLength = 200;
+
+    /// <summary>
+    /// Legge la risposta; se manca l'atleta o un token, o un valore non ha il tipo atteso, e' una risposta anomala
+    /// (<see cref="StravaUnavailableException"/>): mai una riga parziale. Il nome e' <c>firstname lastname</c>, di ripiego
+    /// <see cref="FallbackDisplayName"/>; lo scope e' quello restituito, di ripiego quello chiesto.
+    /// </summary>
+    public static StravaGrant Read(JsonElement root, DateTimeOffset now)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("athlete", out var athlete) || athlete.ValueKind != JsonValueKind.Object
+            || !athlete.TryGetProperty("id", out var idElement) || idElement.ValueKind != JsonValueKind.Number
+            || !idElement.TryGetInt64(out var athleteId) || athleteId <= 0)
+        {
+            throw new StravaUnavailableException();
+        }
+
+        var access = ReadToken(root, "access_token");
+        var refresh = ReadToken(root, "refresh_token");
+
+        DateTimeOffset expiresAt;
+        if (TryReadLong(root, "expires_at", out var epoch) && epoch is > 0 and < 253_402_300_799)
+        {
+            expiresAt = DateTimeOffset.FromUnixTimeSeconds(epoch);
+        }
+        else if (TryReadLong(root, "expires_in", out var seconds) && seconds is > 0 and < 10 * 365 * 24 * 3600)
+        {
+            expiresAt = now.AddSeconds(seconds);
+        }
+        else
+        {
+            throw new StravaUnavailableException();
+        }
+
+        return new StravaGrant(
+            athleteId,
+            BuildDisplayName(ReadString(athlete, "firstname"), ReadString(athlete, "lastname")),
+            access,
+            refresh,
+            expiresAt,
+            ReadScope(root));
+    }
+
+    /// <summary>
+    /// <c>firstname lastname</c> senza caratteri di controllo, tagliato a 60 caratteri (senza spezzare una coppia surrogata e
+    /// senza spazio finale); <see cref="FallbackDisplayName"/> se entrambi mancano o sono vuoti.
+    /// </summary>
+    internal static string BuildDisplayName(string? firstName, string? lastName)
+    {
+        var name = string.Join(' ', new[] { firstName, lastName }.Select(Clean).Where(part => part.Length > 0));
+        if (name.Length == 0)
+        {
+            return FallbackDisplayName;
+        }
+
+        if (name.Length > AppUser.DisplayNameMaxLength)
+        {
+            name = name[..AppUser.DisplayNameMaxLength];
+            if (char.IsHighSurrogate(name[^1]))
+            {
+                name = name[..^1];
+            }
+
+            name = name.TrimEnd();
+        }
+
+        return name;
+    }
+
+    private static string Clean(string? value) =>
+        value is null ? string.Empty : new string([.. value.Where(c => !char.IsControl(c))]).Trim();
+
+    private static string ReadToken(JsonElement root, string name)
+    {
+        var value = ReadString(root, name);
+        return value is { Length: > 0 and <= MaxTokenLength } ? value : throw new StravaUnavailableException();
+    }
+
+    private static string ReadScope(JsonElement root) =>
+        ReadString(root, "scope") is { Length: > 0 and <= MaxScopeLength } scope && !scope.Any(char.IsControl)
+            ? scope
+            : StravaOptions.RequestedScope;
+
+    private static string? ReadString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;
+
+    private static bool TryReadLong(JsonElement element, string name, out long value)
+    {
+        value = 0;
+        return element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.Number && property.TryGetInt64(out value);
+    }
+}
+
+/// <summary>
+/// Eventi del gestore OAuth di Strava. Il ritorno si completa nella STESSA richiesta: <see cref="CreatingTicket"/> legge
+/// atleta e token (in chiaro, solo in memoria), <see cref="TicketReceived"/> li salva cifrati, apre la sessione di identity e
+/// reindirizza; <see cref="RemoteFailure"/> trasforma ogni rifiuto in un reindirizzamento a una pagina LOCALE. I token non
+/// passano mai da un cookie (il cookie esterno <c>metrica.external</c> resta configurato come schema di accesso del gestore ma
+/// non riceve nulla) ne' dal browser.
+/// </summary>
+internal sealed class StravaOAuthEvents(ILogger<Strava> logger) : OAuthEvents
+{
+    internal const string ModeKey = "metrica.strava.mode";
+    internal const string UserKey = "metrica.strava.user";
+    internal const string LoginMode = "login";
+    internal const string LinkMode = "link";
+    internal const string DeniedPath = "/accedi?error=strava-denied";
+    internal const string UnavailablePath = "/accedi?error=strava-unavailable";
+
+    private const string GrantItemKey = "metrica.strava.grant";
+
+    public override Task CreatingTicket(OAuthCreatingTicketContext context)
+    {
+        var now = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+        context.HttpContext.Items[GrantItemKey] = StravaGrantReader.Read((context.TokenResponse.Response ?? throw new StravaUnavailableException()).RootElement, now);
+        return base.CreatingTicket(context);
+    }
+
+    public override async Task TicketReceived(TicketReceivedContext context)
+    {
+        // Sempre: il ritorno e' completato qui, il framework non deve scrivere nulla nel cookie esterno.
+        context.HandleResponse();
+
+        var http = context.HttpContext;
+        var grant = http.Items[GrantItemKey] as StravaGrant
+            ?? throw new InvalidOperationException("Manca la risposta di Strava del ritorno.");
+        http.Items.Remove(GrantItemKey);
+
+        var link = context.Properties is { } properties && properties.Items.TryGetValue(ModeKey, out var mode) && mode == LinkMode;
+        // Il returnUrl e' nello state protetto (non falsificabile), ma lo si ricontrolla: mai un redirect aperto.
+        var returnUrl = ReturnUrls.IsValid(context.ReturnUri) ? context.ReturnUri! : ReturnUrls.Root;
+        var accounts = http.RequestServices.GetRequiredService<StravaAccounts>();
+        var correlationId = StravaAccounts.RequireCorrelationId(http);
+
+        if (link)
+        {
+            var userId = await SessionUserIdAsync(http);
+            var startedBy = context.Properties!.Items.TryGetValue(UserKey, out var started) ? started : null;
+            if (userId is null || !string.Equals(startedBy, userId.Value.ToString("D"), StringComparison.Ordinal))
+            {
+                // Nessuna sessione, o una sessione diversa da quella che ha avviato il collegamento (utente cambiato nel mezzo).
+
+                await AccountProblems.Unauthenticated().ExecuteAsync(http);
+                return;
+            }
+
+            switch (await accounts.LinkAsync(userId.Value, grant, correlationId, http.RequestAborted))
+            {
+                case StravaLinkOutcome.AlreadyLinked:
+                    await AccountProblems.StravaAlreadyLinked().ExecuteAsync(http);
+                    return;
+                case StravaLinkOutcome.NoUser:
+                    await http.SignOutAsync(IdentityConstants.ApplicationScheme);
+                    await AccountProblems.Unauthenticated().ExecuteAsync(http);
+                    return;
+            }
+
+            logger.LogInformation("Strava collegato ({UserId}).", userId);
+            http.Response.Redirect(returnUrl);
+            return;
+        }
+
+        var signedIn = await accounts.SignInOrRegisterAsync(grant, correlationId, http.RequestAborted);
+        if (signedIn is null)
+        {
+            // Account bloccato: nessuna sessione e nessuna modifica.
+            http.Response.Redirect(DeniedPath);
+            return;
+        }
+
+        await http.RequestServices.GetRequiredService<SignInManager<AppUser>>().SignInAsync(signedIn, isPersistent: true);
+        http.Response.Redirect(returnUrl);
+    }
+
+    public override Task RemoteFailure(RemoteFailureContext context)
+    {
+        // Solo il tipo dell'errore nel log: il messaggio del framework puo' contenere parametri della richiesta di ritorno.
+        var unavailable = context.Failure is StravaUnavailableException;
+        if (unavailable)
+        {
+            logger.LogWarning("Strava non disponibile durante l'accesso ({ExceptionType}).", context.Failure!.GetType().Name);
+        }
+        else
+        {
+            logger.LogInformation("Accesso con Strava non completato ({ExceptionType}).", context.Failure?.GetType().Name);
+        }
+
+        context.Response.Redirect(unavailable ? UnavailablePath : DeniedPath);
+        context.HandleResponse();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>L'utente della sessione di identity (cookie <c>metrica.identity</c>, security stamp verificato), oppure <c>null</c>.</summary>
+    private static async Task<Guid?> SessionUserIdAsync(HttpContext http)
+    {
+        var result = await http.AuthenticateAsync(IdentityConstants.ApplicationScheme);
+        if (result is not { Succeeded: true, Principal: { } principal })
+        {
+            return null;
+        }
+
+        var users = http.RequestServices.GetRequiredService<UserManager<AppUser>>();
+        return Guid.TryParse(users.GetUserId(principal), CultureInfo.InvariantCulture, out var id) ? id : null;
+    }
+}
