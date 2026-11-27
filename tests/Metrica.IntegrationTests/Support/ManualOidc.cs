@@ -41,16 +41,35 @@ internal sealed class ManualOidc(EndToEndSystem system, BrowserSession browser)
         var location = authorize.Location!;
         var code = System.Web.HttpUtility.ParseQueryString(location[(location.IndexOf('?') + 1)..])["code"];
         Assert.False(string.IsNullOrEmpty(code), "authorize: nessun codice nel redirect");
+        system.Secrets.AddSecret("codice di autorizzazione di identity", code);
+        system.Secrets.AddSecret("code verifier PKCE", verifier);
+        foreach (var (name, value) in parameters.Where(p => p.Name is "state" or "nonce"))
+        {
+            system.Secrets.AddSecret($"{name} del client OIDC fatto a mano", value);
+        }
 
         var exchange = await TokenAsync(
             ("grant_type", "authorization_code"), ("code", code), ("redirect_uri", RedirectUri), ("code_verifier", verifier));
         Assert.True(exchange.Status == HttpStatusCode.OK, $"token (codice): {(int)exchange.Status} {exchange.Body}");
-        return Read(exchange);
+        return Register(Read(exchange));
     }
 
     /// <summary>Rinnovo con il refresh token (la risposta cosi' com'e': 200 con i nuovi token oppure 400 <c>invalid_grant</c>).</summary>
-    public Task<ApiResponse> RefreshAsync(string refreshToken) =>
-        TokenAsync(("grant_type", "refresh_token"), ("refresh_token", refreshToken));
+    public Task<ApiResponse> RefreshAsync(string refreshToken)
+    {
+        system.Secrets.AddSecret("refresh token di identity", refreshToken);
+        return TokenAsync(("grant_type", "refresh_token"), ("refresh_token", refreshToken));
+    }
+
+    /// <summary>Come <see cref="Read"/> ma registra i token tra i valori sensibili (il test li usa per rinnovare e riusare).</summary>
+    public OidcTokens ReadRegistered(ApiResponse tokenResponse) => Register(Read(tokenResponse));
+
+    private OidcTokens Register(OidcTokens tokens)
+    {
+        system.Secrets.AddSecret("access token di identity", tokens.AccessToken);
+        system.Secrets.AddSecret("refresh token di identity", tokens.RefreshToken);
+        return tokens;
+    }
 
     public static OidcTokens Read(ApiResponse tokenResponse) =>
         new(tokenResponse.Document.GetProperty("access_token").GetString()!, tokenResponse.Document.GetProperty("refresh_token").GetString()!);

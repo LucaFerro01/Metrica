@@ -104,6 +104,8 @@ public sealed class StravaSignInTests(TimescaleFixture db, NatsFixture nats)
         Assert.Equal(SameSiteMode.Lax, oauth.CorrelationCookie.SameSite);
         Assert.Equal(CookieSecurePolicy.SameAsRequest, oauth.CorrelationCookie.SecurePolicy);
         Assert.True(oauth.CorrelationCookie.HttpOnly);
+        // Contratto con il gateway (CredentialBoundary): solo i cookie con questo prefisso arrivano a identity (trovato da T11).
+        Assert.Equal(".AspNetCore.Correlation.Strava.", oauth.CorrelationCookie.Name);
 
         Assert.Equal("metrica.external", external.Cookie.Name);
         Assert.Equal(SameSiteMode.Lax, external.Cookie.SameSite);
@@ -532,6 +534,10 @@ public sealed class StravaSignInTests(TimescaleFixture db, NatsFixture nats)
             Assert.Equal("lax", cookie.Get("samesite")?.ToLowerInvariant());
             Assert.True(cookie.Has("httponly"));
             Assert.False(cookie.Has("secure"));   // richiesta http: SecurePolicy SameAsRequest
+            // Contratto con il gateway e con il browser (trovato da T11): il nome inizia come CredentialBoundary si aspetta e il
+            // percorso e' quello PUBBLICO del callback (prefisso di Auth:Issuer compreso), altrimenti il browser non lo rimanda.
+            Assert.StartsWith(".AspNetCore.Correlation.Strava.", cookie.Name, StringComparison.Ordinal);
+            Assert.Equal("/api/identity/external/strava/callback", cookie.Get("path"));
         });
         Assert.DoesNotContain(
             browser.AllSetCookies,

@@ -399,7 +399,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T11: Integrazione con identity: Strava, eventi, privacy
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-009, REQ-010, REQ-011, REQ-012, REQ-024, REQ-026, REQ-030; AC-008, AC-009, AC-013, AC-014; DEC-016
 **Depends on:** T07, T10
 **Tier:** strong — provider esterno finto, token sensibili, sonde NATS e rilevatore di segreti.

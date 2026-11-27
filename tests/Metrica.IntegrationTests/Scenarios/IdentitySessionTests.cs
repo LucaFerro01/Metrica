@@ -97,7 +97,7 @@ public sealed partial class IdentitySessionTests(TimescaleFixture db, NatsFixtur
         var first = await oidc.AuthorizeAsync();
         var rotated = await oidc.RefreshAsync(first.RefreshToken);
         Expect.Status(HttpStatusCode.OK, rotated);
-        var second = ManualOidc.Read(rotated);
+        var second = oidc.ReadRegistered(rotated);
         Assert.NotEqual(first.RefreshToken, second.RefreshToken);
 
         // Il refresh token gia' ruotato, riusato fuori tolleranza, e' rifiutato...

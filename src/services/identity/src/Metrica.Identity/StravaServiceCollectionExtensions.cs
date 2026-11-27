@@ -75,7 +75,9 @@ internal static class StravaServiceCollectionExtensions
                 options.BackchannelHttpHandler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };
 
                 // Default del framework: SameSite=None e Secure=Always, scartati dal browser su http://localhost (DEC-017).
-                options.CorrelationCookie.Name = "metrica.strava.correlation.";
+                // Il nome e' parte del contratto con il gateway: CredentialBoundary inoltra a identity solo i cookie che iniziano con
+                // ".AspNetCore.Correlation.Strava." (trovato da T11: con un altro nome il ritorno da Strava falliva sempre).
+                options.CorrelationCookie.Name = ".AspNetCore.Correlation.Strava.";
                 options.CorrelationCookie.HttpOnly = true;
                 options.CorrelationCookie.SameSite = SameSiteMode.Lax;
                 options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
@@ -85,8 +87,12 @@ internal static class StravaServiceCollectionExtensions
 
         // Client e indirizzi dalla configurazione, alla prima risoluzione (l'avvio li ha gia' validati).
         services.AddOptions<OAuthOptions>(Scheme)
-            .Configure<IOptions<StravaOptions>>((oauth, strava) =>
+            .Configure<IOptions<StravaOptions>, OidcSettings>((oauth, strava, oidc) =>
             {
+                // Il cookie di correlazione ha il percorso che il BROWSER usa per il ritorno: con il prefisso pubblico (Auth:Issuer,
+                // es. /api/identity) davanti al callback. Il framework userebbe il solo CallbackPath (identity non vede il prefisso,
+                // tolto dal gateway) e il browser non rimanderebbe mai il cookie: ogni ritorno da Strava fallirebbe (trovato da T11).
+                oauth.CorrelationCookie.Path = oidc.IssuerPath + CallbackPath;
                 var value = strava.Value;
                 oauth.ClientId = value.IsConfigured ? value.ClientId!.Trim() : Placeholder;
                 oauth.ClientSecret = value.IsConfigured ? value.ClientSecret!.Trim() : Placeholder;

@@ -180,6 +180,187 @@ public sealed class LogLeakDetectorTests
         Assert.Empty(probes.Find(sink.Entries));
     }
 
+    private const string SampleJwt =
+        "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QiLCJ0eXAiOiJhdCtqd3QifQ.eyJzdWIiOiIxMjM0NTY3OC0xMjM0LTEyMzQtMTIzNC0xMjM0NTY3ODkwYWIifQ.c2lnbmF0dXJlLWRpLXByb3ZhLTAxMjM0NTY3ODk";
+
+    [Fact]
+    public void AnyJwt_IsDetected_InMessageStateScopeAndException_WithoutKnowingItsValue()
+    {
+        var probes = new PrivacyProbes().AddJwtPattern();
+        var (logger, sink) = NewLogger();
+
+        logger.LogInformation("Authorization: Bearer {Token}", SampleJwt);                                       // messaggio
+        logger.Log(LogLevel.Debug, new EventId(2), new List<KeyValuePair<string, object?>> { new("t", SampleJwt) }, null, (_, _) => "senza token");   // stato
+        using (logger.BeginScope(new Dictionary<string, object> { ["id_token"] = SampleJwt }))
+        {
+            logger.LogInformation("In uno scope");                                                              // scope
+        }
+
+        logger.LogError(new InvalidOperationException("token " + SampleJwt[..70]), "Fallito");                   // eccezione, token troncato
+
+        Assert.Equal(4, sink.Entries.Count);
+        foreach (var entry in sink.Entries)
+        {
+            Assert.NotEmpty(probes.Find([entry]));
+        }
+    }
+
+    [Fact]
+    public void Jwt_DoesNotFlag_WordsThatOnlyLookLikeOne()
+    {
+        var probes = new PrivacyProbes().AddJwtPattern();
+        var (logger, sink) = NewLogger();
+
+        logger.LogInformation("Il prefisso eyJ da solo, oppure eyJ.abc, non e' un token");
+        logger.LogInformation("Chiave eyJhbGci senza punto e senza firma");
+        logger.LogInformation("Request finished HTTP/1.1 GET http://127.0.0.1:5083/.well-known/jwks - 200");
+        logger.LogInformation("Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler: token validato per {Audience}", "metrica-ingestion");
+        logger.LogInformation("Evento {EventId} utente {UserId}", Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.Empty(probes.Find(sink.Entries));
+    }
+
+    [Fact]
+    public void AnyEmailAddress_IsDetected_ButNotWordsWithAnAtSign()
+    {
+        var probes = new PrivacyProbes().AddEmailPattern();
+        var (logger, sink) = NewLogger();
+
+        logger.LogInformation("Registrazione di {Email}", "mario.rossi+prova@esempio.test");
+        logger.Log(LogLevel.Information, new EventId(3), new List<KeyValuePair<string, object?>> { new("Email", "UTENTE-1@Esempio.IT") }, null, (_, _) => "senza email");
+        logger.LogError(new InvalidOperationException("duplicato per x_y-z@sub.dominio.example.com"), "Fallito");
+        var positives = sink.Entries.Count;
+
+        logger.LogInformation("Pacchetto Microsoft.Extensions.Logging@10.0.1 e Foo@1.2.3");
+        logger.LogInformation("Parametro @p0 = 5 alle 12:00 @ casa; utente@localhost; a@b");
+        logger.LogInformation("Executed DbCommand [Parameters=[@id='abc'], CommandType='Text']");
+
+        Assert.Equal(3, positives);
+        foreach (var entry in sink.Entries.Take(positives))
+        {
+            Assert.NotEmpty(probes.Find([entry]));
+        }
+
+        Assert.Empty(probes.Find(sink.Entries.Skip(positives)));
+    }
+
+    [Fact]
+    public void RegisteredSecrets_AreDetected_InEveryForm_ShortOrUnrelatedValuesAreNot()
+    {
+        var probes = new PrivacyProbes();
+        Assert.True(probes.AddSecret("password", "pw-0123456789abcdef"));
+        Assert.True(probes.AddSecret("state", "CfDJ8+/state=="));
+        Assert.True(probes.AddSecret("codice", "code-9f8e7d6c5b4a"));
+        Assert.False(probes.AddSecret("password", "pw-0123456789abcdef"));   // gia' registrato
+        Assert.False(probes.AddSecret("password", "corta"));                 // troppo corto: input banale del test
+        Assert.False(probes.AddSecret("password", null));
+        Assert.Equal(3, probes.SecretCount);
+        var (logger, sink) = NewLogger();
+
+        logger.LogInformation("Accesso con password {Password}", "pw-0123456789abcdef");                  // messaggio
+        logger.LogInformation("GET /external/strava/callback?code=code-9f8e7d6c5b4a&state=CfDJ8%2B%2Fstate%3D%3D HTTP/1.1");   // query (percentuale)
+        logger.Log(LogLevel.Debug, new EventId(4), new List<KeyValuePair<string, object?>> { new("State", "CfDJ8+/state==") }, null, (_, _) => "senza valori");   // stato
+        using (logger.BeginScope(new Dictionary<string, object> { ["Code"] = "code-9f8e7d6c5b4a" }))
+        {
+            logger.LogInformation("In uno scope");                                                          // scope
+        }
+
+        logger.LogError(new InvalidOperationException("password pw-0123456789abcdef"), "Fallito");          // eccezione
+        var positives = sink.Entries.Count;
+
+        logger.LogInformation("Una frase con la parola corta e un pw-012345 diverso, e code-9f8e7d6c5b4 senza l'ultimo carattere");
+        logger.LogInformation("Maiuscole diverse: PW-0123456789ABCDEF");   // il confronto e' esatto
+
+        Assert.Equal(5, positives);
+        foreach (var entry in sink.Entries.Take(positives))
+        {
+            Assert.NotEmpty(probes.Find([entry]));
+        }
+
+        Assert.Empty(probes.Find(sink.Entries.Skip(positives)));
+    }
+
+    [Fact]
+    public void Merge_CarriesTheSecrets_AndASecretAlreadyKnownIsNotRegisteredTwice()
+    {
+        var first = new PrivacyProbes();
+        first.AddSecret("password", "pw-aaaaaaaaaaaa");
+        var second = new PrivacyProbes().Merge(first);
+        Assert.Equal(1, second.SecretCount);
+        Assert.False(second.AddSecret("password", "pw-aaaaaaaaaaaa"));
+        var (logger, sink) = NewLogger();
+        logger.LogInformation("password pw-aaaaaaaaaaaa");
+
+        Assert.NotEmpty(second.Find(sink.Entries));
+    }
+
+    [Fact]
+    public async Task BrowserSession_RegistersEveryPasswordItSends_FailedAttemptsAndNewPasswordsIncluded()
+    {
+        // Nessun server: la richiesta fallisce, ma le password sono registrate prima dell'invio (e quelle banali no).
+        var probes = new PrivacyProbes();
+        using var browser = new BrowserSession("http://127.0.0.1:1", "http://localhost:1", secrets: probes);
+        Assert.Equal(1, probes.SecretCount);   // la password dell'utente, gia' dal costruttore
+
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => browser.PostIdentityAsync("account/login", new { email = "x@esempio.test", password = "password-sbagliata-123" }));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(
+            () => browser.PostIdentityAsync("account/password", new { currentPassword = "attuale-sbagliata-123", newPassword = "nuova-password-0123456789" }));
+        await Assert.ThrowsAnyAsync<HttpRequestException>(() => browser.PostIdentityAsync("account/password", new { currentPassword = browser.Password, newPassword = "corta" }));
+
+        Assert.Equal(4, probes.SecretCount);
+        var (logger, sink) = NewLogger();
+        logger.LogInformation("{Value}", "password-sbagliata-123");
+        logger.LogInformation("{Value}", "attuale-sbagliata-123");
+        logger.LogInformation("{Value}", "nuova-password-0123456789");
+        logger.LogInformation("{Value}", browser.Password);
+        foreach (var entry in sink.Entries)
+        {
+            Assert.NotEmpty(probes.Find([entry]));
+        }
+    }
+
+    [Fact]
+    public void Findings_NeverContainTheSensitiveValueOrTheLogExcerptThatHoldsIt()
+    {
+        var probes = new PrivacyProbes().AddJwtPattern().AddEmailPattern();
+        probes.AddSecret("password", "pw-0123456789abcdef");
+        var (logger, sink) = NewLogger();
+        logger.LogInformation("password pw-0123456789abcdef, email mario.rossi@esempio.test, token {Token}", SampleJwt);
+
+        var findings = probes.Find(sink.Entries);
+
+        Assert.Equal(3, findings.Count);
+        Assert.All(findings, f =>
+        {
+            Assert.DoesNotContain("pw-0123456789abcdef", f, StringComparison.Ordinal);
+            Assert.DoesNotContain("mario.rossi", f, StringComparison.Ordinal);
+            Assert.DoesNotContain("eyJhbGciOiJSUzI1NiIs", f, StringComparison.Ordinal);
+            Assert.DoesNotContain("password pw", f, StringComparison.Ordinal);
+        });
+        Assert.Contains(findings, f => f.Contains("<valore registrato #1>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void EmailSecrets_AreDetected_InEveryForm_WithAnyCase()
+    {
+        var probes = new PrivacyProbes();
+        Assert.True(probes.AddSecret("email", "Mario.Rossi+prova@esempio.test", ignoreCase: true));
+        var (logger, sink) = NewLogger();
+
+        logger.LogInformation("email {Email}", "Mario.Rossi+prova@esempio.test");                 // cosi' com'e'
+        logger.LogInformation("GET /x?email=Mario.Rossi%2Bprova%40esempio.test");                    // query
+        logger.LogInformation("body {Body}", "{\"email\":\"Mario.Rossi\u002Bprova@esempio.test\"}");   // JSON con escape
+        logger.LogInformation("in maiuscolo MARIO.ROSSI+PROVA@ESEMPIO.TEST");                        // maiuscole diverse
+        logger.LogInformation("un'altra email altro.utente@esempio.test");
+
+        foreach (var entry in sink.Entries.Take(4))
+        {
+            Assert.NotEmpty(probes.Find([entry]));
+        }
+
+        Assert.Empty(probes.Find([sink.Entries[4]]));
+    }
+
     private static (ILogger Logger, LogSink Sink) NewLogger()
     {
         var sink = new LogSink();

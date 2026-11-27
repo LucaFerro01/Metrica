@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,6 +32,13 @@ internal sealed record SystemOptions
     /// (<see cref="EndToEndSystem.Session"/>, <see cref="EndToEndSystem.UserId"/>); se falso la sessione esiste ma e' anonima.
     /// </summary>
     public bool SignInDefaultUser { get; init; } = true;
+
+    /// <summary>
+    /// Se vero identity e' configurato con un finto Strava in processo (<see cref="EndToEndSystem.Strava"/>: indirizzi
+    /// <c>Strava:AuthorizationEndpoint</c>/<c>TokenEndpoint</c> del finto, client id e secret di prova). Se falso l'accesso con Strava
+    /// non e' disponibile, come in uno sviluppo senza segreti (REQ-013).
+    /// </summary>
+    public bool Strava { get; init; }
 }
 
 /// <summary>
@@ -58,15 +66,27 @@ internal sealed record SystemOptions
 /// </remarks>
 internal sealed class EndToEndSystem : IAsyncDisposable
 {
+    /// <summary>Client id del finto Strava (valore di sola prova).</summary>
+    public const string StravaClientId = "dev_only_strava_client";
+
+    /// <summary>Client secret del finto Strava (valore di sola prova): non deve comparire in nessun log.</summary>
+    public const string StravaClientSecret = "dev_only_strava_secret";
+
     private readonly List<PrivacyProbes> _probes = [];
     private readonly List<BrowserSession> _browsers = [];
+    private readonly List<StravaAthleteScript> _athletes = [];
     private readonly NatsConnection _connection;
     private readonly int _gatewayPort;
+    private readonly string _scenario;
 
     private EndToEndSystem(
         TimescaleFixture db, NatsFixture nats, LogSink logs, NatsConnection connection, TestTokenIssuer tokens, int gatewayPort,
-        IdentityService identity, IngestionService ingestion, ActivitiesService activities, GatewayService gateway)
+        IdentityService identity, IngestionService ingestion, ActivitiesService activities, GatewayService gateway,
+        TestStravaServer? strava, PrivacyProbes secrets, string scenario)
     {
+        Strava = strava;
+        Secrets = secrets;
+        _scenario = scenario;
         DbFixture = db;
         Nats = nats;
         Logs = logs;
@@ -114,6 +134,17 @@ internal sealed class EndToEndSystem : IAsyncDisposable
 
     public GatewayService Gateway { get; }
 
+    /// <summary>Il finto Strava collegato a identity (<see cref="SystemOptions.Strava"/>); <c>null</c> se lo scenario non lo ha chiesto.</summary>
+    public TestStravaServer? Strava { get; }
+
+    /// <summary>
+    /// Registro dei valori sensibili generati o letti dal test (password anche dei tentativi falliti, token, codici, <c>state</c>,
+    /// secret): <see cref="AssertLogsContainNoPersonalData"/> e il controllo finale di <see cref="LogLeakLedger"/> li cercano in
+    /// TUTTI i log dei quattro servizi. Lo alimentano da sole le classi di supporto (<see cref="BrowserSession"/>, <see cref="ManualOidc"/>,
+    /// <see cref="NewStravaAthlete"/>); un test che crea un valore sensibile in altro modo lo registra qui.
+    /// </summary>
+    public PrivacyProbes Secrets { get; }
+
     public Database Db { get; }
 
     public NatsProbe NatsProbe { get; }
@@ -133,9 +164,32 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     /// <summary>Un nuovo browser (cookie propri, nessun accesso) con email e password casuali: per scenari con piu' utenti o sessioni.</summary>
     public BrowserSession NewBrowser(string? email = null, string? password = null, string? displayName = null)
     {
-        var browser = new BrowserSession(Gateway.Address, PublicOrigin, email, password, displayName);
+        var browser = new BrowserSession(Gateway.Address, PublicOrigin, email, password, displayName, Secrets, Strava?.BaseAddress);
         _browsers.Add(browser);
         return browser;
+    }
+
+    /// <summary>
+    /// Un atleta del finto Strava con identificativo e token unici, i cui token sono registrati tra i valori sensibili; per farlo
+    /// accedere il test lo assegna a <c>Strava.NextAthlete</c>.
+    /// </summary>
+    public StravaAthleteScript NewStravaAthlete(string? firstName = "Mario", string? lastName = "Rossi", string? scope = "read,activity:read_all") =>
+        RegisterAthlete(TestStravaServer.NewAthlete(firstName, lastName, scope));
+
+    /// <summary>Lo stesso atleta con token nuovi (un secondo accesso dello stesso atleta dopo una rotazione dei token).</summary>
+    public StravaAthleteScript RenewedTokens(StravaAthleteScript athlete) =>
+        RegisterAthlete(athlete with
+        {
+            AccessToken = "acc-" + Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+            RefreshToken = "ref-" + Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+        });
+
+    private StravaAthleteScript RegisterAthlete(StravaAthleteScript athlete)
+    {
+        _athletes.Add(athlete);
+        Secrets.AddSecret("access token di Strava", athlete.AccessToken);
+        Secrets.AddSecret("refresh token di Strava", athlete.RefreshToken);
+        return athlete;
     }
 
     /// <summary>Un nuovo utente reale con la sessione aperta (registrazione e accesso del gateway).</summary>
@@ -145,10 +199,13 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     public (string Name, string Value) TokenHeader(Guid userId, string audience, TimeSpan? lifetime = null) =>
         ("Authorization", "Bearer " + Tokens.Create(userId, audience, lifetime));
 
-    public static async Task<EndToEndSystem> StartAsync(TimescaleFixture db, NatsFixture nats, SystemOptions? options = null)
+    public static async Task<EndToEndSystem> StartAsync(
+        TimescaleFixture db, NatsFixture nats, SystemOptions? options = null, [CallerMemberName] string scenario = "")
     {
         options ??= new SystemOptions();
         var logs = new LogSink();
+        var secrets = new PrivacyProbes();
+        TestStravaServer? strava = null;
 
         // La porta del gateway si sceglie PRIMA di tutto: issuer e origine pubblica la contengono e identity registra i
         // redirect URI con essa.
@@ -173,6 +230,11 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             await new NatsStreamsInitializer(js, NullLogger<NatsStreamsInitializer>.Instance).EnsureStreamsAsync(CancellationToken.None);
             await new NatsProbe(js).ResetAsync();
             await new Database(db).ResetAsync();
+            if (options.Strava)
+            {
+                strava = await TestStravaServer.StartAsync();
+                secrets.AddSecret("client secret di Strava", StravaClientSecret);
+            }
 
             // 2. I quattro servizi, uno alla volta (l'avvio concorrente di piu' WebApplicationFactory nello stesso processo non e'
             //    provato): identity per primo (gli altri leggono le sue chiavi), il gateway per ultimo.
@@ -199,6 +261,28 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 // Limite alto: gli scenari registrano e accedono di continuo dallo stesso indirizzo (il limite basso e' un test dedicato).
                 ["Identity:RateLimit:PermitPerMinute"] = "10000",
             });
+            if (strava is not null)
+            {
+                Apply(identitySettings, new Dictionary<string, string>
+                {
+                    ["Strava:ClientId"] = StravaClientId,
+                    ["Strava:ClientSecret"] = StravaClientSecret,
+                    ["Strava:AuthorizationEndpoint"] = strava.AuthorizeEndpoint,
+                    ["Strava:TokenEndpoint"] = strava.TokenEndpoint,
+                });
+            }
+
+            // Segreti propri dello scenario (chiavi di firma e di cifratura, secret del client del gateway): non devono comparire nei log.
+            secrets.AddSecret("secret del client del gateway", identitySettings["Identity:Gateway:ClientSecret"]);
+            secrets.AddSecret("chiave di cifratura dei token di terzi", identitySettings["Identity:TokenEncryption:Keys:test"]);
+            foreach (var pem in new[] { identitySettings["Identity:SigningKeyPem"], identitySettings["Identity:EncryptionKeyPem"] })
+            {
+                foreach (var line in pem.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(l => !l.StartsWith("-----", StringComparison.Ordinal)))
+                {
+                    secrets.AddSecret("riga di una chiave privata", line);
+                }
+            }
+
             Apply(identitySettings, options.Identity);
             identity = new IdentityService(identitySettings, logs.ProviderFor("identity"));
             identity.Launch();
@@ -255,7 +339,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             gateway = new GatewayService(gatewaySettings, logs.ProviderFor("gateway"));
             gateway.Launch();
 
-            system = new EndToEndSystem(db, nats, logs, connection, tokens, gatewayPort, identity, ingestion, activities, gateway);
+            system = new EndToEndSystem(db, nats, logs, connection, tokens, gatewayPort, identity, ingestion, activities, gateway, strava, secrets, scenario);
             await system.WaitUntilReadyAsync();
             if (options.SignInDefaultUser)
             {
@@ -282,6 +366,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                             () => activities?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => ingestion?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => identity?.DisposeAsync() ?? ValueTask.CompletedTask,
+                            () => strava?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => connection?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => { tokens.Dispose(); FreePortAllocator.Release([gatewayPort]); return ValueTask.CompletedTask; },
                         ]);
@@ -368,24 +453,63 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     /// </summary>
     public void AssertLogsContainNoPersonalData()
     {
-        var all = new PrivacyProbes();
-        foreach (var probes in _probes)
-        {
-            all.Merge(probes);
-        }
-
-        // Email e password degli utenti dello scenario non compaiono mai nei log (identity compreso).
-        foreach (var browser in _browsers)
-        {
-            all.AddText("email di un utente dello scenario", browser.Email)
-                .AddText("password di un utente dello scenario", browser.Password, ignoreCase: false);
-        }
-
+        var all = BuildLeakProbes();
         var entries = Logs.Entries;
         Assert.True(entries.Count > 0, "Nessun log catturato: il controllo sulla privacy passerebbe a vuoto.");
         Assert.True(all.Count > 0, "Nessun dato da cercare nei log registrato dallo scenario.");
         var findings = all.Find(entries);
         Assert.True(findings.Count == 0, $"Dati personali nei log ({findings.Count}):\n{string.Join('\n', findings.Distinct().Take(20))}");
+    }
+
+    /// <summary>
+    /// Tutto cio' che i log non devono contenere, ricostruito ora: i dati dei file e degli eventi (<see cref="Protect"/>), i
+    /// valori sensibili registrati (<see cref="Secrets"/>), email e password degli utenti dello scenario, quanto il finto Strava ha
+    /// emesso o ricevuto (codici, <c>state</c>, secret, token degli atleti) e, di qualunque valore, i pattern di un JWT e di un
+    /// indirizzo email.
+    /// </summary>
+    internal PrivacyProbes BuildLeakProbes()
+    {
+        var all = new PrivacyProbes().AddJwtPattern().AddEmailPattern();
+        foreach (var probes in _probes)
+        {
+            all.Merge(probes);
+        }
+
+        all.Merge(Secrets);
+
+        // Email e password degli utenti dello scenario non compaiono mai nei log (identity compreso).
+        foreach (var browser in _browsers)
+        {
+            all.AddSecret("email di un utente dello scenario", browser.Email, ignoreCase: true);
+            all.AddSecret("password di un utente dello scenario", browser.Password);
+        }
+
+        if (Strava is { } strava)
+        {
+            foreach (var code in strava.IssuedCodes)
+            {
+                all.AddSecret("codice di autorizzazione di Strava", code);
+            }
+
+            foreach (var request in strava.AuthorizeRequests)
+            {
+                all.AddSecret("state dell'accesso con Strava", request.GetValueOrDefault("state"));
+            }
+
+            foreach (var request in strava.TokenRequests)
+            {
+                all.AddSecret("client secret di Strava", request.Form.GetValueOrDefault("client_secret"));
+                all.AddSecret("codice di autorizzazione di Strava", request.Form.GetValueOrDefault("code"));
+            }
+
+            foreach (var athlete in _athletes.Append(strava.NextAthlete))
+            {
+                all.AddSecret("access token di Strava", athlete.AccessToken);
+                all.AddSecret("refresh token di Strava", athlete.RefreshToken);
+            }
+        }
+
+        return all;
     }
 
     /// <summary>Nessuna voce di livello Error o superiore nei log dei quattro servizi dopo <paramref name="mark"/> (vedi <see cref="LogSink.Count"/>).</summary>
@@ -409,6 +533,9 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 () => Activities.DisposeAsync(),
                 () => Ingestion.DisposeAsync(),
                 () => Identity.DisposeAsync(),
+                // ...poi il controllo finale dei log (compresi quelli dell'arresto) per il registro di AC-014...
+                () => { LogLeakLedger.Scan(_scenario, this); return ValueTask.CompletedTask; },
+                () => Strava?.DisposeAsync() ?? ValueTask.CompletedTask,
                 // ...poi i pool (niente connessioni idle durante il reset), NATS e il suo stato, e in ogni caso la connessione.
                 () => { NpgsqlConnection.ClearAllPools(); return ValueTask.CompletedTask; },
                 async () =>

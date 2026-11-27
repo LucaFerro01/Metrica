@@ -79,6 +79,7 @@ public sealed class TestStravaServer : IAsyncDisposable
     private readonly ConcurrentDictionary<string, StravaAthleteScript> _codes = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<IReadOnlyDictionary<string, string>> _authorizeRequests = new();
     private readonly ConcurrentQueue<StravaTokenRequest> _tokenRequests = new();
+    private readonly ConcurrentQueue<string> _issuedCodes = new();
     private WebApplication? _app;
     private int _authorizeBehavior = (int)StravaAuthorizeBehavior.Approve;
     private int _tokenBehavior = (int)StravaTokenBehavior.Normal;
@@ -128,6 +129,9 @@ public sealed class TestStravaServer : IAsyncDisposable
 
     /// <summary>Parametri di query di ogni richiesta a <c>/oauth/authorize</c> (<c>redirect_uri</c>, <c>scope</c>, <c>state</c>...).</summary>
     public IReadOnlyList<IReadOnlyDictionary<string, string>> AuthorizeRequests => [.. _authorizeRequests];
+
+    /// <summary>Ogni codice di autorizzazione emesso (anche quelli gia' scambiati): i test di privacy li cercano nei log.</summary>
+    public IReadOnlyList<string> IssuedCodes => [.. _issuedCodes];
 
     /// <summary>Ogni richiesta a <c>/oauth/token</c>, anche quelle a cui si e' risposto con un errore.</summary>
     public IReadOnlyList<StravaTokenRequest> TokenRequests => [.. _tokenRequests];
@@ -264,6 +268,7 @@ public sealed class TestStravaServer : IAsyncDisposable
     {
         var code = "code-" + Guid.NewGuid().ToString("N");
         _codes[code] = NextAthlete;
+        _issuedCodes.Enqueue(code);
         return code;
     }
 

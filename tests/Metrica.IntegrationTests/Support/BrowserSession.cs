@@ -35,20 +35,34 @@ internal sealed class BrowserSession : IDisposable
     private const int MaxRedirects = 10;
     private const string SignInReturnPath = "/api/bff/signin-oidc";
 
+    private static readonly string[] PasswordFields = ["password", "currentPassword", "newPassword"];
+
     private readonly ServiceClient _client;
     private readonly Uri _gateway;
     private readonly string _publicOrigin;
+    private readonly string? _stravaOrigin;
+    private readonly PrivacyProbes? _secrets;
 
     /// <param name="gatewayAddress">Indirizzo reale del gateway (<c>http://127.0.0.1:porta</c>).</param>
     /// <param name="publicOrigin">Origine pubblica (<c>http://localhost:porta</c>, <c>Bff:PublicOrigin</c>).</param>
-    public BrowserSession(string gatewayAddress, string publicOrigin, string? email = null, string? password = null, string? displayName = null)
+    /// <param name="secrets">
+    /// Registro dei valori che non devono comparire nei log (REQ-026): la password dell'utente e OGNI password inviata in un corpo
+    /// JSON (<c>password</c>, <c>currentPassword</c>, <c>newPassword</c>, comprese quelle dei tentativi falliti) vi si registrano da sole.
+    /// </param>
+    /// <param name="stravaOrigin">Origine del finto Strava (<c>http://127.0.0.1:porta</c>): il browser la segue nei redirect dell'accesso con Strava.</param>
+    public BrowserSession(
+        string gatewayAddress, string publicOrigin, string? email = null, string? password = null, string? displayName = null,
+        PrivacyProbes? secrets = null, string? stravaOrigin = null)
     {
         _gateway = new Uri(gatewayAddress);
         _publicOrigin = publicOrigin.TrimEnd('/');
+        _stravaOrigin = stravaOrigin?.TrimEnd('/');
+        _secrets = secrets;
         _client = new ServiceClient(gatewayAddress, cookies: true);
         Email = email ?? $"utente-{Guid.NewGuid():N}@esempio.test";
         Password = password ?? $"pw-{Guid.NewGuid():N}";
         DisplayName = displayName ?? "Utente di prova";
+        secrets?.AddSecret("password di un utente dello scenario", Password);
     }
 
     /// <summary>Email dell'account (minuscola, ASCII: la sola forma accettata da identity).</summary>
@@ -113,7 +127,7 @@ internal sealed class BrowserSession : IDisposable
     /// </summary>
     public async Task<LoginOutcome> BeginLoginAsync(string next = "/")
     {
-        var first = await _client.SendAsync(HttpMethod.Get, "/api/bff/login?next=" + Uri.EscapeDataString(next));
+        var first = await SendObservedAsync(HttpMethod.Get, "/api/bff/login?next=" + Uri.EscapeDataString(next));
         var responses = new List<ApiResponse> { first };
         var current = first;
         var currentPath = "/api/bff/login";
@@ -126,7 +140,7 @@ internal sealed class BrowserSession : IDisposable
             }
 
             var target = LocalTarget(current.Location!);
-            current = await _client.SendAsync(HttpMethod.Get, target);
+            current = await SendObservedAsync(HttpMethod.Get, target);
             currentPath = target.Split('?')[0];
             responses.Add(current);
         }
@@ -153,14 +167,137 @@ internal sealed class BrowserSession : IDisposable
     // ---- Chiamate /api/* con la sessione ------------------------------------------------------------------------------------
 
     public Task<ApiResponse> GetAsync(string pathAndQuery, params (string Name, string Value)[] headers) =>
-        _client.SendAsync(HttpMethod.Get, pathAndQuery, null, headers);
+        SendObservedAsync(HttpMethod.Get, pathAndQuery, null, headers);
 
     /// <summary>Richiesta con corpo JSON (se <paramref name="body"/> non e' nullo); l'intestazione CSRF c'e' se <paramref name="csrf"/> e il metodo non e' sicuro.</summary>
     public Task<ApiResponse> SendAsync(
         HttpMethod method, string pathAndQuery, object? body = null, bool csrf = true, params (string Name, string Value)[] headers)
     {
-        HttpContent? content = body is null ? null : new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, new MediaTypeHeaderValue("application/json"));
-        return _client.SendAsync(method, pathAndQuery, content, WithCsrf(method, csrf, headers));
+        HttpContent? content = null;
+        if (body is not null)
+        {
+            var json = JsonSerializer.Serialize(body);
+            RegisterPasswords(json);
+            content = new StringContent(json, Encoding.UTF8, new MediaTypeHeaderValue("application/json"));
+        }
+
+        return SendObservedAsync(method, pathAndQuery, content, WithCsrf(method, csrf, headers));
+    }
+
+    // ---- Accesso e collegamento con Strava ------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Accesso con Strava come lo fa il web: <c>GET /api/identity/external/strava/start?returnUrl=/api/bff/login?next=...</c>, poi
+    /// tutti i redirect (finto Strava, ritorno su <c>/api/identity/external/strava/callback</c>, login del gateway, authorize di
+    /// identity, <c>signin-oidc</c>). Se il flusso arriva fino a <c>signin-oidc</c> la sessione e' aperta e <see cref="UserId"/> e'
+    /// noto; altrimenti l'ultima risposta e' il rifiuto (di norma il redirect a <c>/accedi?error=...</c>).
+    /// </summary>
+    public async Task<LoginOutcome> SignInWithStravaAsync(string next = "/")
+    {
+        var returnUrl = "/api/bff/login?next=" + Uri.EscapeDataString(next);
+        var (outcome, reachedSignIn) = await FollowAsync("/api/identity/external/strava/start?returnUrl=" + Uri.EscapeDataString(returnUrl));
+        if (reachedSignIn)
+        {
+            var session = await GetAsync("/api/bff/session");
+            if (session.Status == HttpStatusCode.OK)
+            {
+                UserId = session.Document.GetProperty("userId").GetGuid();
+            }
+        }
+
+        return outcome;
+    }
+
+    /// <summary>
+    /// Collegamento di Strava dal profilo (<c>GET /api/identity/external/strava/link?returnUrl=...</c>, serve la sessione di identity
+    /// del browser) fino al ritorno: la risposta e' il redirect a <paramref name="returnUrl"/> oppure il <c>ProblemDetails</c> del rifiuto.
+    /// </summary>
+    public async Task<LoginOutcome> LinkStravaAsync(string returnUrl = "/profilo") =>
+        (await FollowAsync("/api/identity/external/strava/link?returnUrl=" + Uri.EscapeDataString(returnUrl))).Outcome;
+
+    /// <summary>
+    /// Segue i redirect a partire da <paramref name="pathAndQuery"/> (gateway e finto Strava) e si ferma alla prima risposta che non
+    /// e' un redirect o che porta a una pagina del web (che il gateway non serve).
+    /// </summary>
+    private async Task<(LoginOutcome Outcome, bool ReachedSignInReturn)> FollowAsync(string pathAndQuery)
+    {
+        var current = await SendObservedAsync(HttpMethod.Get, pathAndQuery);
+        var responses = new List<ApiResponse> { current };
+        var reachedSignIn = pathAndQuery.StartsWith(SignInReturnPath, StringComparison.Ordinal);
+        for (var hop = 0; hop < MaxRedirects && current.IsRedirect; hop++)
+        {
+            var target = LocalTarget(current.Location!);
+            if (!target.StartsWith("http", StringComparison.OrdinalIgnoreCase) && !target.StartsWith("/api/", StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            current = await SendObservedAsync(HttpMethod.Get, target);
+            responses.Add(current);
+            reachedSignIn |= target.StartsWith(SignInReturnPath, StringComparison.Ordinal);
+        }
+
+        return (new LoginOutcome(responses), reachedSignIn && current.IsRedirect);
+    }
+
+    private async Task<ApiResponse> SendObservedAsync(
+        HttpMethod method, string pathAndQuery, HttpContent? content = null, params (string Name, string Value)[] headers)
+    {
+        var response = await _client.SendAsync(method, pathAndQuery, content, headers);
+        Observe(response);
+        return response;
+    }
+
+    /// <summary>
+    /// Registra tra i valori che non devono comparire nei log cio' che il browser vede passare: <c>code</c> e <c>state</c> dei
+    /// <c>Location</c> (accessi OIDC e Strava) e il valore dei cookie <c>metrica.session</c> e <c>metrica.identity</c>.
+    /// </summary>
+    private void Observe(ApiResponse response)
+    {
+        if (_secrets is null)
+        {
+            return;
+        }
+
+        if (response.Location is { } location && location.IndexOf('?') is var q and >= 0)
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(location[(q + 1)..]);
+            foreach (var name in new[] { "code", "state" })
+            {
+                _secrets.AddSecret($"{name} visto in un redirect", query[name]);
+            }
+        }
+
+        foreach (var header in response.SetCookies)
+        {
+            var pair = header.Split(';', 2)[0].Split('=', 2);
+            if (pair.Length == 2 && pair[0] is SessionCookie or "metrica.identity")
+            {
+                _secrets.AddSecret($"valore del cookie {pair[0]}", pair[1]);
+            }
+        }
+    }
+
+    private void RegisterPasswords(string json)
+    {
+        if (_secrets is null)
+        {
+            return;
+        }
+
+        using var document = JsonDocument.Parse(json);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        foreach (var name in PasswordFields)
+        {
+            if (document.RootElement.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String)
+            {
+                _secrets.AddSecret("password inviata dal test", value.GetString());
+            }
+        }
     }
 
     /// <summary><c>POST /api/identity/&lt;path&gt;</c> con corpo JSON e intestazione CSRF (<paramref name="csrf"/> falso la omette).</summary>
@@ -198,6 +335,11 @@ internal sealed class BrowserSession : IDisposable
         }
 
         var origin = uri.GetLeftPart(UriPartial.Authority);
+        if (_stravaOrigin is not null && origin.Equals(_stravaOrigin, StringComparison.OrdinalIgnoreCase))
+        {
+            return uri.AbsoluteUri;   // il finto Strava non sta dietro il gateway: il browser lo raggiunge direttamente
+        }
+
         if (!origin.Equals(_publicOrigin, StringComparison.OrdinalIgnoreCase)
             && !origin.Equals(_gateway.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
         {
