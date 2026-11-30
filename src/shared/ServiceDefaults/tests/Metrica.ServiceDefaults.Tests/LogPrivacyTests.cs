@@ -1,5 +1,6 @@
 using System.Text;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -69,5 +70,69 @@ public sealed class LogPrivacyTests
             Assert.DoesNotContain(HeaderMarker, e.AllText);
             Assert.DoesNotContain(BodyMarker, e.AllText);
         });
+    }
+
+    [Theory]
+    [InlineData("OpenIddict")]
+    [InlineData("OpenIddict.Server.OpenIddictServerDispatcher")]
+    [InlineData("Microsoft.AspNetCore.Authentication")]
+    [InlineData("Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler")]
+    [InlineData("Microsoft.AspNetCore.Authentication.OpenIdConnect.OpenIdConnectHandler")]
+    [InlineData("Microsoft.IdentityModel")]
+    [InlineData("Microsoft.IdentityModel.LoggingExtensions.IdentityLoggerAdapter")]
+    public async Task AuthenticationCategories_AreFilteredToWarning_EvenWhenConfiguredAtTrace(string category)
+    {
+        // REQ-026: a Information e Debug questi componenti registrano richieste con `state`, `code` e frammenti di token.
+        var logs = new InMemoryLoggerProvider();
+        var configuration = new Dictionary<string, string?>
+        {
+            ["Logging:LogLevel:Default"] = "Trace",
+            [$"Logging:LogLevel:{category}"] = "Trace",
+        };
+        await using var app = await TestApp.StartAsync("Production", configuration, b =>
+        {
+            b.Logging.AddProvider(logs);
+            b.Logging.SetMinimumLevel(LogLevel.Trace);
+        });
+        var logger = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(category);
+        var control = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Metrica.AltraCategoria");
+
+        foreach (var level in new[] { LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning, LogLevel.Error })
+        {
+            logger.Log(level, "zzstate-riservato {Level}", level);
+            control.Log(level, "controllo {Level}", level);
+        }
+
+        var recorded = logs.Entries.Where(e => e.Category == category).Select(e => e.Level).ToList();
+        Assert.Equal([LogLevel.Warning, LogLevel.Error], recorded);
+        Assert.Contains(LogLevel.Trace, logs.Entries.Where(e => e.Category == "Metrica.AltraCategoria").Select(e => e.Level));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AuthenticationCategories_AreFilteredToWarning_EvenWithRulesOfTheSpecificProvider(bool exactCategory)
+    {
+        // Le regole di uno specifico provider (per esempio `Logging:Console:LogLevel`) prevalgono su quelle generiche.
+        const string category = "Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerHandler";
+        var logs = new InMemoryLoggerProvider();
+        await using var app = await TestApp.StartAsync("Production", configure: b =>
+        {
+            b.Logging.AddProvider(logs);
+            b.Logging.SetMinimumLevel(LogLevel.Trace);
+            b.Logging.AddFilter<InMemoryLoggerProvider>(exactCategory ? category : null, LogLevel.Trace);
+        });
+        var factory = app.Services.GetRequiredService<ILoggerFactory>();
+        var logger = factory.CreateLogger(category);
+        var control = factory.CreateLogger("Metrica.AltraCategoria");
+
+        foreach (var level in new[] { LogLevel.Trace, LogLevel.Debug, LogLevel.Information, LogLevel.Warning })
+        {
+            logger.Log(level, "zzstate-riservato {Level}", level);
+            control.Log(level, "controllo {Level}", level);
+        }
+
+        Assert.Equal([LogLevel.Warning], logs.Entries.Where(e => e.Category == category).Select(e => e.Level));
+        Assert.Contains(LogLevel.Trace, logs.Entries.Where(e => e.Category == "Metrica.AltraCategoria").Select(e => e.Level));
     }
 }

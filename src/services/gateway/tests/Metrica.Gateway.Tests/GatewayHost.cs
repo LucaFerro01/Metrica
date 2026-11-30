@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Metrica.Gateway.Tests;
@@ -22,16 +24,21 @@ internal sealed class GatewayHost(
     string? ingestionAddress = null,
     string? activitiesAddress = null,
     IReadOnlyDictionary<string, string?>? settings = null,
-    ILoggerProvider? logs = null) : WebApplicationFactory<Program>
+    ILoggerProvider? logs = null,
+    TimeProvider? time = null,
+    string environment = "Development",
+    Action<IServiceCollection>? configureServices = null,
+    string? identityAddress = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Development");
+        builder.UseEnvironment(environment);
         var all = new Dictionary<string, string?>
         {
             ["Kestrel:Endpoints:Http:Url"] = "http://127.0.0.1:0",
             ["ReverseProxy:Clusters:ingestion:Destinations:primary:Address"] = ingestionAddress ?? ClosedPort.Address(),
             ["ReverseProxy:Clusters:activities:Destinations:primary:Address"] = activitiesAddress ?? ClosedPort.Address(),
+            ["ReverseProxy:Clusters:identity:Destinations:primary:Address"] = identityAddress ?? ClosedPort.Address(),
         };
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {
@@ -45,6 +52,17 @@ internal sealed class GatewayHost(
                 builder.UseSetting(key, value);
             }
         }
+
+        builder.ConfigureTestServices(services =>
+        {
+            if (time is not null)
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton(time);
+            }
+
+            configureServices?.Invoke(services);
+        });
 
         builder.ConfigureLogging(logging =>
         {

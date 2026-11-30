@@ -12,6 +12,16 @@ internal sealed record ActivityRow(
 /// <summary>Riga di <c>ingestion.outbox</c> (senza payload).</summary>
 internal sealed record OutboxRow(Guid Id, string Subject, string Type, DateTime? PublishedAt, int Attempts);
 
+/// <summary>Riga di <c>identity.users</c>.</summary>
+internal sealed record IdentityUserRow(Guid Id, string? Email, string DisplayName, string? PasswordHash, DateTimeOffset? LockoutEnd, int AccessFailedCount);
+
+/// <summary>Riga di <c>identity.strava_connections</c> (i token cifrati cosi' come stanno nel database).</summary>
+internal sealed record StravaConnectionRow(
+    Guid UserId, long AthleteId, byte[] AccessTokenEnc, byte[] RefreshTokenEnc, string KeyId, DateTimeOffset ExpiresAt, string Scope);
+
+/// <summary>Riga di <c>identity.outbox</c> con il payload JSON dell'evento.</summary>
+internal sealed record IdentityOutboxRow(Guid Id, string Subject, string Type, DateTime? PublishedAt, int Attempts, string Payload);
+
 /// <summary>Punto di <c>activities.activity_stream</c>.</summary>
 internal sealed record StreamRow(DateTime Time, double? Latitude, double? Longitude, double? Altitude, double? HeartRate, double? Power, double? Cadence, double? Speed);
 
@@ -144,6 +154,166 @@ internal sealed class Database(TimescaleFixture fixture)
         }
 
         return rows;
+    }
+
+    // ---- identity (sola lettura e un'unica scrittura per simulare il passare del tempo) --------------------------------------
+
+    /// <summary>Riga di <c>identity.users</c> con l'hash della password (letta come superutente).</summary>
+    public async Task<IdentityUserRow?> IdentityUserByEmailAsync(string email)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT id, email, display_name, password_hash, lockout_end, access_failed_count FROM identity.users WHERE normalized_email = @e",
+            connection);
+        command.Parameters.AddWithValue("e", email.ToUpperInvariant());
+        await using var reader = await command.ExecuteReaderAsync();
+        return await reader.ReadAsync()
+            ? ReadUser(reader)
+            : null;
+    }
+
+    /// <summary>Riga di <c>identity.users</c> per identificativo (anche un utente nato da Strava, senza email ne' password).</summary>
+    public async Task<IdentityUserRow?> IdentityUserAsync(Guid id)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT id, email, display_name, password_hash, lockout_end, access_failed_count FROM identity.users WHERE id = @id", connection);
+        command.Parameters.AddWithValue("id", id);
+        await using var reader = await command.ExecuteReaderAsync();
+        return await reader.ReadAsync() ? ReadUser(reader) : null;
+    }
+
+    private static IdentityUserRow ReadUser(NpgsqlDataReader reader) =>
+        new(
+            reader.GetGuid(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3),
+            reader.IsDBNull(4) ? null : reader.GetFieldValue<DateTimeOffset>(4), reader.GetInt32(5));
+
+    /// <summary>Il collegamento Strava dell'utente (<c>strava_connections</c>), o <c>null</c>.</summary>
+    public Task<StravaConnectionRow?> StravaConnectionOfAsync(Guid userId) => StravaConnectionAsync("user_id = @k", userId);
+
+    /// <summary>Il collegamento Strava dell'atleta (<c>strava_connections</c>), o <c>null</c>.</summary>
+    public Task<StravaConnectionRow?> StravaConnectionOfAthleteAsync(long athleteId) => StravaConnectionAsync("athlete_id = @k", athleteId);
+
+    private async Task<StravaConnectionRow?> StravaConnectionAsync(string where, object key)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(
+            $"SELECT user_id, athlete_id, access_token_enc, refresh_token_enc, key_id, expires_at, scope FROM identity.strava_connections WHERE {where}",
+            connection);
+        command.Parameters.AddWithValue("k", key);
+        await using var reader = await command.ExecuteReaderAsync();
+        return await reader.ReadAsync()
+            ? new StravaConnectionRow(
+                reader.GetGuid(0), reader.GetInt64(1), (byte[])reader[2], (byte[])reader[3], reader.GetString(4),
+                reader.GetFieldValue<DateTimeOffset>(5), reader.GetString(6))
+            : null;
+    }
+
+    /// <summary>Utenti legati a quell'atleta in <c>user_logins</c> (provider Strava): 0 o 1.</summary>
+    public Task<long> StravaLoginCountAsync(long athleteId) =>
+        ScalarAsync<long>(
+            "SELECT count(*) FROM identity.user_logins WHERE login_provider = 'Strava' AND provider_key = @k",
+            ("k", athleteId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+
+    /// <summary>Utenti con quel nome visualizzato (per verificare che un accesso rifiutato non ne abbia creati).</summary>
+    public Task<long> UserCountByDisplayNameAsync(string displayName) =>
+        ScalarAsync<long>("SELECT count(*) FROM identity.users WHERE display_name = @n", ("n", displayName));
+
+    /// <summary>Messaggi dell'outbox di identity relativi all'utente (il suo id e' nel payload, la busta dell'evento), in ordine di creazione.</summary>
+    public async Task<IReadOnlyList<IdentityOutboxRow>> IdentityOutboxAsync(Guid userId)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT id, subject, type, published_at, attempts, convert_from(payload, 'UTF8')
+            FROM identity.outbox
+            WHERE (convert_from(payload, 'UTF8')::jsonb ->> 'userId')::uuid = @u
+            ORDER BY created_at, id
+            """,
+            connection);
+        command.Parameters.AddWithValue("u", userId);
+        var rows = new List<IdentityOutboxRow>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(new IdentityOutboxRow(
+                reader.GetGuid(0), reader.GetString(1), reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTime>(3), reader.GetInt32(4), reader.GetString(5)));
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// Vero se QUALUNQUE riga di QUALUNQUE tabella di <c>identity</c> contiene <paramref name="needle"/>, come testo o come byte
+    /// (cioe' in chiaro anche in una colonna <c>bytea</c>, dove il database la mostra in esadecimale). Serve a provare che i token
+    /// di Strava non stanno in chiaro da nessuna parte (REQ-012); il test la prova anche su un valore che c'e' di sicuro.
+    /// </summary>
+    public async Task<bool> IdentityContainsTextAsync(string needle)
+    {
+        var tables = new List<string>();
+        await using (var connection = await OpenAsync())
+        {
+            await using var list = new NpgsqlCommand(
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'identity' AND table_type = 'BASE TABLE'", connection);
+            await using var reader = await list.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                tables.Add(reader.GetString(0));
+            }
+        }
+
+        Assert.NotEmpty(tables);
+        foreach (var table in tables)
+        {
+            var found = await ScalarAsync<long>(
+                $"SELECT count(*) FROM identity.\"{table}\" t WHERE t::text LIKE '%' || @n || '%' OR t::text LIKE '%' || encode(convert_to(@n, 'UTF8'), 'hex') || '%'",
+                ("n", needle));
+            if (found > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Stati dei token di tipo <paramref name="type"/> (<c>refresh_token</c>, <c>access_token</c>...) emessi per l'utente.</summary>
+    public async Task<IReadOnlyList<string>> OidcTokenStatusesAsync(Guid userId, string type) =>
+        await StringsAsync("SELECT status FROM identity.oidc_tokens WHERE subject = @s AND type LIKE @t ORDER BY creation_date", userId, type);
+
+    /// <summary>Stati delle autorizzazioni OAuth dell'utente.</summary>
+    public async Task<IReadOnlyList<string>> OidcAuthorizationStatusesAsync(Guid userId) =>
+        await StringsAsync("SELECT status FROM identity.oidc_authorizations WHERE subject = @s ORDER BY creation_date", userId, null);
+
+    /// <summary>Simula il passare del blocco dell'account: porta <c>lockout_end</c> nel passato (il tempo vero sarebbe di minuti).</summary>
+    public Task ExpireLockoutAsync(Guid userId) =>
+        ExecuteAsync("UPDATE identity.users SET lockout_end = now() - interval '1 minute' WHERE id = @id", ("id", userId));
+
+    /// <summary>Revoca autorizzazioni e token OAuth dell'utente (l'effetto della revoca per riuso o del cambio password).</summary>
+    public Task RevokeAllOidcAsync(Guid userId) =>
+        ExecuteAsync(
+            "UPDATE identity.oidc_tokens SET status = 'revoked' WHERE subject = @s; UPDATE identity.oidc_authorizations SET status = 'revoked' WHERE subject = @s",
+            ("s", userId.ToString("D")));
+
+    private async Task<IReadOnlyList<string>> StringsAsync(string sql, Guid userId, string? type)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("s", userId.ToString("D"));
+        if (type is not null)
+        {
+            command.Parameters.AddWithValue("t", "%" + type);
+        }
+
+        var values = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            values.Add(reader.GetString(0));
+        }
+
+        return values;
     }
 
     public async Task<NpgsqlConnection> OpenAsync()

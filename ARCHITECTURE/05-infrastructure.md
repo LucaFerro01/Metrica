@@ -25,14 +25,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev.ps1     # Window
 bash scripts/dev.sh                                                     # Linux, macOS, Git Bash
 ```
 
-Gli script `scripts/dev.ps1` e `scripts/dev.sh` (stesse opzioni e stessi messaggi, guida in [`docs/getting-started.md`](../docs/getting-started.md)): controllano i prerequisiti (SDK da `global.json` con il runtime ASP.NET Core 10, Node 22, pnpm 12, Docker o Podman) e le porte; avviano l'infrastruttura con `compose up -d`; compilano `ingestion`, `activities` e `gateway` in sequenza e li avviano uno alla volta con `dotnet run --no-build` in `Development` (tre compilazioni parallele si pesterebbero i file condivisi); avviano il web con `pnpm dev`; scrivono i log in `.dev-logs/` (ignorata da git) e registrano i processi avviati in `.dev-logs/pids`. Ctrl+C o `-Stop`/`--stop` fermano servizi e web; `-StopInfra`/`--stop-infra` fa anche `compose down` **senza** `-v`. Gli script non cancellano mai i volumi. **Provati solo su Windows**: `dev.ps1` con Windows PowerShell 5.1 e `dev.sh` con Git Bash; Linux, macOS, PowerShell 7, Podman e `shellcheck` non sono stati provati.
+Gli script `scripts/dev.ps1` e `scripts/dev.sh` (stesse opzioni e stessi messaggi, guida in [`docs/getting-started.md`](../docs/getting-started.md)): controllano i prerequisiti (SDK da `global.json` con il runtime ASP.NET Core 10, Node 22, pnpm 12, Docker o Podman) e le porte; avviano l'infrastruttura con `compose up -d`; compilano `identity`, `ingestion`, `activities` e `gateway` in sequenza e li avviano uno alla volta con `dotnet run --no-build` in `Development`, con `identity` per prima e il gateway per ultimo (il gateway richiede `identity` raggiungibile; quattro compilazioni parallele si pesterebbero i file condivisi); avviano il web con `pnpm dev`; scrivono i log in `.dev-logs/` (ignorata da git) e registrano i processi avviati in `.dev-logs/pids`. Ctrl+C o `-Stop`/`--stop` fermano servizi e web; `-StopInfra`/`--stop-infra` fa anche `compose down` **senza** `-v`. Gli script non cancellano mai i volumi. **Provati solo su Windows**: `dev.ps1` con Windows PowerShell 5.1 e `dev.sh` con Git Bash; Linux, macOS, PowerShell 7, Podman e `shellcheck` non sono stati provati.
 
 **Alternative non adottate:**
 
 1. **Tutto nei contenitori:** compose avvia anche i servizi, per provare l'insieme come in produzione. **Previsto**, non realizzato: non esistono Dockerfile né immagini dei servizi.
 2. **.NET Aspire** **[Ipotesi]** come orchestratore di sviluppo: un progetto *AppHost* descrive servizi, database e bus, li avvia insieme, fornisce una dashboard con log, tracce e metriche e collega automaticamente le stringhe di connessione. **Non adottato nello scheletro** (con SDK 11 e target `net10.0` avrebbe aggiunto attrito a uno scheletro già ampio, DEC-009); resta un'ipotesi da valutare.
 
-### Porte, indirizzi e identità di sviluppo
+### Porte, indirizzi, accesso e chiavi di sviluppo
 
 Tutto è raggiungibile solo dal computer locale: PostgreSQL e NATS sono pubblicati da compose solo su `127.0.0.1` (DEC-009; prima erano su tutte le interfacce), i servizi .NET ascoltano solo su `127.0.0.1` (Kestrel da `appsettings.json`, non da `ASPNETCORE_URLS`), il gateway e il web su `localhost`.
 
@@ -40,6 +40,7 @@ Tutto è raggiungibile solo dal computer locale: PostgreSQL e NATS sono pubblica
 |---|---|---|
 | Web (Vite) | `http://localhost:5173` (porta fissa; inoltra `/api` al gateway, nessun CORS) | `localhost` |
 | `gateway` | `http://localhost:5080` | `localhost` |
+| `identity` | `http://127.0.0.1:5083` (il browser lo vede come `/api/identity` sull'origine del web) | solo `127.0.0.1` |
 | `ingestion` | `http://127.0.0.1:5081` | solo `127.0.0.1` |
 | `activities` | `http://127.0.0.1:5082` | solo `127.0.0.1` |
 | PostgreSQL | `127.0.0.1:5432` (database `metrica`) | solo `127.0.0.1` (compose) |
@@ -47,7 +48,11 @@ Tutto è raggiungibile solo dal computer locale: PostgreSQL e NATS sono pubblica
 
 Le porte dei contenitori si possono cambiare con `deploy/.env` (si parte da `deploy/.env.example`), ma gli script e gli `appsettings` dei servizi usano quelle fisse: non cambiarle se si usano gli script.
 
-**Identità di sviluppo** (DEC-006): in `Development` ogni richiesta ai servizi è autenticata come l'utente fisso `Dev:UserId` (`00000000-0000-4000-8000-000000000001` negli `appsettings.Development.json`); fuori da `Development` ogni richiesta protetta riceve 401. Per questo il dev server **non va mai avviato con `--host`** (o esposto sulla rete): chiunque raggiunga il computer agirebbe come quell'utente; gli script non offrono un'opzione per farlo. Le password del database (`dev_only_*`) sono valori di sviluppo e NATS non ha autenticazione.
+**Origine pubblica e accesso** (DEC-017): il browser va usato sempre su `http://localhost:5173`, l'origine configurata in `Auth:Issuer` (`http://localhost:5173/api/identity`) e in `Bff:PublicOrigin` degli `appsettings.Development.json`; è quella dei `redirect_uri` di Strava e del gateway e dei cookie. Con `http://127.0.0.1:5173` o con la porta 5080 direttamente l'accesso non funziona. Il dev server non va mai esposto con `--host`.
+
+**Registrazione e accesso** sono quelli veri anche in sviluppo: ci si registra dalla pagina `/registrati`. L'identità fissa `Dev:UserId` non è più il meccanismo normale: gli script e gli `appsettings` non la impostano; si può attivare a mano **solo in `Development`** (ad esempio con `Dev__UserId`) per chiamare direttamente `ingestion` e `activities`, mentre il gateway continua a chiedere la sessione. Fuori da `Development` è ignorata e ogni richiesta protetta senza token riceve 401 ([`docs/getting-started.md`](../docs/getting-started.md)).
+
+**Chiavi e segreti di sviluppo:** `identity` genera una sola volta la chiave dei token Strava (`token-key`) e le chiavi RSA di firma e di cifratura (`signing-key.pem`, `encryption-key.pem`) in `%LOCALAPPDATA%\Metrica\identity-dev` (`~/.local/share/Metrica/identity-dev` altrove), **fuori dal repository**. Cancellarle invalida i token emessi e i token Strava cifrati; utenti e password restano. Il secret del client del gateway è `dev_only_gateway_secret`. Il Client ID e il secret di Strava non sono in repository: si impostano con `dotnet user-secrets` su `Metrica.Identity` e senza di essi la voce Strava non compare (`/api/identity/external/providers` risponde `{"strava":false}`). Le password del database (`dev_only_*`) sono valori di sviluppo e NATS non ha autenticazione.
 
 **Dopo una modifica a `deploy/postgres/init/01-schemas.sql`** (ruoli, schemi, permessi) serve `docker compose -f deploy/compose.yaml down -v` e un nuovo avvio: lo script gira solo alla prima creazione del volume e `-v` **cancella i dati di sviluppo** (attività, stato di NATS). Non lo fa mai uno script di avvio.
 
@@ -68,7 +73,8 @@ Provato solo con Docker: Podman e gli script con Podman non sono stati provati (
 
 - Configurazione tramite **variabili d'ambiente** e file `.env` locali **non versionati**; nel repository solo `.env.example` (`deploy/.env.example` per compose, `src/web/.env.example` per `VITE_API_BASE_URL`).
 - Le stringhe di connessione di sviluppo dei servizi stanno in `appsettings.Development.json` (credenziali `dev_only_*`) e **non** negli altri ambienti, dove vanno fornite dalla configurazione.
-- Segreti (secret di Strava, chiavi di cifratura) mai nel codice né nelle immagini. In produzione tramite i segreti del runtime o un gestore dedicato **[Ipotesi]**.
+- Segreti (secret di Strava, chiavi di cifratura) mai nel codice né nelle immagini. In sviluppo `dotnet user-secrets` e file fuori dal repository; fuori da `Development` sono obbligatori e da variabili d'ambiente o segreti del runtime: `Identity:SigningKeyPem`, `Identity:EncryptionKeyPem`, `Identity:TokenEncryption` (`CurrentKeyId` e `Keys:<id>`), `Identity:Gateway:ClientSecret` (almeno 32 caratteri, mai `dev_only_*`) e `Bff:ClientSecret`, `Strava:ClientId`/`Strava:ClientSecret`. In produzione tramite i segreti del runtime o un gestore dedicato **[Ipotesi]**.
+- **Configurazione dell'autenticazione** (stessi valori in tutti i servizi, test di allineamento): `Auth:Issuer` (URL pubblico di `identity`, https fuori da Development) e `Auth:BackchannelAddress` (indirizzo interno: https o loopback fuori da Development) in `ingestion`, `activities` e gateway; `Bff:*` nel gateway; `Identity:*` e `Strava:*` in `identity`. Una sezione non valida fa fallire l'avvio con un messaggio che nomina la chiave, mai il valore. Le migrazioni di `identity` fuori da Development sono un passo a parte: finché lo schema non è migrato l'avvio prosegue con un errore e `/health/ready` risponde 503.
 - Un tunnel (come `ngrok` nel PoC) o un dominio pubblico serve in sviluppo per ricevere i webhook di Strava **[Ipotesi]** (Strava non è ancora integrato).
 
 ## Osservabilità
@@ -76,7 +82,7 @@ Provato solo con Docker: Podman e gli script con Podman non sono stati provati (
 - **OpenTelemetry** in ogni servizio implementato (da `ServiceDefaults`): tracce solo di ASP.NET Core e HttpClient, metriche di ASP.NET Core, HttpClient e runtime; **nessuna strumentazione di EF Core né di NATS**; l'esportazione OTLP si attiva solo se è configurato un endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT` o `Otlp:Endpoint`), altrimenti nessuna esportazione. Nessun collettore è avviato da compose. Log strutturati JSON sulla console con il `correlationId` (header `X-Correlation-Id` o generato) come scopo di log; nei log niente coordinate, frequenza cardiaca, contenuto o nomi dei file (REQ-034).
 - Le tracce seguono una richiesta dal gateway agli eventi che ne derivano (il contesto di traccia viaggia nella busta degli eventi) **[Ipotesi]**: nella busta c'è il `correlationId`, non un contesto di traccia, e il consumatore non lo riprende ancora nei log.
 - In sviluppo: dashboard di Aspire (non adottato), oppure un collettore OTel con Grafana/Tempo/Loki/Prometheus in un profilo compose opzionale **[Ipotesi]**.
-- Endpoint di **salute** (`/health/live`, `/health/ready`) su ogni servizio: `live` non controlla nulla, `ready` controlla il database (non NATS, REQ-013; il gateway non ha controlli). Li usano gli script per attendere l'avvio; compose ha solo il controllo di `postgres`.
+- Endpoint di **salute** (`/health/live`, `/health/ready`) su ogni servizio: `live` non controlla nulla, `ready` controlla il database (non NATS, REQ-013; il gateway non ha controlli; `identity` controlla anche che il client `metrica-gateway` sia registrato). Li usano gli script per attendere l'avvio; compose ha solo il controllo di `postgres`.
 
 ## Integrazione continua
 

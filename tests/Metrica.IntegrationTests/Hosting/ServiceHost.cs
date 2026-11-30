@@ -15,7 +15,8 @@ namespace Metrica.IntegrationTests.Hosting;
 /// <remarks>
 /// Tutte le impostazioni passano da <c>UseSetting</c>: sono visibili gia' alla costruzione dell'host, mentre
 /// <c>ConfigureAppConfiguration</c> arriva dopo e verrebbe ignorato in silenzio per le chiavi lette da <c>Program</c> mentre
-/// registra i servizi (<c>Dev:UserId</c>, <c>Kestrel</c>, <c>Consumers:*</c>, i cluster YARP).
+/// registra i servizi (<c>Auth:*</c>, <c>Kestrel</c>, <c>Consumers:*</c>, i cluster YARP). Nessun
+/// <c>Dev:UserId</c>: con quello lo schema JWT non esisterebbe (lo scenario usa utenti reali e token veri).
 /// </remarks>
 internal abstract class ServiceHost<TEntryPoint>(IReadOnlyDictionary<string, string> settings, ILoggerProvider logs)
     : WebApplicationFactory<TEntryPoint>

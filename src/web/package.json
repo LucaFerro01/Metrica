@@ -16,9 +16,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "gen:api": "pnpm run gen:api:ingestion && pnpm run gen:api:activities",
+    "gen:api": "pnpm run gen:api:ingestion && pnpm run gen:api:activities && pnpm run gen:api:identity",
     "gen:api:ingestion": "openapi-typescript http://127.0.0.1:5081/openapi/v1.json -o src/shared/api/ingestion.d.ts",
-    "gen:api:activities": "openapi-typescript http://127.0.0.1:5082/openapi/v1.json -o src/shared/api/activities.d.ts"
+    "gen:api:activities": "openapi-typescript http://127.0.0.1:5082/openapi/v1.json -o src/shared/api/activities.d.ts",
+    "gen:api:identity": "openapi-typescript http://127.0.0.1:5083/openapi/v1.json -o src/shared/api/identity.d.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.0",

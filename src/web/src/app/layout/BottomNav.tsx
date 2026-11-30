@@ -13,7 +13,7 @@ export function BottomNav() {
       aria-label={t('nav.bottomLabel')}
       className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-surface pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] md:hidden"
     >
-      <ul className="grid grid-cols-2">
+      <ul className="grid auto-cols-fr grid-flow-col">
         {navItems.map(({ to, labelKey, icon: Icon }) => (
           <li key={to} className="min-w-0">
             <Link

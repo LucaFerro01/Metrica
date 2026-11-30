@@ -11,22 +11,53 @@ namespace Metrica.Ingestion.Tests;
 /// L'host reale di <c>Metrica.Ingestion</c> (<c>Program</c>) in processo, con stringa di connessione e URL di NATS dei
 /// contenitori di prova. La configurazione si sovrascrive con valori in memoria letti alla prima risoluzione dei servizi.
 /// </summary>
+/// <remarks>
+/// <para><b>Identita'.</b> <c>appsettings.Development.json</c> non ha piu' <c>Dev:UserId</c> (DEC-008): un host in
+/// <c>Development</c> senza <paramref name="withoutDevUser"/> riceve un'identita' fissa con <c>UseSetting</c>
+/// (<paramref name="userId"/>, o un UUID nuovo se assente), come prima dell'autenticazione con token. Con
+/// <paramref name="withoutDevUser"/> l'host non ha identita' fissa e valgono i token di <c>Auth</c>.</para>
+/// <para><b>Trappola della configurazione.</b> <c>extra</c> passa da <c>ConfigureAppConfiguration</c>, applicato DOPO la
+/// costruzione dell'host: una chiave letta da <c>Program</c> mentre registra i servizi (<c>Dev:UserId</c>, <c>Auth:*</c>) con
+/// <c>extra</c> e' IGNORATA IN SILENZIO. Vanno in <paramref name="startupSettings"/> (<c>UseSetting</c>, visibile gia' alla
+/// costruzione).</para>
+/// <para><b>Attenzione.</b> In Development senza <c>withoutDevUser</c> si usa l'utente fisso: i test JWT devono passare
+/// <c>withoutDevUser</c> (e non <c>userId</c>, con cui e' un errore).</para>
+/// </remarks>
 internal sealed class IngestionHost(
     string environment,
     string? connectionString,
     string natsUrl,
     IReadOnlyDictionary<string, string?>? extra = null,
-    Guid? userId = null) : WebApplicationFactory<Program>
+    Guid? userId = null,
+    IReadOnlyDictionary<string, string?>? startupSettings = null,
+    bool withoutDevUser = false) : WebApplicationFactory<Program>
 {
+    // Combinazione contraddittoria: l'utente fisso verrebbe ignorato in silenzio.
+    private readonly bool _argumentsChecked = CheckArguments(userId, withoutDevUser);
+
+    private static bool CheckArguments(Guid? userId, bool withoutDevUser) =>
+        userId is not null && withoutDevUser
+            ? throw new ArgumentException("withoutDevUser e userId sono incompatibili: senza utente fisso non c'e' un userId.", nameof(withoutDevUser))
+            : true;
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
-        if (userId is { } id)
+        var fixedUser = userId ?? (environment == "Development" && !withoutDevUser ? Guid.NewGuid() : null);
+        if (fixedUser is { } id && !withoutDevUser)
         {
-            // ATTENZIONE: Dev:UserId e' letto da AddDevelopmentIdentity alla COSTRUZIONE dell'host (builder.Configuration).
-            // ConfigureAppConfiguration qui sotto e' applicato dopo: per questa chiave e' IGNORATO IN SILENZIO e resta
-            // l'UUID di appsettings.Development.json. UseSetting invece e' visibile gia' alla costruzione e funziona.
+            // ATTENZIONE: Dev:UserId e' letto da AddServiceAuthentication alla COSTRUZIONE dell'host (builder.Configuration).
+            // ConfigureAppConfiguration qui sotto e' applicato dopo: per questa chiave e' IGNORATO IN SILENZIO.
+            // UseSetting invece e' visibile gia' alla costruzione e funziona.
             builder.UseSetting("Dev:UserId", id.ToString());
+        }
+
+        foreach (var (key, value) in startupSettings ?? new Dictionary<string, string?>())
+        {
+            if (value is not null)
+            {
+                builder.UseSetting(key, value);
+            }
         }
 
         builder.ConfigureAppConfiguration((_, configuration) =>
@@ -52,9 +83,15 @@ internal sealed class IngestionHost(
         builder.ConfigureLogging(logging => logging.ClearProviders());
     }
 
-    /// <summary>Host in <c>Development</c> sul database condiviso come ruolo <c>ingestion_svc</c> (le migrazioni si applicano all'avvio).</summary>
-    public static IngestionHost Development(TimescaleFixture db, NatsFixture nats, IReadOnlyDictionary<string, string?>? extra = null, Guid? userId = null) =>
-        new("Development", db.ConnectionStringFor("ingestion"), nats.Url, extra, userId);
+    /// <summary>Host in <c>Development</c> (senza <c>withoutDevUser</c> con l'utente fisso: i test JWT devono passare <c>withoutDevUser</c>) sul database condiviso come ruolo <c>ingestion_svc</c> (le migrazioni si applicano all'avvio).</summary>
+    public static IngestionHost Development(
+        TimescaleFixture db,
+        NatsFixture nats,
+        IReadOnlyDictionary<string, string?>? extra = null,
+        Guid? userId = null,
+        IReadOnlyDictionary<string, string?>? startupSettings = null,
+        bool withoutDevUser = false) =>
+        new("Development", db.ConnectionStringFor("ingestion"), nats.Url, extra, userId, startupSettings, withoutDevUser);
 
     /// <summary>Avvia l'host (i servizi si risolvono alla prima richiesta o a <c>Services</c>) e restituisce un client.</summary>
     public HttpClient Start()

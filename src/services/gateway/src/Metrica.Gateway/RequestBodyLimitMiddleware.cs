@@ -18,6 +18,7 @@ internal sealed class RequestBodyLimitMiddleware(RequestDelegate next, IOptions<
             context.Response.Headers.Connection = "close";
             return Results.Problem(
                 statusCode: StatusCodes.Status413PayloadTooLarge,
+                type: "urn:metrica:problem:file-too-large",
                 title: "Richiesta troppo grande.",
                 detail: "Il corpo della richiesta supera la dimensione massima consentita.")
                 .ExecuteAsync(context);

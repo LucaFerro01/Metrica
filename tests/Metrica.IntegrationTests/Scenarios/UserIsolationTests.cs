@@ -30,8 +30,8 @@ public sealed class UserIsolationTests(TimescaleFixture db, NatsFixture nats)
         system.Protect(fileA.Probes);
 
         // L'upload di A porta con se' suggerimenti d'identita' di B (query e intestazione): il gateway li toglie, il servizio li ignora.
-        var upload = await system.GatewayClient.UploadAsync(
-            GatewayApi.UploadPath + $"?userId={userB}&UserId={userB}", fileA.FileName, fileA.Content, false, ("X-User-Id", userB.ToString()));
+        var upload = await system.Session.UploadAsync(
+            GatewayApi.UploadPath + $"?userId={userB}&UserId={userB}", fileA.FileName, fileA.Content, headers: ("X-User-Id", userB.ToString()));
         Expect.Status(HttpStatusCode.Accepted, upload);
         await system.NatsProbe.PublishEventAsync(eventA);
         foreach (var e in eventsB)
@@ -85,14 +85,14 @@ public sealed class UserIsolationTests(TimescaleFixture db, NatsFixture nats)
             Assert.Equal(2, hinted.Total);
         }
 
-        var withHeader = await system.GatewayClient.GetAsync("/api/activities?pageSize=100", ("X-User-Id", userB.ToString()));
+        var withHeader = await system.Session.GetAsync("/api/activities?pageSize=100", ("X-User-Id", userB.ToString()));
         Expect.Status(HttpStatusCode.OK, withHeader);
         Assert.Equal(idsA, withHeader.AsList().Items.Select(i => i.Id).Order());
 
         foreach (var id in idsB)
         {
-            Expect.Status(HttpStatusCode.NotFound, await system.GatewayClient.GetAsync($"/api/activities/{id}", ("X-User-Id", userB.ToString())));
-            Expect.Status(HttpStatusCode.NotFound, await system.GatewayClient.GetAsync($"/api/activities/{id}?userId={userB}"));
+            Expect.Status(HttpStatusCode.NotFound, await system.Session.GetAsync($"/api/activities/{id}", ("X-User-Id", userB.ToString())));
+            Expect.Status(HttpStatusCode.NotFound, await system.Session.GetAsync($"/api/activities/{id}?userId={userB}"));
         }
 
         // Cio che il servizio ha RICEVUTO dal gateway: nessun userId in query e nessun X-User-Id (il gateway li toglie, REQ-021)...
@@ -106,11 +106,12 @@ public sealed class UserIsolationTests(TimescaleFixture db, NatsFixture nats)
 
         // ...mentre le stesse richieste fatte direttamente sul servizio (controllo: il registro funziona) li portano.
         var directMark = system.Activities.Requests.Count;
+        var tokenA = system.TokenHeader(userA, ApiAudiences.Activities);
         // Anche direttamente sul servizio (senza gateway) l'identita' del client non conta.
-        var direct = await system.ActivitiesClient.GetAsync("/activities?pageSize=100", ("X-User-Id", userB.ToString()));
+        var direct = await system.ActivitiesClient.GetAsync("/activities?pageSize=100", ("X-User-Id", userB.ToString()), tokenA);
         Expect.Status(HttpStatusCode.OK, direct);
         Assert.Equal(idsA, direct.AsList().Items.Select(i => i.Id).Order());
-        Expect.Status(HttpStatusCode.NotFound, await system.ActivitiesClient.GetAsync($"/activities/{idsB[0]}?userId={userB}", ("X-User-Id", userB.ToString())));
+        Expect.Status(HttpStatusCode.NotFound, await system.ActivitiesClient.GetAsync($"/activities/{idsB[0]}?userId={userB}", ("X-User-Id", userB.ToString()), tokenA));
         var directlyReceived = system.Activities.Requests.Since(directMark);
         Assert.All(directlyReceived, r =>
         {

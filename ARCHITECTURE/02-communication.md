@@ -4,7 +4,7 @@
 
 | Tipo | Quando | Come |
 |---|---|---|
-| **Sincrona** | Il client (o un servizio) ha bisogno di una risposta ora: leggere dati, eseguire un comando dell'utente | HTTP/JSON con OpenAPI, attraverso il gateway per i client |
+| **Sincrona** | Il client (o un servizio) ha bisogno di una risposta ora: leggere dati, eseguire un comando dell'utente | HTTP/JSON con OpenAPI, attraverso il gateway per i client (con sessione BFF e intestazione anti-CSRF sui metodi non sicuri) |
 | **Asincrona** | Qualcosa è successo e altri servizi possono reagire; lavoro lungo o ripetibile | Eventi su NATS JetStream |
 
 Regola pratica: **un comando dell'utente = una chiamata sincrona a un solo servizio**. Se serve coordinare più servizi, quel servizio pubblica un evento e gli altri reagiscono.
@@ -13,7 +13,7 @@ Tra servizi si evitano catene di chiamate sincrone (A chiama B che chiama C): re
 
 ## Eventi
 
-Gli eventi sono **fatti già accaduti**, nominati al passato: `ActivityImported`, `ActivityStored`, `ThresholdsChanged`.
+Gli eventi sono **fatti già accaduti**, nominati al passato: `ActivityImported`, `UserRegistered`, `ActivityStored`, `ThresholdsChanged`.
 
 Ogni evento ha una busta comune:
 
@@ -35,13 +35,15 @@ Ogni evento ha una busta comune:
 - I payload contengono il necessario per reagire. **Realizzato per `ActivityImported`** (DEC-005, DEC-012): porta anche lo **stream completo in formato a colonne** (un array per campo, `null` per i campi assenti, tempo come scarti in secondi dall'inizio), con valori **arrotondati dal produttore** (tempo a 0,001 s, latitudine e longitudine a 7 decimali, quota a 0,1 m, velocità a 0,001 m/s, frequenza cardiaca, potenza e cadenza interi), **al massimo 100.000 punti** e in ogni caso sotto gli 8 MiB (il limite `max_payload` del server NATS: `8MB` nella sua configurazione vale 8 MiB, cioè 8.388.608 byte). Un file oltre i 100.000 punti è rifiutato da `ingestion` prima di produrre l'evento. Se servissero file più grandi si passerebbe a un riferimento (*claim check*, per esempio con l'Object Store di JetStream) con una nuova `version` dell'evento **[Ipotesi]**.
 - Il consumatore valida l'evento prima di toccare il database (versione e tipo della busta, campi obbligatori, colonne di uguale lunghezza, numeri finiti, `Sport` definito, al massimo 100.000 punti): un evento non valido va direttamente in DLQ, senza ritentativi. Un `sport` o numeri obbligatori mancanti nel JSON non sono distinguibili da un valore predefinito (`run`, 0): serve rendere obbligatori i campi nei contratti (limite noto).
 
+**Eventi di `identity`** ([ADR 0009](adr/0009-autenticazione-identity-openiddict.md), DEC-014): `UserRegistered` (`method` = `password` o `strava`), `ConnectionLinked` e `ConnectionRevoked` (`provider` = `strava`), versione 1, definiti in `Metrica.Contracts`. Il payload non contiene dati personali (né email né nome): solo il metodo o il provider, con `userId` nella busta. Si scrivono nell'outbox **nella stessa transazione** della modifica (se l'evento non si scrive, l'utente non esiste; provato con NATS fermo e ripresa senza duplicati).
+
 ### Nomi dei soggetti (subject) NATS
 
-Convenzione: `<servizio>.<entità>.<evento>`, ad esempio `ingestion.activity.imported` (l'unico evento oggi pubblicato) o `activities.activity.stored` (previsto). I consumatori si iscrivono a un subject esatto o con un `>` finale; il consumatore di `Messaging` non accetta `*` nel filtro.
+Convenzione: `<servizio>.<entità>.<evento>`. Oggi sono pubblicati `ingestion.activity.imported` e, da `identity`, `identity.user.registered`, `identity.connection.linked` e `identity.connection.revoked` (nessun consumatore per questi ultimi); `activities.activity.stored` è previsto. I consumatori si iscrivono a un subject esatto o con un `>` finale; il consumatore di `Messaging` non accetta `*` nel filtro.
 
 ### Stream JetStream
 
-Due stream, creati in modo idempotente all'avvio di ogni servizio che usa `Messaging` (oggi `ingestion` e `activities`; il gateway no) (in background, con tentativi: il servizio parte anche con NATS fermo):
+Due stream, creati in modo idempotente all'avvio di ogni servizio che usa `Messaging` (oggi `identity`, `ingestion` e `activities`; il gateway no) (in background, con tentativi: il servizio parte anche con NATS fermo):
 
 | Stream | Subject | Note |
 |---|---|---|
@@ -79,7 +81,9 @@ Quando un servizio ha spesso bisogno di dati di un altro (es. `analytics` ha bis
 
 - I servizi non sono esposti all'esterno: solo il gateway lo è. **Nello sviluppo locale** nulla è raggiungibile dalla rete: i servizi ascoltano su `127.0.0.1`, il gateway e il web su `localhost`, PostgreSQL e NATS sono pubblicati solo su `127.0.0.1` (DEC-009).
 - La rete interna usa nomi di servizio; la comunicazione con NATS usa credenziali per servizio **[Ipotesi]**: oggi il server NATS di sviluppo non ha autenticazione.
-- L'identità dell'utente viaggia in un token validato dal gateway e riverificato dai servizi **[Ipotesi]**. Oggi i servizi leggono l'utente solo dal proprio principal, fornito in `Development` dall'identità di sviluppo fissa, e il gateway toglie le intestazioni di identità del client (vedi [06-security.md](06-security.md)).
+- **L'identità dell'utente viaggia in un token** JWT firmato da `identity` ([ADR 0009](adr/0009-autenticazione-identity-openiddict.md)). Il browser non lo vede: il gateway lo tiene nella sessione e lo invia come `Authorization: Bearer` a `ingestion` e `activities`, che lo **validano da soli** con le chiavi pubbliche di `identity` (nessuna chiamata a `identity` per richiesta) e leggono l'utente solo da `sub`. Il gateway toglie le intestazioni di identità e i cookie del client (vedi [06-security.md](06-security.md)).
+- **Canale interno verso `identity`** (indirizzo `Auth:BackchannelAddress`, `http://127.0.0.1:5083` in sviluppo): il gateway lo usa per scambio del codice, rinnovo e revoca (token e revoca interni, endpoint di autorizzazione pubblico) e i servizi per leggere `/.well-known/jwks`, senza usare il documento di discovery. Fuori da `Development` deve essere https o di loopback; quando è http dichiara `X-Forwarded-Proto: https` e `identity` si fida solo dei proxy fidati (DEC-020, DEC-022). Oltre al proxy del gateway, sono le uniche chiamate sincrone tra componenti.
+- L'intestazione `X-Metrica-Csrf: 1` è richiesta dal gateway su ogni metodo non sicuro verso `/api/*`, compresi i percorsi di `identity`.
 
 ## Alternative valutate
 

@@ -95,7 +95,7 @@ public sealed class BodyTests
         await using var scenario = await Scenario.StartAsync();
         var bodyBytes = Limit - 16 * 1024;
 
-        var response = await RawChunkedAsync(scenario.Host.Address, Upload, bodyBytes);
+        var response = await RawChunkedAsync(scenario, Upload, bodyBytes);
 
         Assert.StartsWith("HTTP/1.1 200", RawHttp.StatusLine(response), StringComparison.Ordinal);
         var received = scenario.AssertReachedOnly(scenario.Ingestion);
@@ -110,7 +110,7 @@ public sealed class BodyTests
         // Solo le intestazioni con la lunghezza dichiarata: il rifiuto non deve aspettare il corpo.
         var response = await RawHttp.SendAsync(
             scenario.Host.Address,
-            $"POST {Upload} HTTP/1.1\r\nHost: gateway\r\nContent-Type: application/octet-stream\r\nContent-Length: {Limit + 1}\r\n");
+            $"POST {Upload} HTTP/1.1\r\nHost: gateway\r\n{await scenario.RawAuthHeadersAsync()}Content-Type: application/octet-stream\r\nContent-Length: {Limit + 1}\r\n");
 
         Assert.StartsWith("HTTP/1.1 413 ", RawHttp.StatusLine(response), StringComparison.Ordinal);
         scenario.AssertNoBackendReached();
@@ -141,7 +141,7 @@ public sealed class BodyTests
     {
         await using var scenario = await Scenario.StartAsync();
 
-        var response = await RawChunkedAsync(scenario.Host.Address, Upload, Limit + 1);
+        var response = await RawChunkedAsync(scenario, Upload, Limit + 1);
 
         Assert.StartsWith("HTTP/1.1 413 ", RawHttp.StatusLine(response), StringComparison.Ordinal);
         foreach (var received in scenario.Ingestion.Requests)
@@ -186,8 +186,8 @@ public sealed class BodyTests
 
         using var atLimit = await scenario.Client.PostAsync(Upload, new ByteArrayContent(new byte[1000]));
         var overWithLength = await RawHttp.SendAsync(
-            scenario.Host.Address, $"POST {Upload} HTTP/1.1\r\nHost: gateway\r\nContent-Length: 1001\r\n");
-        var overChunked = await RawChunkedAsync(scenario.Host.Address, Upload, 1001);
+            scenario.Host.Address, $"POST {Upload} HTTP/1.1\r\nHost: gateway\r\n{await scenario.RawAuthHeadersAsync()}Content-Length: 1001\r\n");
+        var overChunked = await RawChunkedAsync(scenario, Upload, 1001);
 
         Assert.Equal(HttpStatusCode.OK, atLimit.StatusCode);
         Assert.StartsWith("HTTP/1.1 413 ", RawHttp.StatusLine(overWithLength), StringComparison.Ordinal);
@@ -201,7 +201,7 @@ public sealed class BodyTests
         await using var scenario = await Scenario.StartAsync();
 
         var response = await RawHttp.SendAsync(
-            scenario.Host.Address, $"POST /api/activities HTTP/1.1\r\nHost: gateway\r\nContent-Length: {Limit + 1}\r\n");
+            scenario.Host.Address, $"POST /api/activities HTTP/1.1\r\nHost: gateway\r\n{await scenario.RawAuthHeadersAsync()}Content-Length: {Limit + 1}\r\n");
 
         Assert.StartsWith("HTTP/1.1 413 ", RawHttp.StatusLine(response), StringComparison.Ordinal);
         scenario.AssertNoBackendReached();
@@ -214,7 +214,7 @@ public sealed class BodyTests
 
         var raw = await RawHttp.SendAsync(
             scenario.Host.Address,
-            $"POST {Upload} HTTP/1.1\r\nHost: gateway\r\nContent-Length: {Limit + 1}\r\n",
+            $"POST {Upload} HTTP/1.1\r\nHost: gateway\r\n{await scenario.RawAuthHeadersAsync()}Content-Length: {Limit + 1}\r\n",
             readUntilClose: true);
 
         Assert.StartsWith("HTTP/1.1 413", RawHttp.StatusLine(raw), StringComparison.Ordinal);
@@ -227,9 +227,9 @@ public sealed class BodyTests
     }
 
     /// <summary>Invia <paramref name="total"/> byte in chunked (nessun Content-Length) a blocchi da 64 KiB.</summary>
-    private static Task<string> RawChunkedAsync(string address, string path, long total) => RawHttp.SendAsync(
-        address,
-        $"POST {path} HTTP/1.1\r\nHost: gateway\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n",
+    private static async Task<string> RawChunkedAsync(Scenario scenario, string path, long total) => await RawHttp.SendAsync(
+        scenario.Host.Address,
+        $"POST {path} HTTP/1.1\r\nHost: gateway\r\n{await scenario.RawAuthHeadersAsync()}Content-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\n",
         async stream =>
         {
             var block = new byte[64 * 1024];

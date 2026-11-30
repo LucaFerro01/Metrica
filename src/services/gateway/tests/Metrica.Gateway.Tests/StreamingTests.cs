@@ -19,6 +19,7 @@ public sealed class StreamingTests(ITestOutputHelper output)
         // Limite alzato al massimo consentito (64 MiB + 1 MiB) per provare un corpo di 60 MiB.
         var settings = new Dictionary<string, string?> { ["Gateway:MaxRequestBodyBytes"] = (65 * MiB).ToString(System.Globalization.CultureInfo.InvariantCulture) };
         await using var scenario = await Scenario.StartAsync(settings);
+        await scenario.SignInAsync(); // il login non deve rientrare nelle misure di memoria
         const long total = 60 * MiB;
         long relayedWhenHalfSent = -1;
         var gated = false;

@@ -6,10 +6,17 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Server JWKS di prova in processo (Kestrel). -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="xunit.extensibility.core" />
     <PackageReference Include="Npgsql" />
     <PackageReference Include="NATS.Net" />
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
   </ItemGroup>
 
 </Project>

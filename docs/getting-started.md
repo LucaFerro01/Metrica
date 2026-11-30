@@ -2,7 +2,7 @@
 
 Come avviare Metrica sul proprio computer, provarlo a mano, eseguire i test e risolvere i problemi più comuni. Il comando di avvio è uno solo per sistema operativo: gli script `scripts/dev.ps1` (Windows) e `scripts/dev.sh` (Linux, macOS, Git Bash) hanno le stesse opzioni e gli stessi messaggi.
 
-> **Stato:** scheletro del sistema. Funzionano il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività. Mancano ancora accesso (login), analisi, pianificazione, Strava e Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
+> **Stato:** scheletro del sistema con accesso. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente. Mancano ancora analisi, pianificazione e Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
 
 ## Prerequisiti
 
@@ -36,12 +36,12 @@ Lo script, in ordine:
 
 1. controlla i prerequisiti e che le porte da usare siano libere (in caso contrario dice quale processo le occupa);
 2. avvia l'infrastruttura con `docker compose -f deploy/compose.yaml up -d` (PostgreSQL con TimescaleDB e NATS; con `podman compose` se Docker manca o non risponde) e attende che siano pronti;
-3. compila **una volta sola e in sequenza** `ingestion`, `activities` e `gateway` (tre `dotnet run` paralleli si pesterebbero i file di compilazione condivisi);
-4. avvia i tre servizi uno alla volta con `dotnet run --no-build`, in ambiente `Development`, e attende `/health/live` di ciascuno;
+3. compila **una volta sola e in sequenza** `identity`, `ingestion`, `activities` e `gateway` (quattro `dotnet run` paralleli si pesterebbero i file di compilazione condivisi);
+4. avvia i quattro servizi uno alla volta con `dotnet run --no-build`, in ambiente `Development`, e attende `/health/live` di ciascuno: `identity` per primo (applica da sola la sua migrazione) e il `gateway` per ultimo, perché ha bisogno di `identity` in salute (chiavi e server OIDC);
 5. avvia il web (`pnpm -C src/web dev`; se manca `src/web/node_modules` esegue prima `pnpm -C src/web install --frozen-lockfile`) e attende `http://localhost:5173`;
 6. stampa gli indirizzi utili e resta in primo piano.
 
-La **prima volta** servono alcuni minuti (immagini dei contenitori, ripristino dei pacchetti NuGet e npm, compilazione); i riavvii successivi richiedono circa 20 secondi con le immagini e le dipendenze già presenti (tempo misurato su una macchina di sviluppo; varia con il carico). I log di ogni processo sono in `.dev-logs/` (un file per servizio: `ingestion.log`, `activities.log`, `gateway.log`, `web.log`; cartella ignorata da git); l'elenco dei processi avviati è in `.dev-logs/pids`.
+La **prima volta** servono alcuni minuti (immagini dei contenitori, ripristino dei pacchetti NuGet e npm, compilazione); i riavvii successivi richiedono circa 20 secondi con le immagini e le dipendenze già presenti (tempo misurato su una macchina di sviluppo; varia con il carico). I log di ogni processo sono in `.dev-logs/` (un file per servizio: `identity.log`, `ingestion.log`, `activities.log`, `gateway.log`, `web.log`; cartella ignorata da git); l'elenco dei processi avviati è in `.dev-logs/pids`.
 
 ### Fermare
 
@@ -64,7 +64,7 @@ Se i processi di un avvio precedente sono ancora attivi, lo script lo dice e non
 | `-Runtime docker\|podman` | `--runtime docker\|podman` | Sceglie il runtime dei contenitori. Predefinito: il primo che funziona tra `docker` e `podman`; si può fissare anche con la variabile `METRICA_CONTAINER_RUNTIME`. |
 | `-Help` | `--help` | Mostra l'aiuto. |
 
-Non esiste un'opzione per esporre il web sulla rete, di proposito (vedi *Identità di sviluppo*).
+Non esiste un'opzione per esporre il web sulla rete, di proposito (vedi *Accesso e Strava*).
 
 ### Avvio a mano (senza script)
 
@@ -72,55 +72,114 @@ Equivalente a quello che fanno gli script, utile per capire o per eseguire un so
 
 ```bash
 docker compose -f deploy/compose.yaml up -d      # con Podman: podman compose -f deploy/compose.yaml up -d
+dotnet build src/services/identity/src/Metrica.Identity/Metrica.Identity.csproj
 dotnet build src/services/ingestion/src/Metrica.Ingestion/Metrica.Ingestion.csproj
 dotnet build src/services/activities/src/Metrica.Activities/Metrica.Activities.csproj
 dotnet build src/services/gateway/src/Metrica.Gateway/Metrica.Gateway.csproj
-# un terminale per servizio, ambiente Development e identità di sviluppo (vedi sotto):
+# un terminale per servizio, in questo ordine (identity prima del gateway), ambiente Development:
+dotnet run --no-build --project src/services/identity/src/Metrica.Identity
 dotnet run --no-build --project src/services/ingestion/src/Metrica.Ingestion
 dotnet run --no-build --project src/services/activities/src/Metrica.Activities
 dotnet run --no-build --project src/services/gateway/src/Metrica.Gateway
 pnpm -C src/web dev
 ```
 
-I profili `Properties/launchSettings.json` impostano già `ASPNETCORE_ENVIRONMENT=Development`. Gli script invece avviano con `--no-launch-profile` e impostano da soli `ASPNETCORE_ENVIRONMENT=Development` e `Dev__UserId`: se anche tu usi `--no-launch-profile`, impostale a mano (senza `ASPNETCORE_ENVIRONMENT=Development` il servizio parte in `Production`: niente migrazioni automatiche, niente identità di sviluppo, tutto risponde 401). Compilare prima, una volta e in sequenza, e poi avviare con `--no-build` evita le collisioni sui file `obj` condivisi quando si lanciano più servizi insieme.
+I profili `Properties/launchSettings.json` impostano già `ASPNETCORE_ENVIRONMENT=Development`. Gli script invece avviano con `--no-launch-profile` e impostano da soli `ASPNETCORE_ENVIRONMENT=Development`: se anche tu usi `--no-launch-profile`, impostala a mano (senza `ASPNETCORE_ENVIRONMENT=Development` il servizio parte in `Production`: niente migrazioni automatiche, niente chiavi e configurazione di sviluppo, e `identity` rifiuta l'avvio perché mancano le chiavi). Compilare prima, una volta e in sequenza, e poi avviare con `--no-build` evita le collisioni sui file `obj` condivisi quando si lanciano più servizi insieme.
 
 ## Provare a mano (AC-001)
 
-1. Avvia tutto con lo script e apri **http://localhost:5173**.
+1. Avvia tutto con lo script e apri **http://localhost:5173**: senza sessione il web porta alla pagina di accesso. La prima volta **registrati** (vedi *Primo accesso*).
 2. Vai alla pagina **Carica** e scegli un file `.gpx` o `.fit`. Campioni pronti in [`src/services/ingestion/tests/Metrica.Ingestion.Tests/Samples/`](../src/services/ingestion/tests/Metrica.Ingestion.Tests/Samples/): `run.gpx` (corsa) e `ride.fit` (bici con frequenza cardiaca e potenza). Gli altri due sono casi limite dei test: `gpx-no-elevation.gpx` (senza quota, accettato) e `gpx-no-time.gpx` (senza istanti: rifiutato come non valido).
 3. Dopo pochi secondi l'attività compare nell'**elenco** (riga «in elaborazione» prima, poi quella vera); aprila per vedere il **dettaglio** (distanza, durata, dislivello, frequenza cardiaca, potenza, giri).
 4. Caricando di nuovo lo stesso contenuto (anche con un altro nome) il sistema risponde «duplicato» e non crea una seconda attività: i campioni risultano duplicati se sono già stati caricati nel database di sviluppo (vedi *Ripulire i dati di prova*).
 
-Lo stesso, da riga di comando, attraverso il gateway (PowerShell: `curl.exe`, non `curl`):
+Da riga di comando il gateway richiede una **sessione** (cookie) e, sui metodi non sicuri, l'intestazione `X-Metrica-Csrf: 1`; senza sessione `/api/activities` e `/api/ingestion/...` rispondono 401. Per provare l'API a mano senza browser vedi *Lavorare senza login*; per vedere la sessione:
 
 ```bash
-curl.exe -F "file=@percorso/del/file.gpx" http://localhost:5080/api/ingestion/uploads
-curl.exe http://localhost:5080/api/activities
-curl.exe http://localhost:5173/api/activities    # stessa cosa attraverso il proxy del web
+curl.exe -i http://localhost:5173/api/bff/session     # 401 senza sessione (PowerShell: curl.exe, non curl)
+curl.exe http://localhost:5173/api/identity/external/providers    # {"strava":false} finché mancano i segreti di Strava
 ```
-
-Il primo risponde `202` con `"status":"accepted"` (o `200` con `"duplicate"`); il secondo e il terzo elencano le attività con `total`. In bash si può scrivere `curl` al posto di `curl.exe`.
 
 ## Porte e indirizzi (DEC-009)
 
 | Componente | Indirizzo | Ascolta su |
 |---|---|---|
 | Web (Vite) | http://localhost:5173 | `localhost`. Inoltra `/api` al gateway (nessun CORS). |
-| Gateway (YARP) | http://localhost:5080 | `localhost`. `/api/ingestion/{...}` → ingestion, `/api/activities/{...}` → activities. |
+| Gateway (YARP, con BFF) | http://localhost:5080 | `localhost`. `/api/bff/{login,signin-oidc,logout,session}` (sessione), `/api/identity/{...}` → identity (senza sessione), `/api/ingestion/{...}` → ingestion e `/api/activities/{...}` → activities (con sessione). |
+| `identity` | http://127.0.0.1:5083 | solo `127.0.0.1`. Utenti, accesso, token, Strava; il browser lo vede come `/api/identity` sull'origine del web. |
 | `ingestion` | http://127.0.0.1:5081 | solo `127.0.0.1` |
 | `activities` | http://127.0.0.1:5082 | solo `127.0.0.1` |
 | PostgreSQL | `127.0.0.1:5432` (database `metrica`, uno schema e un ruolo per servizio) | solo `127.0.0.1` (compose) |
 | NATS | `nats://127.0.0.1:4222`, monitoraggio http://127.0.0.1:8222 (`/healthz`) | solo `127.0.0.1` (compose) |
 
-Ogni servizio espone `/health/live` e `/health/ready`. In `Development` `ingestion` e `activities` pubblicano anche il documento OpenAPI (`/openapi/v1.json`).
+Ogni servizio espone `/health/live` e `/health/ready`. In `Development` `identity`, `ingestion` e `activities` pubblicano anche il documento OpenAPI (`/openapi/v1.json`).
+
+**Origine pubblica.** Il browser deve usare sempre **http://localhost:5173** (DEC-017): è l'origine configurata in `Auth:Issuer` (`http://localhost:5173/api/identity`) e in `Bff:PublicOrigin` dei file `appsettings.Development.json`, quella dei `redirect_uri` di Strava e del gateway e quella a cui appartengono i cookie di sessione. Con `http://127.0.0.1:5173` o con la porta 5080 direttamente l'accesso non funziona (vedi *Problemi comuni*).
 
 Tutto ascolta solo sull'indirizzo locale: i servizi .NET e il web per scelta degli script e della configurazione, PostgreSQL e NATS perché `deploy/compose.yaml` li pubblica solo su `127.0.0.1` (DEC-009). Nulla è raggiungibile dalla rete. Le password `dev_only_*` sono valori di sviluppo e NATS non ha autenticazione.
 
-### Identità di sviluppo (DEC-006)
+## Accesso e Strava
 
-Non esiste ancora il login. In ambiente `Development` ogni richiesta ai servizi è autenticata come un utente fisso, `00000000-0000-4000-8000-000000000001` (`Dev:UserId` negli `appsettings.Development.json`; lo script lo imposta anche con `Dev__UserId`). Fuori da `Development` ogni richiesta protetta riceve 401. I servizi leggono l'utente solo dall'identità autenticata, mai da corpo, query o intestazioni della richiesta.
+I servizi non hanno più un utente fisso: `ingestion` e `activities` accettano solo i token firmati da `identity`, che il gateway tiene al posto del browser (sessione con cookie `HttpOnly`). Ogni utente vede solo i propri dati. Fuori da `Development` ogni richiesta protetta senza token riceve 401. I servizi leggono l'utente solo dal token, mai da corpo, query o intestazioni della richiesta.
 
-**Per questo il dev server non va mai esposto sulla rete** (`pnpm dev --host`, `vite --host`, `0.0.0.0`): chiunque raggiunga il computer potrebbe agire come quell'utente, leggere e caricare dati. Per provare su un telefono serve una decisione esplicita, una rete fidata e, in prospettiva, il login: non lo fanno gli script.
+**Il dev server non va mai esposto sulla rete** (`pnpm dev --host`, `vite --host`, `0.0.0.0`): gli script non lo fanno e i `redirect_uri` e i cookie valgono solo per `http://localhost:5173`.
+
+### Primo accesso
+
+1. Apri **http://localhost:5173**: senza sessione compare la pagina **Accedi**.
+2. Scegli **Registrati**, inserisci nome visualizzato, email e password (da 12 a 128 caratteri, nessuna regola di composizione) e conferma: l'account è creato e si entra subito. Nessuna email viene inviata e nessuna viene verificata.
+3. D'ora in poi **Accedi** con le stesse credenziali; **Esci** chiude la sessione. Dal **Profilo** si cambiano nome e password (il cambio password chiude tutte le sessioni) e si collega o scollega Strava.
+
+Dopo 5 tentativi di accesso falliti l'account si blocca per 15 minuti; registrazione e accesso sono limitati a 10 richieste al minuto per indirizzo.
+
+### Accesso con Strava (opzionale)
+
+Senza segreti la voce Strava **non compare** nella pagina Accedi (`/api/identity/external/providers` risponde `{"strava":false}`): è il comportamento atteso e non genera errori. Per attivarla serve un'applicazione Strava tua:
+
+1. Su https://www.strava.com/settings/api crea l'applicazione (qualunque nome e sito). Come **Authorization Callback Domain** scrivi `localhost` (solo il dominio, senza porta né percorso).
+2. Il servizio usa come `redirect_uri` `http://localhost:5173/api/identity/external/strava/callback` (`<Auth:Issuer>/external/strava/callback`): non va configurato su Strava oltre al dominio, ma è l'indirizzo che deve essere raggiungibile dal tuo browser (quindi apri sempre il web da `http://localhost:5173`). Gli scope richiesti sono `read,activity:read_all`.
+3. Imposta **Client ID** e **Client Secret** dell'applicazione come segreti utente di `Metrica.Identity` (restano fuori dal repository, nel profilo del tuo utente; **nessun valore va scritto in file del repository**):
+
+   ```bash
+   dotnet user-secrets set "Strava:ClientId" "<client id>" --project src/services/identity/src/Metrica.Identity
+   dotnet user-secrets set "Strava:ClientSecret" "<client secret>" --project src/services/identity/src/Metrica.Identity
+   ```
+
+   (per vederli: `dotnet user-secrets list --project ...`; per toglierli: `dotnet user-secrets clear --project ...`).
+4. Riavvia `identity` (basta rilanciare lo script: i segreti si leggono all'avvio). Ora `providers` risponde `{"strava":true}` e la pagina Accedi mostra **Continua con Strava**.
+
+Un'applicazione Strava nuova, di norma, può essere usata solo dal suo proprietario finché Strava non ne amplia la capacità: per provare basta il tuo account. Una sola chiave configurata (solo l'ID o solo il secret) vale come nessuna: Strava resta assente e l'avvio registra quale chiave manca, mai il valore. Un account nato da Strava non ha email né password: per scollegare Strava prima si aggiungono le credenziali dal Profilo.
+
+### Chiavi di sviluppo
+
+In `Development` `identity` genera **una sola volta** le chiavi che servono a firmare i token e a cifrare i token di Strava e le salva **fuori dal repository**, nella cartella dei dati locali dell'utente:
+
+| Sistema | Cartella |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Metrica\identity-dev` |
+| Linux, macOS, Git Bash | `~/.local/share/Metrica/identity-dev` |
+
+File: `token-key` (AES-256 per i token di Strava), `signing-key.pem` (RSA di firma dei token) e `encryption-key.pem` (RSA di cifratura di codici e refresh token). Servono a far sopravvivere ai riavvii token, sessioni e dati cifrati; non sono nel repository né in `appsettings` e **non vanno mai copiati nel repository** (`*.pem` e `*.key` sono ignorati da git). Un file esistente ma illeggibile non viene rigenerato in silenzio: l'avvio di `identity` fallisce e dice di cancellarlo.
+
+**Azzerarle:** ferma tutto (`scripts\dev.ps1 -Stop`), cancella i file (o l'intera cartella `identity-dev`) e riavvia: al primo avvio si creano chiavi nuove. Conseguenze:
+
+- i token emessi con le vecchie chiavi non valgono più: le sessioni aperte nel gateway smettono di funzionare e bisogna **accedere di nuovo**;
+- i token di Strava già salvati (cifrati nel database) diventano illeggibili: collega Strava un'altra volta;
+- utenti e password nel database **restano validi**; i dati di sviluppo non vengono toccati.
+
+### Lavorare senza login (`Dev:UserId`)
+
+Per provare a mano un servizio senza passare dall'accesso si può attivare l'identità fissa, **solo come scelta esplicita e solo in `Development`**: gli script e gli `appsettings` non la impostano. Imposta la variabile d'ambiente prima di avviare lo script (il valore deve essere un UUID):
+
+```powershell
+$env:Dev__UserId = '00000000-0000-4000-8000-000000000001'   # PowerShell; poi scripts\dev.ps1 come al solito
+```
+
+```bash
+Dev__UserId=00000000-0000-4000-8000-000000000001 bash scripts/dev.sh    # bash
+```
+
+Con `Dev:UserId` impostato `ingestion` e `activities` autenticano **ogni** richiesta come quell'utente, senza token: vale quindi se chiami i servizi direttamente (`curl http://127.0.0.1:5082/activities`, `curl -F "file=@percorso/del/file.gpx" http://127.0.0.1:5081/uploads`). Il **gateway e il web continuano a chiedere la sessione**: dal web serve comunque l'accesso. Ricordati di togliere la variabile (`Remove-Item Env:Dev__UserId`, o riapri il terminale): resta attiva nella sessione e, chiunque raggiunga quelle porte dalla tua macchina, agisce come quell'utente. Fuori da `Development` `Dev:UserId` viene ignorato del tutto e la richiesta senza token riceve 401.
 
 ## Test
 
@@ -181,7 +240,7 @@ poi rivedi il diff di `src/web/src/shared/api/*.d.ts`.
 - Per crearne una nuova (esempio per `activities`; per `ingestion` cambia il percorso): `dotnet tool restore` (una tantum) e poi
   `dotnet ef migrations add <Nome> --project src/services/activities/src/Metrica.Activities --output-dir Migrations`.
   Le regole (compatibilità all'indietro, rilettura operazione per operazione) sono nel [README di `ingestion`](../src/services/ingestion/README.md).
-- Lo script [`deploy/postgres/init/01-schemas.sql`](../deploy/postgres/init/01-schemas.sql) (ruoli e schemi) gira **solo alla prima creazione del volume**. Se viene modificato servono `docker compose -f deploy/compose.yaml down -v` e un nuovo avvio: **`-v` cancella i volumi e quindi tutti i dati di sviluppo** (attività, stato di NATS). Gli script non lo eseguono mai.
+- Lo script [`deploy/postgres/init/01-schemas.sql`](../deploy/postgres/init/01-schemas.sql) (ruoli e schemi) gira **solo alla prima creazione del volume**. Se viene modificato servono `docker compose -f deploy/compose.yaml down -v` e un nuovo avvio: **`-v` cancella i volumi e quindi tutti i dati di sviluppo** (utenti, attività, stato di NATS). Gli script non lo eseguono mai.
 
 ## Comportamenti noti
 
@@ -192,6 +251,8 @@ poi rivedi il diff di `src/web/src/shared/api/*.d.ts`.
 - **Più runtime, dati separati:** se Docker è installato ma fermo e Podman funziona, gli script passano a Podman. Podman ha volumi propri: i dati di sviluppo creati con Docker sembrano spariti (ci sono ancora, nei volumi di Docker). Per scegliere: `-Runtime docker|podman` o `METRICA_CONTAINER_RUNTIME`.
 - **Git Bash:** `dev.sh` non può verificare che un PID registrato non sia stato riusato da un altro processo (lo fa su Linux, macOS e in `dev.ps1`). Con un checkout su Windows `dev.sh` deve restare con fine riga LF: lo garantisce `.gitattributes` (non rimuoverlo e non convertirlo in CRLF).
 - **Il gateway non ha CORS:** il web lo raggiunge solo attraverso il proxy di Vite (`/api`).
+- **Sessioni in memoria:** il gateway tiene le sessioni in memoria. Riavviarlo (o riavviare tutto con lo script) le perde: il web torna alla pagina di accesso e si accede di nuovo (se il cookie di `identity` è ancora valido l'accesso è immediato, altrimenti si reinserisce la password). Utenti e attività restano nel database.
+- **Client HTTP a mano:** sulle chiamate `POST`, `PUT`, `PATCH` e `DELETE` verso `/api/*` il gateway richiede l'intestazione `X-Metrica-Csrf: 1` (403 altrimenti); il web la aggiunge da solo.
 
 ## Problemi comuni
 
@@ -208,18 +269,26 @@ poi rivedi il diff di `src/web/src/shared/api/*.d.ts`.
 | Percorsi che non si trovano (`src/web`, `deploy/compose.yaml`) | I comandi di questa guida sono scritti per la **radice del repository** (la cartella che contiene `Metrica.slnx`); gli script invece funzionano da qualunque cartella. |
 | Un servizio non risponde entro il tempo massimo | Guarda `.dev-logs/<servizio>.log`. Cause tipiche: PostgreSQL non raggiungibile, porta occupata, errore di compilazione (mostrato dallo script). |
 | Il caricamento resta «in elaborazione» | `activities` non riceve gli eventi: controlla `.dev-logs/activities.log` e che NATS risponda su http://127.0.0.1:8222/healthz. |
-| Il caricamento di un campione risponde «duplicato» | Quel contenuto è già nel database di sviluppo: vedi *Ripulire i dati di prova*. |
+| Il caricamento di un campione risponde «duplicato» | Quel contenuto è già nel database di sviluppo **per lo stesso utente**: vedi *Ripulire i dati di prova*. Un altro utente può caricare lo stesso file. |
+| L'accesso con Strava non compare nella pagina Accedi | Mancano `Strava:ClientId` e/o `Strava:ClientSecret` (vedi *Accesso con Strava*): senza, la funzione è assente di proposito. Controlla `http://localhost:5173/api/identity/external/providers` e ricordati di riavviare dopo aver impostato i segreti. |
+| Strava risponde «redirect_uri invalid» o torna alla pagina Accedi con un errore | Il dominio di callback dell'applicazione Strava deve essere `localhost` e il web va aperto da `http://localhost:5173`. |
+| Si accede ma la sessione non si apre, o si torna sempre alla pagina Accedi | Usa **http://localhost:5173**, non `http://127.0.0.1:5173` né `http://localhost:5080`: i cookie sono legati a `localhost` e l'origine pubblica configurata è `http://localhost:5173` (`Auth:Issuer`, `Bff:PublicOrigin`); `127.0.0.1` è un'altra origine per il browser e i cookie di una non valgono per l'altra. Cancella anche i cookie di `localhost` se prima avevi un'altra applicazione sulla stessa porta. |
+| Dopo un riavvio devo accedere di nuovo | Atteso: le sessioni del gateway sono in memoria (vedi *Comportamenti noti*). |
+| Dopo aver azzerato le chiavi i token non valgono più | Atteso (vedi *Chiavi di sviluppo*): accedi di nuovo e ricollega Strava. |
+| `identity` non parte e il log parla di una chiave illeggibile | Un file in `identity-dev` è corrotto: cancellalo (con le conseguenze descritte in *Chiavi di sviluppo*) e riavvia. |
+| `VITE_API_BASE_URL` diverso da `/api` e dopo l'accesso si torna alla pagina iniziale | Il web accetta il `returnUrl` del flusso di accesso solo se è esattamente `/api/identity/connect/authorize` (la base `/api`): con un'altra base (`src/web/.env.local`) lo scarta e dopo l'accesso si riparte dalla pagina di accesso del gateway (comportamento sicuro, non un errore). Per lo sviluppo lascia il valore predefinito `/api`. Residuo noto di T13. |
+| Il gateway non parte o risponde 5xx sulle rotte `/api/bff` | Controlla che `identity` sia in salute (`http://127.0.0.1:5083/health/live`) e `.dev-logs/gateway.log` e `.dev-logs/identity.log`: il gateway legge da `identity` le chiavi pubbliche e usa i suoi endpoint dei token. Lo script avvia `identity` prima del gateway; se avvii a mano rispetta l'ordine. |
 
 ## Ripulire i dati di prova
 
-I dati di sviluppo stanno nei volumi `metrica_postgres-data` e `metrica_nats-data`. Non c'è (per ora) un comando per cancellare solo le attività: per ripartire da zero, **perdendo tutti i dati di sviluppo**:
+I dati di sviluppo stanno nei volumi `metrica_postgres-data` e `metrica_nats-data`. Non c'è (per ora) un comando per cancellare solo le attività: per ripartire da zero, **perdendo tutti i dati di sviluppo (anche gli utenti registrati)**:
 
 ```bash
 scripts/dev.sh --stop-infra                       # o scripts\dev.ps1 -StopInfra
 docker compose -f deploy/compose.yaml down -v     # cancella i volumi (con Podman: podman compose ...)
 ```
 
-e poi riavvia con lo script (le migrazioni ricreano le tabelle). `down -v` fa parte di *questa* procedura, mai degli script di avvio.
+e poi riavvia con lo script (le migrazioni ricreano le tabelle: dovrai registrarti di nuovo). Le chiavi di sviluppo (cartella `identity-dev`) non stanno nei volumi e restano. `down -v` fa parte di *questa* procedura, mai degli script di avvio.
 
 ## Struttura del repository in breve
 
@@ -231,10 +300,10 @@ e poi riavvia con lo script (le migrazioni ricreano le tabelle). `down -v` fa pa
 ├── ARCHITECTURE/            Architettura e decisioni (ADR)
 ├── deploy/                  compose.yaml (PostgreSQL/TimescaleDB, NATS), init del database, configurazione NATS
 ├── src/
-│   ├── services/            ingestion, activities, gateway (con test) e i servizi ancora da fare
+│   ├── services/            identity, ingestion, activities, gateway (con test) e i servizi ancora da fare
 │   ├── shared/              contracts, ServiceDefaults, Messaging
 │   └── web/                 Front-end React (vedi il suo README)
 └── tests/                   Infrastruttura di test condivisa e test di integrazione end-to-end
 ```
 
-Ogni servizio ha un proprio `README.md` (responsabilità, API, dati posseduti, limiti noti): [`ingestion`](../src/services/ingestion/README.md), [`activities`](../src/services/activities/README.md), [`gateway`](../src/services/gateway/README.md). Le decisioni architetturali sono in [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
+Ogni servizio ha un proprio `README.md` (responsabilità, API, dati posseduti, limiti noti): [`identity`](../src/services/identity/README.md), [`ingestion`](../src/services/ingestion/README.md), [`activities`](../src/services/activities/README.md), [`gateway`](../src/services/gateway/README.md). Le decisioni architetturali sono in [`ARCHITECTURE/`](../ARCHITECTURE/README.md).

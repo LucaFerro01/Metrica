@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { onSessionEnded } from '@/shared/api/sessionEvents';
 
 // Upload accettati dal server e non ancora (necessariamente) comparsi nell'elenco (T17 → T18).
 //
@@ -60,3 +61,6 @@ export const pendingUploads = {
 export function usePendingUploads(): readonly PendingUpload[] {
   return useSyncExternalStore(pendingUploads.subscribe, pendingUploads.getSnapshot, pendingUploads.getSnapshot);
 }
+
+// Gli upload in sospeso sono di un utente: a fine sessione (uscita o 401) si azzerano, perché non li veda il successivo.
+onSessionEnded(() => pendingUploads.clear());

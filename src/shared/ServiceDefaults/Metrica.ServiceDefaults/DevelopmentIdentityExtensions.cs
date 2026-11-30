@@ -1,45 +1,33 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 
 namespace Metrica.ServiceDefaults;
 
-public static class DevelopmentIdentityExtensions
+/// <summary>
+/// Parti comuni degli schemi <c>DevelopmentIdentity</c> e <c>Deny</c>, usate da <see cref="ServiceAuthenticationExtensions"/>
+/// (<c>AddServiceAuthentication</c>, DEC-008): l'identita' fissa esiste solo in <c>Development</c> e solo se <c>Dev:UserId</c>
+/// e' configurato.
+/// </summary>
+internal static class DevelopmentIdentityExtensions
 {
     internal const string DevelopmentScheme = "DevelopmentIdentity";
     internal const string DenyScheme = "Deny";
     internal const string UserIdConfigurationKey = "Dev:UserId";
 
-    /// <summary>
-    /// Registra l'autenticazione predefinita del servizio (DEC-006). CONFINE DI SICUREZZA:
-    /// solo in <c>Development</c> ogni richiesta e autenticata come <c>Dev:UserId</c>; in ogni altro ambiente
-    /// lo schema <c>DevelopmentIdentity</c> non esiste e lo schema predefinito <c>Deny</c> risponde sempre 401.
-    /// </summary>
-    public static IHostApplicationBuilder AddDevelopmentIdentity(this IHostApplicationBuilder builder)
-    {
-        ArgumentNullException.ThrowIfNull(builder);
+    /// <summary>Schema <c>DevelopmentIdentity</c> come predefinito: da chiamare solo in Development (anche da <c>AddServiceAuthentication</c>).</summary>
+    internal static void AddDevelopmentScheme(IServiceCollection services, Guid userId) =>
+        services.AddAuthentication(DevelopmentScheme)
+            .AddScheme<DevelopmentIdentityOptions, DevelopmentIdentityHandler>(
+                DevelopmentScheme, options => options.UserId = userId);
 
-        builder.Services.AddAuthorization();
-
-        if (builder.Environment.IsDevelopment())
-        {
-            var userId = ReadDevelopmentUserId(builder.Configuration);
-            builder.Services.AddAuthentication(DevelopmentScheme)
-                .AddScheme<DevelopmentIdentityOptions, DevelopmentIdentityHandler>(
-                    DevelopmentScheme, options => options.UserId = userId);
-        }
-        else
-        {
-            builder.Services.AddAuthentication(DenyScheme)
-                .AddScheme<AuthenticationSchemeOptions, DenyAuthenticationHandler>(DenyScheme, _ => { });
-        }
-
-        return builder;
-    }
+    /// <summary>Schema <c>Deny</c> come predefinito: nessun principal, sempre 401.</summary>
+    internal static void AddDenyScheme(IServiceCollection services) =>
+        services.AddAuthentication(DenyScheme)
+            .AddScheme<AuthenticationSchemeOptions, DenyAuthenticationHandler>(DenyScheme, _ => { });
 
     // Solo da configurazione, mai dalla richiesta.
-    private static Guid ReadDevelopmentUserId(IConfiguration configuration) =>
+    internal static Guid ReadDevelopmentUserId(IConfiguration configuration) =>
         ClaimsPrincipalExtensions.TryParseUserId(configuration[UserIdConfigurationKey], out var userId)
             ? userId
             : throw new InvalidOperationException(

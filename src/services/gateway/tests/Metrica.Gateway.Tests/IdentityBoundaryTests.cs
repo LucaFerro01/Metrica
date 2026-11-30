@@ -4,7 +4,8 @@ namespace Metrica.Gateway.Tests;
 
 /// <summary>
 /// Confine di sicurezza (REQ-021): le intestazioni e il parametro <c>userId</c> con cui il client dichiara un'identita' non
-/// raggiungono i backend, che ricavano l'utente solo dal proprio principal. <c>Authorization</c> e il correlationId passano.
+/// raggiungono i backend, che ricavano l'utente solo dal proprio principal. L'<c>Authorization</c> del client e' scartata: arriva
+/// solo quella aggiunta dal gateway con il token della sessione (T09). Il correlationId passa.
 /// </summary>
 public sealed class IdentityBoundaryTests
 {
@@ -96,6 +97,7 @@ public sealed class IdentityBoundaryTests
         }
 
         request.Headers.TryAddWithoutValidation("Authorization", "Bearer eyJ.token.firma");
+        request.Headers.TryAddWithoutValidation("Cookie", await scenario.SignInAsync() + "; altro=valore");
         request.Headers.TryAddWithoutValidation("X-Correlation-Id", correlationId);
         request.Headers.TryAddWithoutValidation("X-Custom-Header", "resta");
         request.Headers.TryAddWithoutValidation("X-Requested-With", "fetch");
@@ -106,7 +108,11 @@ public sealed class IdentityBoundaryTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var received = BackendRequest(scenario, route);
         Assert.DoesNotContain(received.HeaderNames, IsIdentityHeader);
-        Assert.Equal("Bearer eyJ.token.firma", received.Header("Authorization"));
+        // Authorization del client scartata: arriva solo quella del gateway (il token della sessione), unica e senza cookie.
+        Assert.Equal("Bearer " + scenario.Provider.LastAccessToken, received.Header("Authorization"));
+        Assert.Single(received.Headers, h => h.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain("eyJ.token.firma", string.Join(' ', received.Headers.Select(h => h.Value)), StringComparison.Ordinal);
+        Assert.False(received.HasHeader("Cookie"));
         Assert.Equal(correlationId, received.Header("X-Correlation-Id"));
         Assert.Equal("resta", received.Header("X-Custom-Header"));
         Assert.Equal("fetch", received.Header("X-Requested-With"));
@@ -144,7 +150,8 @@ public sealed class IdentityBoundaryTests
 
         var received = BackendRequest(scenario, route);
         Assert.DoesNotContain(received.HeaderNames, IsIdentityHeader);
-        Assert.False(received.HasHeader("Authorization"));
+        // L'unica identita' che arriva e' il token del gateway, mai un'intestazione di identita' in chiaro.
+        Assert.Equal("Bearer " + scenario.Provider.LastAccessToken, received.Header("Authorization"));
     }
 
     [Fact]
@@ -222,7 +229,8 @@ public sealed class IdentityBoundaryTests
         await using var scenario = await Scenario.StartAsync();
 
         var response = await RawHttp.SendAsync(
-            scenario.Host.Address, $"GET /api/activities?{clientQuery} HTTP/1.1\r\nHost: gateway\r\nConnection: close\r\n");
+            scenario.Host.Address,
+            $"GET /api/activities?{clientQuery} HTTP/1.1\r\nHost: gateway\r\n{await scenario.RawAuthHeadersAsync()}Connection: close\r\n");
 
         Assert.StartsWith("HTTP/1.1 200", RawHttp.StatusLine(response), StringComparison.Ordinal);
         Assert.Equal("/activities" + backendQuery, scenario.AssertReachedOnly(scenario.Activities).RawTarget);

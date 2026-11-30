@@ -13,13 +13,37 @@ Dalla radice del repository (`pnpm -C src/web <script>`) o da `src/web`.
 | Comando | Cosa fa |
 |---|---|
 | `pnpm install --frozen-lockfile` | Installa le dipendenze esattamente come da `pnpm-lock.yaml`. |
-| `pnpm dev` | Dev server su `http://localhost:5173` (porta fissa; `/api` → gateway `127.0.0.1:5080`). **Non usare `--host`**: i servizi usano l'identità di sviluppo fissa (DEC-015). |
+| `pnpm dev` | Dev server su `http://localhost:5173` (porta fissa; `/api` → gateway `127.0.0.1:5080`). **Non usare `--host`** né esporlo sulla rete: i `redirect_uri` e i cookie di sessione valgono solo per `http://localhost:5173` (DEC-015, DEC-017). |
 | `pnpm build` | `tsc -b` e build di produzione in `dist/` (ignorata da git). |
 | `pnpm lint` | ESLint (flat config) con le regole di architettura e di accesso al browser. |
 | `pnpm exec tsc -b` | Solo controllo dei tipi. |
 | `pnpm test` | Vitest + Testing Library (jsdom). Esclude `tests/e2e`. |
-| `pnpm test:e2e` | Playwright (`tests/e2e/`: `smoke.spec.ts`, `upload.spec.ts`, `activities.spec.ts`, `real-stack.spec.ts`), ognuno a 375 px e a 1280 px. **Richiede i browser**: `pnpm exec playwright install chromium` (centinaia di MB, una tantum). Avvia (o riusa) il dev server su 5173. Smoke, upload e activities intercettano `/api/*` con `page.route` (solo i percorsi che iniziano con `/api/`, non i moduli di Vite): non servono servizi. `real-stack.spec.ts` si salta salvo `E2E_REAL=1` (vedi *Prova sullo stack reale*). |
-| `pnpm gen:api` | Rigenera `src/shared/api/ingestion.d.ts` e `activities.d.ts` dai documenti OpenAPI di `ingestion` (`:5081`) e `activities` (`:5082`). Servono i due servizi avviati in `Development`. Da eseguire quando cambiano le API, poi rivedere il diff. |
+| `pnpm test:e2e` | Playwright (`tests/e2e/`: `smoke.spec.ts`, `auth.spec.ts`, `identity-pages.spec.ts`, `upload.spec.ts`, `activities.spec.ts`, `real-stack.spec.ts`), ognuno a 375 px e a 1280 px. **Richiede i browser**: `pnpm exec playwright install chromium` (centinaia di MB, una tantum). Avvia (o riusa) il dev server su 5173. Smoke, auth, upload e activities intercettano `/api/*` (compreso `GET /api/bff/session`) con `page.route` (solo i percorsi che iniziano con `/api/`, non i moduli di Vite): non servono servizi. `real-stack.spec.ts` si salta salvo `E2E_REAL=1` (vedi *Prova sullo stack reale*); usa registrazione e accesso veri (vedi *Prova sullo stack reale*). |
+| `pnpm gen:api` | Rigenera `src/shared/api/ingestion.d.ts`, `activities.d.ts` e `identity.d.ts` dai documenti OpenAPI di `ingestion` (`:5081`), `activities` (`:5082`) e `identity` (`:5083`). Servono i servizi avviati in `Development` (identity ha bisogno del database: infrastruttura di `deploy/compose.yaml`). Si può rigenerare un solo file con `gen:api:ingestion`, `gen:api:activities` o `gen:api:identity`. Da eseguire quando cambiano le API, poi rivedere il diff. |
+
+## Sessione, guardia e CSRF (T12)
+
+`src/features/auth/`, `src/shared/api/{csrf,sessionEvents}.ts` (REQ-021, REQ-023, AC-003; DEC-003, DEC-011, DEC-012, DEC-018):
+
+- **Intestazione anti-CSRF:** `X-Metrica-Csrf: 1` su ogni richiesta con metodo diverso da GET, HEAD e OPTIONS (altrimenti il gateway risponde 403): middleware (`csrfMiddleware`) nei tre client openapi-fetch (`activitiesClient`, `ingestionClient`, `identityClient`, quest'ultimo con base `<API_BASE>/identity`) e `xhr.setRequestHeader` in `uploadFile.ts`. Chi scrive una chiamata a mano (`fetch`) con un metodo non sicuro deve aggiungerla (vedi `authApi.ts`).
+- **Sessione:** `useSession()` (TanStack Query, chiave `['session']`, `GET /api/bff/session`: 200 `{ userId, displayName }`, 401 = non autenticato = `null`, nessun nuovo tentativo, fresca un minuto). Nessun token nel browser: il cookie di sessione è `HttpOnly` e lo gestisce il gateway.
+- **Guardia:** le pagine stanno sotto una rotta di layout senza percorso (`_app`, nel router) con `beforeLoad: sessionGuard`: senza sessione → `/accedi?next=<percorso>`. Anche i percorsi sconosciuti (rotta `$` dello stesso layout) richiedono la sessione. `/accedi` e `/registrati` sono pubbliche (T13, sotto `PublicShell`). `next` è validato (`sanitizeNext`: solo percorsi locali, come il gateway) sia nella guardia sia in `validateSearch`. Un errore della sessione diverso da 401 (rete, 5xx) mostra la pagina di errore con «Riprova», non espelle.
+- **401 a metà:** un 401 di `/api/activities`, `/api/ingestion` (client e upload XHR) o del rinnovo della sessione si segnala (`shared/api/sessionEvents.ts`) e il guscio (`useSessionWatcher`) riporta a `/accedi?next=<pagina corrente>` e poi svuota la cache delle query e gli upload in sospeso (REQ-023: nessun dato dell'utente precedente). Il 401 degli endpoint di `identity` NON attiva la guardia: lo gestisce ogni pagina (T13).
+- **Esci:** `POST /api/bff/logout`, poi `POST /api/identity/account/logout`; se la seconda fallisce si esce lo stesso e `/accedi?notice=identity-logout-failed` mostra un avviso (DEC-018); se fallisce la prima si resta dentro con un errore e si può riprovare. Poi cache vuota e ritorno a `/accedi`.
+- **Test:** il render di test (`src/test/renderApp.tsx`) parte con una sessione finta già in cache (`fakeSession`; `{ session: 'fetch' }` per far passare la chiamata dal `fetch` finto).
+
+## Pagine Accedi, Registrati e Profilo (T13)
+
+`src/features/auth/{LoginPage,RegisterPage}.tsx`, `profile/` (REQ-005, REQ-007, REQ-008, REQ-022, REQ-023; AC-001, AC-002, AC-003, AC-009, AC-010; DEC-003, DEC-018):
+
+- **Rotte:** `/accedi` e `/registrati` sono pubbliche (rotta di layout `_public`, guscio `PublicShell` con tema e lingua ma senza navigazione dell'app); `/profilo` è protetta (dentro `_app`) e ha la voce «Profilo» nella navigazione. `validateSearch` di `/accedi` e `/registrati` (`parseLoginSearch`): `next` (percorso locale), `returnUrl` (vedi sotto), `notice` (`identity-logout-failed`, `password-changed`) ed `error` (`strava-denied`, `strava-unavailable`): valori fissi, il resto si scarta.
+- **Accedi:** `POST /api/identity/account/login`; `invalid-credentials` e `rate-limited` hanno un testo generico (non dice se l'email esiste), ogni altro esito un messaggio neutro; mai il `title`/`detail` del server (si legge solo il codice del `type`, `problem.ts`). La password si svuota dopo un errore. «Accedi con Strava» è un collegamento a pagina intera verso `/api/identity/external/strava/start?returnUrl=<percorso del login del gateway>` e compare solo se `GET /api/identity/external/providers` risponde `strava: true` (errore o corpo inatteso = nascosto).
+- **Dopo l'accesso o la registrazione** (`destination.ts`, navigazione a pagina intera con `assignLocation` di `shared/lib/navigation.ts`, sostituibile nei test): con un `returnUrl` valido si va lì; altrimenti a `/api/bff/login?next=<next>` (`bffLoginPath`).
+- **`returnUrl` (reindirizzamento aperto):** `safeIdentityReturnUrl` accetta solo un percorso locale (inizia con `/`, non con `//` né `/\`) il cui percorso è ESATTAMENTE `/api/identity/connect/authorize`, con query facoltativa, senza barre rovesciate, frammenti, caratteri di controllo né oltre 2048 caratteri. È più stretto di «inizia con `/api/identity/`» (nessun `..`, nessuna forma codificata passa); un valore diverso si scarta e si ripiega sul login del gateway. Il controllo avviene in `validateSearch` e di nuovo al momento di navigare.
+- **Registrati:** email, nome (max 60) e password con «Almeno 12 caratteri»; controllo locale dei campi vuoti e della lunghezza (12-128) prima di inviare; `email-in-use`, `invalid-email`, `invalid-display-name`, `weak-password` si mostrano sul campo (`aria-describedby`, `aria-invalid`, `TextField` in `shared/ui`). Registrarsi apre anche la sessione di identity.
+- **Profilo:** nome (modificabile; nel menu compare al prossimo accesso perché lo legge la sessione del gateway), email, cambio password (a successo `signOutAfterPasswordChange` esce da gateway e identity e va a `/accedi?notice=password-changed`), «Aggiungi email e password» per gli account senza password, Strava (stato, «Collega» = navigazione a `/api/identity/external/strava/link?returnUrl=/profilo`, «Scollega» con l'errore `strava-last-login`). Un 401 `unauthenticated` di un endpoint di identity (cookie `metrica.identity` scaduto con sessione del gateway valida) porta a `/accedi?next=<pagina corrente>` e svuota la cache (`useUnauthenticated`).
+- **Errori di rotta:** `RouteError` (predefinito, senza `<main>`, testo generico) per le pagine figlie; `RootRouteError` (con `<main>`) per radice e guardia.
+- **Password:** `autocomplete` `current-password`/`new-password`, mai in indirizzo, web storage o log.
 
 ## Pagina Carica (T17)
 
@@ -51,7 +75,7 @@ Dalla radice del repository (`pnpm -C src/web <script>`) o da `src/web`.
 
 ### Prova sullo stack reale
 
-`tests/e2e/real-stack.spec.ts` (si salta salvo `E2E_REAL=1`, gira solo nel progetto desktop): Vite → gateway → ingestion → NATS → activities, nessuna intercettazione. Carica un GPX di esempio reso unico a ogni esecuzione (UUID nel `creator`): `accepted`, l'attività arriva in `activities` (il totale di `GET /api/activities` cresce), di nuovo → `duplicate`; un GPX non ben formato → 422 con messaggio tradotto; **AC-001**: dopo l'upload l'attività compare nell'elenco entro pochi secondi con data, sport, distanza e durata e il dettaglio si apre; un GPX con tracce del 2020 (generato dal test) compare comunque, con la riga «in elaborazione» risolta tramite `externalId`. Ogni esecuzione aggiunge tre attività al database di sviluppo (volume `metrica_postgres-data`). Con lo stack avviato (`docker compose -f deploy/compose.yaml up -d`, poi i tre servizi con `dotnet run --no-build --project <csproj>` uno alla volta, poi `pnpm dev`):
+`tests/e2e/real-stack.spec.ts` (si salta salvo `E2E_REAL=1`, gira solo nel progetto desktop): Vite → gateway → ingestion → NATS → activities, nessuna intercettazione. Registra un utente di prova dalla pagina vera `/registrati` (email `@example.com` casuale, password generata a runtime), poi carica un GPX di esempio reso unico a ogni esecuzione (UUID nel `creator`): `accepted`, l'attività arriva in `activities` (il totale di `GET /api/activities` cresce), di nuovo → `duplicate`; un GPX non ben formato → 422 con messaggio tradotto; **AC-001**: dopo l'upload l'attività compare nell'elenco entro pochi secondi con data, sport, distanza e durata e il dettaglio si apre; un GPX con tracce del 2020 (generato dal test) compare comunque, con la riga «in elaborazione» risolta tramite `externalId`. Verifica anche uscita e nuovo accesso, l'isolamento con un secondo utente e che nel browser non ci siano token (cookie `HttpOnly`, nessun JWT in storage). Ogni esecuzione aggiunge due utenti `@example.com` e alcune attività al database di sviluppo (volume `metrica_postgres-data`). Con lo stack avviato (`docker compose -f deploy/compose.yaml up -d`, poi i tre servizi con `dotnet run --no-build --project <csproj>` uno alla volta, poi `pnpm dev`):
 
 ```powershell
 $env:E2E_REAL = '1'; pnpm -C src/web exec playwright test real-stack
@@ -68,9 +92,10 @@ src/web/
 │   ├── index.css         Tailwind e variabili di tema (UNICO punto dei colori, chiaro e scuro)
 │   ├── app/              router, provider, layout (AppShell, BottomNav, SideNav, ThemeToggle, LanguageSwitch)
 │   ├── features/
+│   │   ├── auth/         sessione, guardia, uscita, pagine Accedi, Registrati e Profilo (`profile/`) + index.ts
 │   │   └── activities/   upload/, pending/ (upload in sospeso), data/ (API, ricerca), display/, list/, detail/ + index.ts (interfaccia pubblica)
 │   ├── shared/
-│   │   ├── api/          config.ts (base URL), client.ts, tipi generati *.d.ts (committati)
+│   │   ├── api/          config.ts (base URL), client.ts, csrf.ts, sessionEvents.ts, tipi generati *.d.ts (committati)
 │   │   ├── i18n/         init, locales/it.json e en.json
 │   │   ├── lib/          format.ts, storage.ts, theme.ts
 │   │   └── ui/           componenti di base scritti a mano (Button, PageHeader, SegmentedControl)

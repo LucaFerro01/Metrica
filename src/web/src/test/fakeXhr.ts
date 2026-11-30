@@ -17,6 +17,8 @@ export class FakeXhr extends EventTarget {
 
   readonly upload = new EventTarget();
   method = '';
+  /** Intestazioni impostate con `setRequestHeader` (nomi in minuscolo). */
+  headers: Record<string, string> = {};
   url = '';
   body: Document | XMLHttpRequestBodyInit | null = null;
   status = 0;
@@ -32,6 +34,10 @@ export class FakeXhr extends EventTarget {
   open(method: string, url: string): void {
     this.method = method;
     this.url = url;
+  }
+
+  setRequestHeader(name: string, value: string): void {
+    this.headers[name.toLowerCase()] = value;
   }
 
   send(body?: Document | XMLHttpRequestBodyInit | null): void {

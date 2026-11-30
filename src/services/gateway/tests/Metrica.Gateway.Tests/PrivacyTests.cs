@@ -44,7 +44,7 @@ public sealed class PrivacyTests
         using var unknown = await scenario.Client.SendAsync(SensitiveRequest("/api/unknown"));
         var tooBig = await RawHttp.SendAsync(
             scenario.Host.Address,
-            $"POST /api/ingestion/uploads?note={Marker}-parametro HTTP/1.1\r\nHost: gateway\r\nAuthorization: Bearer {Marker}-token\r\nContent-Length: 99999999\r\n");
+            $"POST /api/ingestion/uploads?note={Marker}-parametro HTTP/1.1\r\nHost: gateway\r\n{await scenario.RawAuthHeadersAsync()}Authorization: Bearer {Marker}-token\r\nContent-Length: 99999999\r\n");
 
         Assert.StartsWith("HTTP/1.1 413", RawHttp.StatusLine(tooBig), StringComparison.Ordinal);
         AssertNothingSensitive(logs);
@@ -54,10 +54,9 @@ public sealed class PrivacyTests
     public async Task BackendDown_LogsTheFailure_ButNoSensitiveValue()
     {
         var logs = new InMemoryLoggerProvider();
-        await using var host = new GatewayHost(logs: logs); // nessun backend in ascolto
-        using var client = host.StartClient();
+        await using var scenario = await Scenario.StartAsync(logs: logs, ingestionAddress: ClosedPort.Address()); // nessun backend in ascolto
 
-        using var response = await client.SendAsync(SensitiveRequest("/api/ingestion/uploads"));
+        using var response = await scenario.Client.SendAsync(SensitiveRequest("/api/ingestion/uploads"));
 
         Assert.Equal(System.Net.HttpStatusCode.BadGateway, response.StatusCode);
         // Il provider di prova funziona: il guasto del backend e' registrato (a livello Warning o superiore).

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { onUnauthorized } from '@/shared/api/sessionEvents';
 import { FakeXhr, installFakeXhr } from '@/test/fakeXhr';
 import { uploadFile } from './uploadFile';
 
@@ -20,6 +21,21 @@ describe('uploadFile: richiesta', () => {
     expect(xhr.body).toBeInstanceOf(FormData);
     expect(xhr.sentFile()).toBeInstanceOf(File);
     expect((xhr.sentFile() as File).name).toBe('corsa.gpx');
+  });
+
+  it("imposta l'intestazione anti-CSRF X-Metrica-Csrf: 1 (il metodo è POST, non sicuro)", () => {
+    void uploadFile(file, { apiBase: API });
+    expect(FakeXhr.last().headers['x-metrica-csrf']).toBe('1');
+  });
+
+  it('un 401 si segnala come sessione non valida e resta un errore HTTP', async () => {
+    const listener = vi.fn();
+    const stop = onUnauthorized(listener);
+    const promise = uploadFile(file, { apiBase: API });
+    FakeXhr.last().respond(401, '');
+    await expect(promise).resolves.toEqual({ ok: false, reason: 'http', httpStatus: 401 });
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
   });
 
   it('senza apiBase usa la base configurata (/api/ingestion/uploads)', () => {

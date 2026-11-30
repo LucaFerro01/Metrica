@@ -3,14 +3,17 @@
 #
 # Stessa interfaccia e stessi messaggi di scripts/dev.ps1 (DEC-009):
 #   1. infrastruttura (PostgreSQL/TimescaleDB e NATS) con "compose -f deploy/compose.yaml up -d";
-#   2. compilazione, una volta sola e in sequenza, di ingestion, activities e gateway;
-#   3. i tre servizi, uno alla volta, con "dotnet run --no-build" in ambiente Development;
+#   2. compilazione, una volta sola e in sequenza, di identity, ingestion, activities e gateway;
+#   3. i quattro servizi, uno alla volta (identity per primo, il gateway per ultimo: ha bisogno di identity
+#      in salute), con "dotnet run --no-build" in ambiente Development;
 #   4. il web (Vite) su http://localhost:5173.
 # Resta in primo piano: Ctrl+C ferma i servizi e il web (l'infrastruttura resta attiva).
 # Funziona da qualsiasi cartella di lavoro.
 #
 # Non espone nulla sulla rete: i servizi ascoltano su 127.0.0.1, il gateway e il web su localhost.
-# Il dev server NON si avvia mai con --host: i servizi usano un'identità di sviluppo fissa (DEC-006).
+# Il dev server NON si avvia mai con --host: l'origine pubblica è http://localhost:5173 (DEC-017) e i cookie
+# di sessione valgono solo per quella. Lo script non imposta più Dev__UserId (identità fissa): ingestion e
+# activities validano i token di identity; l'identità fissa si attiva solo a mano (vedi docs/getting-started.md).
 #
 # Richiede: bash, curl, dotnet (SDK di global.json), node 22+, pnpm 12, docker o podman.
 
@@ -23,7 +26,7 @@ if [ "${BASH_SOURCE[0]}" != "$0" ]; then
 fi
 
 # ---------------------------------------------------------------------------------------------
-# Costanti (porte e indirizzi di DEC-009; identità di sviluppo di DEC-006)
+# Costanti (porte e indirizzi di DEC-009; origine pubblica di DEC-017)
 # ---------------------------------------------------------------------------------------------
 # Su Git Bash "pwd -W" dà il percorso in stile Windows (C:/...), accettato anche dai programmi nativi.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && { pwd -W 2>/dev/null || pwd; })"
@@ -31,22 +34,24 @@ COMPOSE_FILE="$ROOT/deploy/compose.yaml"
 LOG_DIR="$ROOT/.dev-logs"
 PID_FILE="$LOG_DIR/pids"
 WEB_DIR="$ROOT/src/web"
-DEV_USER_ID="00000000-0000-4000-8000-000000000001"   # lo stesso di appsettings.Development.json
 
-SERVICE_NAMES=(ingestion activities gateway)
+# L'ordine è quello di avvio: identity prima di tutti (il gateway, che parte per ultimo, ha bisogno di identity).
+SERVICE_NAMES=(identity ingestion activities gateway)
 SERVICE_CSPROJ=(
+  "src/services/identity/src/Metrica.Identity/Metrica.Identity.csproj"
   "src/services/ingestion/src/Metrica.Ingestion/Metrica.Ingestion.csproj"
   "src/services/activities/src/Metrica.Activities/Metrica.Activities.csproj"
   "src/services/gateway/src/Metrica.Gateway/Metrica.Gateway.csproj"
 )
 SERVICE_HEALTH=(
+  "http://127.0.0.1:5083/health/live"
   "http://127.0.0.1:5081/health/live"
   "http://127.0.0.1:5082/health/live"
   "http://localhost:5080/health/live"
 )
 WEB_URL="http://localhost:5173"
 NATS_HEALTH="http://127.0.0.1:8222/healthz"
-APP_PORTS=(5080 5081 5082 5173)
+APP_PORTS=(5080 5081 5082 5083 5173)
 INFRA_PORTS=(4222 5432 8222)
 
 NO_INFRA=0
@@ -77,7 +82,7 @@ show_help() {
   cat <<'EOF'
 Uso: scripts/dev.sh [opzioni]
 
-Avvia l'infrastruttura (PostgreSQL e NATS), compila ingestion, activities e gateway,
+Avvia l'infrastruttura (PostgreSQL e NATS), compila identity, ingestion, activities e gateway,
 li avvia in sviluppo e avvia il web su http://localhost:5173. Resta in primo piano:
 Ctrl+C ferma i servizi e il web (l'infrastruttura resta attiva).
 
@@ -315,7 +320,7 @@ show_remaining_listeners() {
       busy=1
     fi
   done
-  [ "$busy" = 0 ] && ok "Nessuna delle porte 5080-5082 e 5173 è in ascolto."
+  [ "$busy" = 0 ] && ok "Nessuna delle porte 5080-5083 e 5173 è in ascolto."
   return 0
 }
 
@@ -432,7 +437,7 @@ start_everything() {
   for i in "${!SERVICE_NAMES[@]}"; do
     name="${SERVICE_NAMES[$i]}"; csproj="$ROOT/${SERVICE_CSPROJ[$i]}"; health="${SERVICE_HEALTH[$i]}"
     info "Avvio di $name..."
-    start_bg "$name" env ASPNETCORE_ENVIRONMENT=Development "Dev__UserId=$DEV_USER_ID" \
+    start_bg "$name" env ASPNETCORE_ENVIRONMENT=Development \
       dotnet run --no-build --no-launch-profile --project "$csproj"
     wait_http "$health" 90 "$START_PID"; rc=$?
     [ "$rc" -ne 2 ] || die "$name è terminato durante l'avvio: vedi .dev-logs/$name.log"
@@ -458,7 +463,8 @@ show_summary() {
   echo
   ok "Tutto avviato."
   [ "$NO_WEB" = 1 ] || echo "  Web:         $WEB_URL   (apri questo indirizzo; /api è inoltrato al gateway)"
-  echo "  Gateway:     http://localhost:5080   (POST /api/ingestion/uploads, GET /api/activities)"
+  echo "  Gateway:     http://localhost:5080   (/api/bff, /api/identity, /api/ingestion, /api/activities)"
+  echo "  Identity:    http://127.0.0.1:5083"
   echo "  Ingestion:   http://127.0.0.1:5081"
   echo "  Activities:  http://127.0.0.1:5082"
   echo "  NATS:        nats://127.0.0.1:4222   (monitor http://127.0.0.1:8222)"
@@ -538,7 +544,7 @@ if [ "$NO_WEB" = 1 ]; then need_web=0; else need_web=1; fi
 check_prerequisites "$need_containers" "$need_web"
 
 if [ "$NO_WEB" = 1 ]; then
-  assert_ports_free "Chiudi i processi che le occupano (o fermali con scripts/dev.sh --stop se li ha avviati questo script) e riprova." 5080 5081 5082
+  assert_ports_free "Chiudi i processi che le occupano (o fermali con scripts/dev.sh --stop se li ha avviati questo script) e riprova." 5080 5081 5082 5083
 else
   assert_ports_free "Chiudi i processi che le occupano (o fermali con scripts/dev.sh --stop se li ha avviati questo script) e riprova." "${APP_PORTS[@]}"
 fi

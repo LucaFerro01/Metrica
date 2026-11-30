@@ -12,13 +12,27 @@
 
 | Servizio | Schema | Tipo di dati principali |
 |---|---|---|
-| `identity` | `identity` | Utenti, sessioni, collegamenti OAuth (token cifrati) |
+| `identity` | `identity` | Utenti, autorizzazioni e token OIDC (`oidc_*`), collegamenti Strava con token cifrati, `outbox` (*realizzato*; le sessioni del browser stanno in memoria nel gateway, non nel database) |
 | `ingestion` | `ingestion` | Stato di sincronizzazione, deduplicazione, coda di lavoro, file grezzi |
 | `activities` | `activities` | Attività (relazionale), **stream (hypertable Timescale)**, giri |
 | `analytics` | `analytics` | Profilo atleta con storico, metriche per attività, carico giornaliero, riepiloghi |
 | `training-plan` | `training_plan` | Template, allenamenti, step, calendario, piani, esiti del matching |
 
-Il servizio che **pubblica** eventi ha la tabella `outbox` e quello che **consuma** ha la tabella `inbox` (id dei messaggi già elaborati) per l'affidabilità descritta in [02-communication.md](02-communication.md): nello scheletro `ingestion` ha `outbox` e `activities` ha `inbox`. Lo schema reale dello scheletro (tabelle, indici, ruoli, permessi per le hypertable) è nell'[ADR 0004](adr/0004-database-postgres-timescale.md).
+Il servizio che **pubblica** eventi ha la tabella `outbox` e quello che **consuma** ha la tabella `inbox` (id dei messaggi già elaborati) per l'affidabilità descritta in [02-communication.md](02-communication.md): oggi `ingestion` e `identity` hanno `outbox` e `activities` ha `inbox`. Lo schema reale dello scheletro (tabelle, indici, ruoli, permessi per le hypertable) è nell'[ADR 0004](adr/0004-database-postgres-timescale.md).
+
+### Schema `identity`
+
+Ruolo `identity_svc`, migrazione `InitialIdentitySchema` (EF Core, `snake_case`, tabella di cronologia nello schema `identity`; si applica solo all'avvio in `Development` e nei test). Dettagli e colonne nel [README di `identity`](../src/services/identity/README.md) e in [ADR 0009](adr/0009-autenticazione-identity-openiddict.md) (DEC-013).
+
+| Tabella | Contenuto |
+|---|---|
+| `users` | ASP.NET Core Identity (`IdentityUserContext<AppUser, Guid>`, **senza ruoli**) con `display_name` e `created_at`; `user_name` = id utente in formato "D" (mai l'email); email e password facoltative (un account nato da Strava non ha né l'una né l'altra: indice univoco su email normalizzata che ammette più nulli); `RequireUniqueEmail` falso, unicità garantita dal controllo applicativo e dall'indice |
+| `user_claims`, `user_logins`, `user_tokens` | Identity; il collegamento Strava vive in `user_logins` (provider `Strava`, chiave = id atleta) |
+| `oidc_applications`, `oidc_authorizations`, `oidc_scopes`, `oidc_tokens` | OpenIddict.EntityFrameworkCore, chiave `Guid`, nessuna colonna aggiunta; chiavi estere `NO ACTION` (la revoca è un `UPDATE`, un'eventuale potatura deve cancellare prima i token); crescono senza potatura |
+| `strava_connections` | `user_id` (chiave ed estera → `users`, cascata), `athlete_id` univoco, `access_token_enc` e `refresh_token_enc` (AES-256-GCM), `key_id`, `expires_at`, `scope`, `linked_at`; tutte `NOT NULL` |
+| `outbox` | Come in `ingestion`, con indice parziale |
+
+Le tabelle hanno `ToTable` espliciti perché la convenzione `snake_case` darebbe nomi diversi (`open_iddict_*`). Il segreto del client `metrica-gateway` si conserva solo come hash. Le chiavi di cifratura dei token **non** stanno nel database: configurazione o, in sviluppo, file fuori dal repository.
 
 ## Serie temporali
 
@@ -50,7 +64,7 @@ Gli stream (un campione ogni 1–few secondi per tempo, posizione, FC, potenza, 
 
 ## Dati personali
 
-Posizione GPS, frequenza cardiaca e peso sono dati sensibili. Regole in [06-security.md](06-security.md): cifratura dei token, cancellazione su `UserDeleted`, backup con la stessa politica di conservazione.
+Posizione GPS, frequenza cardiaca e peso sono dati sensibili. Regole in [06-security.md](06-security.md): cifratura dei token (realizzata per quelli di Strava), cancellazione su `UserDeleted` (prevista, non realizzata: oggi l'account non si cancella), backup con la stessa politica di conservazione.
 
 ## Backup
 

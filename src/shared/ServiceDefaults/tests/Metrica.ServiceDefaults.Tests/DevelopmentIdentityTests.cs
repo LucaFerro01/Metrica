@@ -7,6 +7,10 @@ using Xunit;
 
 namespace Metrica.ServiceDefaults.Tests;
 
+/// <summary>
+/// L'identita' fissa di sviluppo (DEC-006, DEC-008) attraverso <c>AddServiceAuthentication</c>, senza la sezione <c>Auth</c>:
+/// solo in Development e solo con <c>Dev:UserId</c>; fuori da Development schema Deny.
+/// </summary>
 public sealed class DevelopmentIdentityTests
 {
     private static readonly Guid Other = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
@@ -129,7 +133,7 @@ public sealed class DevelopmentIdentityTests
         var ex = Assert.Throws<InvalidOperationException>(() =>
         {
             var builder = TestApp.CreateBuilder("Development", configuration);
-            builder.AddDevelopmentIdentity();
+            builder.AddServiceAuthentication(AuthTestApp.Audience);
         });
 
         Assert.Contains("Dev:UserId", ex.Message);
@@ -140,7 +144,7 @@ public sealed class DevelopmentIdentityTests
     {
         var builder = TestApp.CreateBuilder("Development");
 
-        Assert.Throws<InvalidOperationException>(() => builder.AddDevelopmentIdentity());
+        Assert.Throws<InvalidOperationException>(() => builder.AddServiceAuthentication(AuthTestApp.Audience));
     }
 
     [Fact]
@@ -148,6 +152,6 @@ public sealed class DevelopmentIdentityTests
     {
         var builder = TestApp.CreateBuilder("Production", new Dictionary<string, string?> { ["Dev:UserId"] = "xx" });
 
-        builder.AddDevelopmentIdentity();
+        builder.AddServiceAuthentication(AuthTestApp.Audience);
     }
 }

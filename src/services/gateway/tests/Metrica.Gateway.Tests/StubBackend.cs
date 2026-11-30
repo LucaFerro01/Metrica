@@ -33,6 +33,9 @@ internal sealed class RecordedRequest
 
     public string? BodySha256 { get; internal set; }
 
+    /// <summary>Trailer della richiesta (chunked) visti dal backend, dopo la lettura del corpo.</summary>
+    public IReadOnlyList<KeyValuePair<string, string>> Trailers { get; internal set; } = [];
+
     /// <summary>Completato quando il gestore ha finito di leggere il corpo (anche se interrotto).</summary>
     public TaskCompletionSource Finished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -143,6 +146,10 @@ internal sealed class StubBackend : IAsyncDisposable
             }
 
             record.MarkCompleted();
+            if (context.Features.Get<IHttpRequestTrailersFeature>() is { Available: true } trailers)
+            {
+                record.Trailers = [.. trailers.Trailers.SelectMany(h => h.Value.Select(v => KeyValuePair.Create(h.Key, v ?? string.Empty)))];
+            }
         }
         catch (Exception)
         {

@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
-import { createActivitiesClient, createIngestionClient, resolveApiBase } from './client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createActivitiesClient, createIdentityClient, createIngestionClient, resolveApiBase } from './client';
+import { CSRF_HEADER, CSRF_VALUE, csrfMiddleware } from './csrf';
+import { onUnauthorized } from './sessionEvents';
 
 // In jsdom (Node) `Request` richiede un URL assoluto: i test usano una base assoluta finta.
 // Nel browser la base relativa `/api` si risolve rispetto all'origine della pagina.
@@ -77,5 +79,113 @@ describe('fetch del client activities', () => {
     vi.stubGlobal('fetch', fetchMock);
     await client.GET('/activities');
     expect(new URL(lastUrl(fetchMock)).pathname).toBe('/api/activities');
+  });
+});
+
+describe('client identity', () => {
+  it('login: POST <base>/identity/account/login', async () => {
+    const fetchMock = fakeFetch({}, 200);
+    const client = createIdentityClient(BASE);
+    await client.POST('/account/login', { body: { email: 'a@b.it', password: 'x' }, fetch: fetchMock });
+    expect(lastUrl(fetchMock)).toBe('http://gateway.test/api/identity/account/login');
+  });
+});
+
+describe('intestazione anti-CSRF (DEC-011, REQ-021)', () => {
+  function lastRequest(fetchMock: ReturnType<typeof fakeFetch>): Request {
+    const request = fetchMock.mock.calls.at(-1)?.[0];
+    if (!request) throw new Error('nessuna richiesta inviata');
+    return request;
+  }
+
+  it('il nome e il valore sono quelli del gateway', () => {
+    expect(CSRF_HEADER).toBe('X-Metrica-Csrf');
+    expect(CSRF_VALUE).toBe('1');
+  });
+
+  it('identity: presente su POST, PUT e DELETE, assente su GET', async () => {
+    const fetchMock = fakeFetch({}, 200);
+    const client = createIdentityClient(BASE);
+    await client.POST('/account/logout', { fetch: fetchMock });
+    expect(lastRequest(fetchMock).headers.get('X-Metrica-Csrf')).toBe('1');
+    await client.PUT('/account/profile', { body: { displayName: 'Anna' }, fetch: fetchMock });
+    expect(lastRequest(fetchMock).method).toBe('PUT');
+    expect(lastRequest(fetchMock).headers.get('X-Metrica-Csrf')).toBe('1');
+    await client.DELETE('/external/strava', { fetch: fetchMock });
+    expect(lastRequest(fetchMock).method).toBe('DELETE');
+    expect(lastRequest(fetchMock).headers.get('X-Metrica-Csrf')).toBe('1');
+    await client.GET('/account/me', { fetch: fetchMock });
+    expect(lastRequest(fetchMock).method).toBe('GET');
+    expect(lastRequest(fetchMock).headers.has('X-Metrica-Csrf')).toBe(false);
+  });
+
+  it("ingestion: presente sul POST dell'upload", async () => {
+    const fetchMock = fakeFetch({}, 202);
+    const client = createIngestionClient(BASE);
+    await client.POST('/uploads', {
+      body: new FormData() as never,
+      bodySerializer: (b) => b as unknown as FormData,
+      fetch: fetchMock,
+    });
+    expect(lastRequest(fetchMock).headers.get('X-Metrica-Csrf')).toBe('1');
+  });
+
+  it('activities: presente sui metodi non sicuri (anche PATCH), assente su GET', async () => {
+    const fetchMock = fakeFetch({ items: [], total: 0 });
+    const client = createActivitiesClient(BASE);
+    // L'API di activities ha solo GET: gli altri metodi si provano forzando i tipi.
+    const loose = client as unknown as {
+      request: (method: string, path: string, init: { fetch: typeof fetchMock }) => Promise<unknown>;
+    };
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      await loose.request(method, '/activities', { fetch: fetchMock });
+      expect(lastRequest(fetchMock).method).toBe(method);
+      expect(lastRequest(fetchMock).headers.get('X-Metrica-Csrf'), method).toBe('1');
+    }
+    await client.GET('/activities', { fetch: fetchMock });
+    expect(lastRequest(fetchMock).headers.has('X-Metrica-Csrf')).toBe(false);
+  });
+
+  it("il middleware non tocca GET, HEAD e OPTIONS e imposta l'intestazione sugli altri metodi", async () => {
+    const run = async (method: string) => {
+      const request = new Request('http://gateway.test/api/x', { method });
+      const out = await csrfMiddleware.onRequest?.({ request } as never);
+      return (out instanceof Request ? out : request).headers.get('X-Metrica-Csrf');
+    };
+    for (const method of ['GET', 'HEAD', 'OPTIONS', 'get']) expect(await run(method), method).toBeNull();
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) expect(await run(method), method).toBe('1');
+  });
+});
+
+describe('401 dei client (REQ-023)', () => {
+  const unauthorized = vi.fn();
+  let stop: () => void;
+  beforeEach(() => {
+    unauthorized.mockReset();
+    stop = onUnauthorized(unauthorized);
+  });
+  afterEach(() => stop());
+
+  it('un 401 di activities e di ingestion si segnala', async () => {
+    await createActivitiesClient(BASE).GET('/activities', { fetch: fakeFetch({}, 401) });
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+    await createIngestionClient(BASE).POST('/uploads', {
+      body: new FormData() as never,
+      bodySerializer: (b) => b as unknown as FormData,
+      fetch: fakeFetch({}, 401),
+    });
+    expect(unauthorized).toHaveBeenCalledTimes(2);
+  });
+
+  it('gli altri stati di activities non si segnalano', async () => {
+    for (const status of [200, 403, 404, 500]) {
+      await createActivitiesClient(BASE).GET('/activities', { fetch: fakeFetch({}, status) });
+    }
+    expect(unauthorized).not.toHaveBeenCalled();
+  });
+
+  it('il 401 degli endpoint di identity NON si segnala (lo gestisce ogni pagina)', async () => {
+    await createIdentityClient(BASE).GET('/account/me', { fetch: fakeFetch({}, 401) });
+    expect(unauthorized).not.toHaveBeenCalled();
   });
 });

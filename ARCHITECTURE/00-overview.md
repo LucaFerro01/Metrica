@@ -31,7 +31,7 @@ In ordine di importanza:
 
 ## Vista d'insieme
 
-Il disegno è quello **completo**. Lo scheletro del sistema realizza solo il percorso dell'import di file GPX/FIT: web (senza PWA) → `gateway` → `ingestion` → NATS → `activities` → PostgreSQL/TimescaleDB, con identità di sviluppo fissa. `identity`, `analytics`, `training-plan`, Strava e Zepp non esistono ancora (stato per servizio in [01-services.md](01-services.md)).
+Il disegno è quello **completo**. Oggi è realizzato il percorso dell'import di file GPX/FIT: web (senza PWA) → `gateway` → `ingestion` → NATS → `activities` → PostgreSQL/TimescaleDB, con accesso reale: registrazione e login con email e password o con Strava in `identity` ([ADR 0009](adr/0009-autenticazione-identity-openiddict.md)), sessione BFF nel gateway e token JWT validati da `ingestion` e `activities`. `analytics`, `training-plan`, la sincronizzazione con Strava e Zepp non esistono ancora (stato per servizio in [01-services.md](01-services.md)).
 
 ```mermaid
 flowchart TB

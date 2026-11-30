@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using Metrica.Contracts;
 using Metrica.IntegrationTests.Files;
 using Metrica.IntegrationTests.Support;
 using Metrica.TestInfrastructure;
@@ -61,7 +62,7 @@ public sealed class UploadValidationTests(TimescaleFixture db, NatsFixture nats)
         // Attraverso il gateway l'esito non e' deterministico (T14, I1): un 413 leggibile OPPURE la connessione interrotta mentre
         // il client scrive. Per questo qui si accettano entrambi (la misura sulla frequenza e' nel test dedicato) e il controllo
         // vero e' l'assenza di qualsiasi traccia.
-        var (response, failure) = await system.GatewayClient.TryUploadAsync(GatewayApi.UploadPath, name, content);
+        var (response, failure) = await system.Session.TryUploadAsync(GatewayApi.UploadPath, name, content);
 
         AssertRejectedAsTooLargeOrInterrupted(response, failure, name);
         // Il gateway ha inoltrato la richiesta (e' sotto il suo limite): a rifiutare e' ingestion.
@@ -82,7 +83,8 @@ public sealed class UploadValidationTests(TimescaleFixture db, NatsFixture nats)
 
         // Con Expect: 100-continue il server decide dall'intestazione e risponde prima che il client invii il corpo: nessuna
         // connessione interrotta a meta' invio, quindi il 413 e' sempre leggibile.
-        var response = await system.IngestionClient.UploadAsync("/uploads", name, content, expectContinue: true);
+        var response = await system.IngestionClient.UploadAsync(
+            "/uploads", name, content, expectContinue: true, system.TokenHeader(system.UserId, ApiAudiences.Ingestion));
 
         Expect.Status(HttpStatusCode.RequestEntityTooLarge, response);
         AssertClearProblem(response, "file-too-large", name);
@@ -100,14 +102,14 @@ public sealed class UploadValidationTests(TimescaleFixture db, NatsFixture nats)
         var name = $"enorme-{seed:N}.gpx";
         system.Protect(new PrivacyProbes().AddText("nome del file", name));
 
-        var (response, failure) = await system.GatewayClient.TryUploadAsync(GatewayApi.UploadPath, name, content);
+        var (response, failure) = await system.Session.TryUploadAsync(GatewayApi.UploadPath, name, content);
 
         AssertRejectedAsTooLargeOrInterrupted(response, failure, name);
         await AssertNothingCreatedAsync(system);
         AssertBackendNotReached(system);
 
         // Con Expect: 100-continue il rifiuto del gateway e' deterministico e leggibile (il corpo non viene nemmeno inviato).
-        var polite = await system.GatewayClient.UploadAsync(GatewayApi.UploadPath, name, content, expectContinue: true);
+        var polite = await system.Session.UploadAsync(GatewayApi.UploadPath, name, content, expectContinue: true);
         Expect.Status(HttpStatusCode.RequestEntityTooLarge, polite);
         Assert.Equal("application/problem+json", polite.MediaType);
         await AssertNothingCreatedAsync(system);

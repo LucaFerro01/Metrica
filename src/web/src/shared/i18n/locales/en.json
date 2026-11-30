@@ -6,7 +6,8 @@
     "bottomLabel": "Bottom navigation",
     "sideLabel": "Sidebar",
     "activities": "Activities",
-    "upload": "Upload"
+    "upload": "Upload",
+    "profile": "Profile"
   },
   "theme": {
     "label": "Theme",
@@ -152,6 +153,112 @@
           "interruptedLarge": "Connection interrupted during the upload. With large files, try again on a more stable network; the limit is {{max}}."
         }
       }
+    }
+  },
+  "auth": {
+    "login": {
+      "title": "Sign in",
+      "submit": "Sign in",
+      "strava": "Sign in with Strava",
+      "noAccount": "Don't have an account?",
+      "register": "Sign up",
+      "notice": {
+        "identity-logout-failed": "You are signed out, but Metrica could not also end the sign-in on this browser. On a shared computer, close the browser.",
+        "password-changed": "Password changed. Sign in again with your new password."
+      },
+      "error": {
+        "strava-denied": "Sign-in with Strava was not completed.",
+        "strava-unavailable": "Strava is not reachable right now. Try again later."
+      },
+      "failed": {
+        "invalid-credentials": "Incorrect email or password.",
+        "rate-limited": "Too many attempts. Try again in a few minutes.",
+        "generic": "Could not sign in. Try again."
+      }
+    },
+    "register": {
+      "title": "Sign up",
+      "submit": "Create account",
+      "haveAccount": "Already have an account?",
+      "login": "Sign in",
+      "failed": {
+        "rate-limited": "Too many requests. Try again in a few minutes.",
+        "generic": "Could not create the account. Try again."
+      }
+    },
+    "fields": {
+      "email": "Email",
+      "displayName": "Name",
+      "password": "Password",
+      "passwordHint": "At least {{min}} characters."
+    },
+    "fieldErrors": {
+      "emailRequired": "Enter your email.",
+      "displayNameRequired": "Enter your name.",
+      "passwordRequired": "Enter your password.",
+      "currentPasswordRequired": "Enter your current password.",
+      "email-in-use": "An account with this email already exists.",
+      "invalid-email": "Enter a valid email address.",
+      "invalid-display-name": "The name must be 1 to {{displayNameMax}} characters long.",
+      "weak-password": "The password must be {{min}} to {{max}} characters long.",
+      "current-password-wrong": "The current password is not correct."
+    },
+    "profile": {
+      "title": "Profile",
+      "loading": "Loading your profile…",
+      "loadError": "Could not load your profile. Check your connection and try again.",
+      "retry": "Try again",
+      "linkError": {
+        "strava-already-linked": "Could not link Strava: that Strava account is already in use, or you have already linked another one.",
+        "strava-session": "Your session changed while linking. Try linking Strava again.",
+        "strava-denied": "Linking Strava was not completed.",
+        "strava-unavailable": "Strava is not reachable right now. Try again later."
+      },
+      "rateLimited": "Too many requests. Try again in a few minutes.",
+      "account": {
+        "title": "Account",
+        "displayName": "Display name",
+        "save": "Save name",
+        "saved": "Name updated. It will show in the menu the next time you sign in.",
+        "failed": "Could not save the name. Try again.",
+        "email": "Email",
+        "noEmail": "No email"
+      },
+      "password": {
+        "title": "Password",
+        "current": "Current password",
+        "new": "New password",
+        "submit": "Change password",
+        "note": "After the change you will be signed out of Metrica on all devices and will have to sign in again.",
+        "failed": "Could not change the password. Try again.",
+        "signOutFailed": "Password changed, but signing out failed. Use \"Sign out\" to finish."
+      },
+      "credentials": {
+        "title": "Add email and password",
+        "description": "Your account only uses Strava. Add an email and password to also sign in without Strava.",
+        "submit": "Add",
+        "failed": "Could not add email and password. Try again."
+      },
+      "strava": {
+        "title": "Strava",
+        "linked": "Strava is linked.",
+        "notLinked": "Strava is not linked.",
+        "unavailable": "Linking Strava is not available right now.",
+        "link": "Link Strava",
+        "unlink": "Unlink Strava",
+        "lastLogin": "Strava is your only way to sign in: add an email and password first.",
+        "failed": "Could not unlink Strava. Try again."
+      }
+    },
+    "user": "Signed in as",
+    "signOut": "Sign out",
+    "signOutFailed": "Could not sign out. Check your connection and try again."
+  },
+  "errors": {
+    "route": {
+      "title": "Something went wrong",
+      "description": "Could not complete the operation. Check your connection and try again.",
+      "retry": "Try again"
     }
   }
 }

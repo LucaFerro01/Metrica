@@ -66,3 +66,30 @@ public sealed class MyTests(TimescaleFixture db) { }
 
 Le classi della stessa collection non girano in parallelo; un test che ferma NATS deve stare in una collection
 che non condivide il container con altri test che lo usano.
+
+## TestTokenIssuer, TestJwksServer, ManualTimeProvider
+
+Per provare la validazione dei token senza `identity` (`Metrica.ServiceDefaults.Tests`, poi gateway e servizi).
+Richiedono `Microsoft.AspNetCore.App` (Kestrel per il server JWKS); nessuna chiave reale: ogni `TestTokenIssuer`
+genera una chiave RSA effimera, oppure usa una chiave PEM scelta dal test (`new TestTokenIssuer(pem)`,
+`PrivateKeyPem` per passarla a un altro componente; stessa chiave, stesso `kid`).
+
+- `TestTokenIssuer.Create(userId, audience, lifetime, defect, name, now, audienceAsArray, omitKeyId)`: token RS256 valido, oppure con un difetto
+  (`TokenDefect`: scaduto, `nbf` futuro, senza `exp`, issuer o audience errati, firmato da un'altra chiave (anche con il
+  `kid` vero), RS512, `alg: none`, HS256 con segreto ricavato dalla chiave pubblica, payload sostituito, `sub` non UUID,
+  duplicato, assente o vuoto, `typ` `JWT` invece di `at+jwt` (`WrongType`), senza `typ` (`MissingType`), altra chiave con il `kid`
+  vero (`ForgedKeyId`)). `audienceAsArray` mette `aud` come array con un'altra audience e quella richiesta (token valido);
+  `omitKeyId` toglie `kid` dall'intestazione. `JwksJson` e `JwksJsonFor(...)` danno il documento delle chiavi pubbliche.
+- `TestJwksServer.StartAsync(keys)`: serve `/.well-known/jwks` su una porta fissa (`BaseAddress` = `Auth:BackchannelAddress`);
+  `RequestCount`, `UseKeys(...)` (rotazione), `UseRawJson(...)`, `Behavior` (500, JSON non valido, insieme vuoto, nessuna
+  risposta, `Redirect` = 302 verso `/redirected` che serve un documento valido, `Oversized` = documento valido seguito da oltre
+  1 MiB di spazi), `RedirectedRequestCount`, `StopAsync()`/`RestartAsync()` sulla stessa porta (non raggiungibile).
+- `ManualTimeProvider`: `TimeProvider` che avanza solo con `Advance(...)`, da registrare nel contenitore del servizio
+  (`Services.AddSingleton<TimeProvider>(...)`) per provare cache e intervalli minimi senza attese.
+
+```csharp
+using var issuer = new TestTokenIssuer();
+await using var jwks = await TestJwksServer.StartAsync(issuer);
+// Auth:Issuer = issuer.Issuer, Auth:BackchannelAddress = jwks.BaseAddress
+var token = issuer.Create(userId, "metrica-ingestion");
+```

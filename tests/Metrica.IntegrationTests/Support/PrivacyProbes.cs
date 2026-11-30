@@ -21,9 +21,76 @@ internal sealed class PrivacyProbes
         "\"externalId\":", "\"distanceMeters\":",
     ];
 
+    /// <summary>Lunghezza minima di un valore sensibile registrato con <see cref="AddSecret"/>: i valori piu' corti (<c>corta</c>) sono input banali dei test e darebbero falsi positivi.</summary>
+    public const int MinSecretLength = 8;
+
+    // Intestazione e inizio del payload base64url ("eyJ" e' "{\""): bastano due segmenti, un JWT troncato in un log e' comunque una perdita.
+    private static readonly Regex JwtShape = new(@"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // Indirizzo email: parte locale, @, dominio con almeno un punto e suffisso alfabetico (non "Pacchetto@1.2.3").
+    private static readonly Regex EmailShape = new(
+        @"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     private readonly List<(string Name, Regex Pattern)> _patterns = [];
+    private readonly HashSet<string> _secrets = new(StringComparer.Ordinal);
+
+    // Pattern i cui risultati non si stampano mai (ne' il valore ne' l'estratto del log che lo contiene): segreti, JWT, email.
+    private readonly HashSet<Regex> _masked = [];
 
     public int Count => _patterns.Count;
+
+    /// <summary>
+    /// Qualunque JWT (<c>eyJ...</c>): i token di identity (access token firmati) non devono comparire in nessun log, anche se il
+    /// test non ne conosce il valore (li tiene il gateway sul server).
+    /// </summary>
+    public PrivacyProbes AddJwtPattern()
+    {
+        _patterns.Add(("un JWT (eyJ...)", JwtShape));
+        _masked.Add(JwtShape);
+        return this;
+    }
+
+    /// <summary>Qualunque indirizzo email (REQ-026): nei log non ne compare nessuno, di qualunque utente.</summary>
+    public PrivacyProbes AddEmailPattern()
+    {
+        _patterns.Add(("un indirizzo email", EmailShape));
+        _masked.Add(EmailShape);
+        return this;
+    }
+
+    /// <summary>
+    /// Un valore generato dal test che non deve comparire nei log (password, anche dei tentativi falliti, token, codice, <c>state</c>,
+    /// secret): confronto ESATTO (maiuscole comprese), anche nella forma con percentuale (<c>Uri.EscapeDataString</c>) se diversa.
+    /// I valori piu' corti di <see cref="MinSecretLength"/> si ignorano e uno gia' registrato non si ripete. Restituisce vero se
+    /// il valore e' stato aggiunto.
+    /// </summary>
+    public bool AddSecret(string name, string? value, bool ignoreCase = false)
+    {
+        if (value is null || value.Length < MinSecretLength || !_secrets.Add(value))
+        {
+            return false;
+        }
+
+        // Il valore non compare mai nei messaggi: solo il suo numero d'ordine di registrazione.
+        var label = $"{name} <valore registrato #{_secrets.Count}>";
+        var options = ignoreCase ? RegexOptions.CultureInvariant | RegexOptions.IgnoreCase : RegexOptions.CultureInvariant;
+        var forms = new List<(string Suffix, string Text)> { (string.Empty, value) };
+        // Anche nelle forme in cui un log o un corpo potrebbe riportarlo: con percentuale (query) e con escape JSON.
+        forms.Add((" (con percentuale)", Uri.EscapeDataString(value)));
+        forms.Add((" (con escape JSON)", System.Text.Json.JsonSerializer.Serialize(value)[1..^1]));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (suffix, text) in forms.Where(f => seen.Add(f.Text)))
+        {
+            var pattern = new Regex(Regex.Escape(text), options);
+            _patterns.Add((label + suffix, pattern));
+            _masked.Add(pattern);
+        }
+
+        return true;
+    }
+
+    /// <summary>Quanti valori sensibili esatti sono registrati (senza i pattern generici).</summary>
+    public int SecretCount => _secrets.Count;
 
     /// <summary>Una coordinata (latitudine o longitudine) in tutte le forme in cui un log potrebbe stamparla.</summary>
     public PrivacyProbes AddCoordinate(string name, double value)
@@ -54,14 +121,14 @@ internal sealed class PrivacyProbes
     /// <summary>
     /// Un intero distintivo (frequenza cardiaca, potenza). Si vedono <c>173</c>, <c>173.0</c>, <c>173bpm</c>, <c>389W</c> e l'elemento di
     /// un array (<c>[170,173,175]</c>); non si vedono il numero dentro un altro (<c>1173</c>, <c>0.173</c>, <c>12,173</c>), dentro un
-    /// identificativo (<c>0HN5173A</c>, <c>50173</c>) o con quattro decimali, come i tempi di Kestrel in it-IT (<c>173,1861</c>).
+    /// identificativo (<c>0HN5173A</c>, <c>50173</c>) o con una frazione lunga come i tempi di Kestrel (<c>173,1861</c>) e del client NATS su Linux (<c>173.104ms</c>).
     /// Dopo il numero si ammette solo una unita' (<c>bpm</c>, <c>W</c>, <c>watts</c>, <c>rpm</c>) o un carattere non alfanumerico: <c>173ms</c> e un identificativo esadecimale che inizia con <c>173f0e...</c> non sono una FC.
     /// </summary>
     public PrivacyProbes AddNumber(string name, int value)
     {
         _patterns.Add((
             $"{name} = {value}",
-            new Regex($@"(?:(?<![\w.])(?<!\d[.,])|(?<=\[[\d,.\s]*,\s*)){value}(?:(?=(?:bpm|W|watts?|rpm)\b)|(?!\w))(?![.,]\d{{4}})", RegexOptions.CultureInvariant)));
+            new Regex($@"(?:(?<![\w.])(?<!\d[.,])|(?<=\[[\d,.\s]*,\s*)){value}(?:(?=(?:bpm|W|watts?|rpm)\b)|(?!\w))(?!\.\d{{3,}}|,\d{{4,}})", RegexOptions.CultureInvariant)));
         return this;
     }
 
@@ -86,6 +153,8 @@ internal sealed class PrivacyProbes
     public PrivacyProbes Merge(PrivacyProbes other)
     {
         _patterns.AddRange(other._patterns);
+        _masked.UnionWith(other._masked);
+        _secrets.UnionWith(other._secrets);
         return this;
     }
 
@@ -100,6 +169,12 @@ internal sealed class PrivacyProbes
                 var match = pattern.Match(entry.Text);
                 if (match.Success)
                 {
+                    if (_masked.Contains(pattern))
+                    {
+                        findings.Add($"[{entry.Service}/{entry.Level}] {entry.Category}: {name} (estratto omesso)");
+                        continue;
+                    }
+
                     var from = Math.Max(0, match.Index - 40);
                     var excerpt = entry.Text.Substring(from, Math.Min(entry.Text.Length - from, 120));
                     findings.Add($"[{entry.Service}/{entry.Level}] {entry.Category}: {name} in «{excerpt}»");

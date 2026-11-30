@@ -111,14 +111,15 @@ public sealed class ConfigurationFileTests
     }
 
     [Fact]
-    public void Clusters_PointToTheServicesOnLoopback()
+    public void Clusters_PointToTheThreeServicesOnLoopback()
     {
         var settings = AppSettings.Read("appsettings.json");
 
         Assert.True(settings.TryGet(out var clusters, "ReverseProxy", "Clusters"));
-        Assert.Equal(["activities", "ingestion"], clusters.EnumerateObject().Select(c => c.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["activities", "identity", "ingestion"], clusters.EnumerateObject().Select(c => c.Name).Order(StringComparer.Ordinal));
         Assert.Equal("http://127.0.0.1:5081", settings.String("ReverseProxy", "Clusters", "ingestion", "Destinations", "primary", "Address"));
         Assert.Equal("http://127.0.0.1:5082", settings.String("ReverseProxy", "Clusters", "activities", "Destinations", "primary", "Address"));
+        Assert.Equal("http://127.0.0.1:5083", settings.String("ReverseProxy", "Clusters", "identity", "Destinations", "primary", "Address"));
         foreach (var cluster in clusters.EnumerateObject())
         {
             Assert.Single(cluster.Value.GetProperty("Destinations").EnumerateObject());
@@ -126,16 +127,26 @@ public sealed class ConfigurationFileTests
     }
 
     [Fact]
-    public void Routes_AreExactlyTheTwoDeclaredOnes_WithoutHostRestrictionsOrTotalTimeout()
+    public void Routes_AreExactlyTheThreeDeclaredOnes_WithTheirPolicies_WithoutHostRestrictionsOrTotalTimeout()
     {
         var settings = AppSettings.Read("appsettings.json");
 
         Assert.True(settings.TryGet(out var routes, "ReverseProxy", "Routes"));
-        Assert.Equal(["activities", "ingestion"], routes.EnumerateObject().Select(r => r.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["activities", "identity", "ingestion"], routes.EnumerateObject().Select(r => r.Name).Order(StringComparer.Ordinal));
         Assert.Equal("ingestion", settings.String("ReverseProxy", "Routes", "ingestion", "ClusterId"));
         Assert.Equal("/api/ingestion/{**remainder}", settings.String("ReverseProxy", "Routes", "ingestion", "Match", "Path"));
         Assert.Equal("activities", settings.String("ReverseProxy", "Routes", "activities", "ClusterId"));
         Assert.Equal("/api/activities/{**remainder}", settings.String("ReverseProxy", "Routes", "activities", "Match", "Path"));
+        Assert.Equal("identity", settings.String("ReverseProxy", "Routes", "identity", "ClusterId"));
+        Assert.Equal("/api/identity/{**remainder}", settings.String("ReverseProxy", "Routes", "identity", "Match", "Path"));
+
+        // Politiche (DEC-012): le rotte dei servizi richiedono la sessione, identity e' raggiungibile senza.
+        Assert.Equal("session", settings.String("ReverseProxy", "Routes", "ingestion", "AuthorizationPolicy"));
+        Assert.Equal("session", settings.String("ReverseProxy", "Routes", "activities", "AuthorizationPolicy"));
+        Assert.Equal("anonymous", settings.String("ReverseProxy", "Routes", "identity", "AuthorizationPolicy"));
+        Assert.True(settings.TryGet(out var transforms, "ReverseProxy", "Routes", "identity", "Transforms"));
+        Assert.Contains(transforms.EnumerateArray(), t => t.TryGetProperty("PathRemovePrefix", out var prefix) && prefix.GetString() == "/api/identity");
+
         foreach (var route in routes.EnumerateObject())
         {
             Assert.False(route.Value.TryGetProperty("Match", out var match) && match.TryGetProperty("Hosts", out _));
@@ -144,15 +155,111 @@ public sealed class ConfigurationFileTests
     }
 
     [Fact]
+    public void IdentityRoute_SetsTheForwardedForHeaderItself_InsteadOfAppendingTheClientOne()
+    {
+        // DEC-015: identity si fida di X-Forwarded-For solo perche' lo imposta il gateway (Set, mai Append).
+        var settings = AppSettings.Read("appsettings.json");
+
+        Assert.True(settings.TryGet(out var transforms, "ReverseProxy", "Routes", "identity", "Transforms"));
+        var forwarded = Assert.Single(transforms.EnumerateArray(), t => t.TryGetProperty("X-Forwarded", out _));
+        Assert.Equal("Set", forwarded.GetProperty("X-Forwarded").GetString());
+        Assert.Equal("Set", forwarded.GetProperty("For").GetString());
+        Assert.Equal("Set", forwarded.GetProperty("Proto").GetString());
+        Assert.Equal("Set", forwarded.GetProperty("Host").GetString());
+    }
+
+    [Fact]
     public void ActivityTimeout_IsTheIdleTimeoutOf100Seconds_NotATotalTimeout()
     {
         var settings = AppSettings.Read("appsettings.json");
 
-        foreach (var cluster in new[] { "ingestion", "activities" })
+        foreach (var cluster in new[] { "ingestion", "activities", "identity" })
         {
             Assert.Equal("00:01:40", settings.String("ReverseProxy", "Clusters", cluster, "HttpRequest", "ActivityTimeout"));
         }
     }
+
+    [Fact]
+    public void DevelopmentSettings_DeclareTheAuthAndBffSectionsWithTheDevelopmentValues()
+    {
+        var settings = AppSettings.Read("appsettings.Development.json");
+
+        Assert.Equal("http://localhost:5173/api/identity", settings.String("Auth", "Issuer"));
+        Assert.Equal("http://127.0.0.1:5083", settings.String("Auth", "BackchannelAddress"));
+        Assert.Equal("http://localhost:5173", settings.String("Bff", "PublicOrigin"));
+        Assert.Equal("metrica-gateway", settings.String("Bff", "ClientId"));
+        Assert.Equal("dev_only_gateway_secret", settings.String("Bff", "ClientSecret"));
+        Assert.True(settings.TryGet(out var session, "Bff", "Session"));
+        Assert.Equal(14, session.GetProperty("AbsoluteDays").GetInt32());
+        Assert.Equal(60, session.GetProperty("RefreshLeadSeconds").GetInt32());
+        Assert.Equal(10_000, session.GetProperty("MaxSessions").GetInt32());
+    }
+
+    [Fact]
+    public void BaseSettings_CarryNoAuthOrBffValues_SoOutsideDevelopmentTheyMustBeProvided()
+    {
+        var settings = AppSettings.Read("appsettings.json");
+
+        Assert.False(settings.TryGet(out _, "Auth"), "appsettings.json: Auth e' solo di sviluppo o dell'ambiente.");
+        Assert.False(settings.TryGet(out _, "Bff"), "appsettings.json: Bff e' solo di sviluppo o dell'ambiente.");
+    }
+
+    [Fact]
+    public void EverySecretLikeValueInTheFiles_IsADevOnlyValue()
+    {
+        foreach (var file in ServicePaths.AppSettingsFiles())
+        {
+            var name = Path.GetFileName(file);
+            var settings = AppSettings.Read(name);
+            foreach (var (key, value) in Flatten(settings.Root, string.Empty))
+            {
+                if (key.Contains("Secret", StringComparison.OrdinalIgnoreCase)
+                    || key.Contains("Password", StringComparison.OrdinalIgnoreCase)
+                    || key.Contains("Token", StringComparison.OrdinalIgnoreCase)
+                    || key.Contains("Key", StringComparison.OrdinalIgnoreCase))
+                {
+                    Assert.True(value.StartsWith("dev_only_", StringComparison.Ordinal), $"{name}: {key} deve essere un valore dev_only_*.");
+                }
+            }
+        }
+    }
+
+    [Fact]
+    public void NoGatewayConfigurationFile_ContainsASecretOtherThanADevOnlyValue()
+    {
+        // REQ-026 / vincoli globali: nessun segreto nel repository. Oltre ai nomi di chiave (test sopra) si guardano i VALORI:
+        // niente token JWT, chiavi PEM, intestazioni Authorization/Bearer, e nessuna stringa lunga e opaca (aspetto di un
+        // segreto) che non inizi con dev_only_. Vale per ogni file di configurazione e per le impostazioni di avvio.
+        var files = ServicePaths.AppSettingsFiles()
+            .Append(Path.Combine(ServicePaths.ProjectDirectory, "Properties", "launchSettings.json"))
+            .ToList();
+        var opaque = new System.Text.RegularExpressions.Regex("^[A-Za-z0-9+/=_-]{24,}$");
+
+        foreach (var file in files)
+        {
+            var name = Path.GetFileName(file);
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("-----BEGIN", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("eyJ", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Bearer ", text, StringComparison.OrdinalIgnoreCase);
+
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            foreach (var (key, value) in Flatten(document.RootElement, string.Empty))
+            {
+                if (opaque.IsMatch(value))
+                {
+                    Assert.True(value.StartsWith("dev_only_", StringComparison.Ordinal), $"{name}: {key} sembra un segreto e non e' un valore dev_only_*.");
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<(string Key, string Value)> Flatten(JsonElement element, string prefix) => element.ValueKind switch
+    {
+        JsonValueKind.Object => element.EnumerateObject().SelectMany(p => Flatten(p.Value, prefix.Length == 0 ? p.Name : prefix + ":" + p.Name)),
+        JsonValueKind.String => [(prefix, element.GetString()!)],
+        _ => [],
+    };
 
     [Fact]
     public void NoConnectionStrings_NoSecrets_NoDevelopmentIdentity()

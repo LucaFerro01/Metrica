@@ -1,23 +1,74 @@
+import type { QueryClient } from '@tanstack/react-query';
 import {
-  createRootRoute,
+  createRootRouteWithContext,
   createRoute,
   createRouter,
+  Outlet,
   redirect,
   type RouterHistory,
 } from '@tanstack/react-router';
 import { ActivityDetailPage, ActivityListPage, parseActivitiesSearch, UploadPage } from '@/features/activities';
+import { LoginPage, parseLoginSearch, parseProfileSearch, ProfilePage, RegisterPage, sessionGuard } from '@/features/auth';
 import { AppShell } from './layout/AppShell';
+import { PublicShell } from './layout/PublicShell';
 import { NotFoundPage } from './NotFoundPage';
+import { RootRouteError, RouteError } from './RouteError';
 
 // Instradamento a codice, servito dalla radice (nessun basepath: serve anche al guscio nativo, DEC-015).
+//
+// Due gruppi sotto la radice: le pagine pubbliche `/accedi` e `/registrati` (guscio `PublicShell`, senza navigazione
+// dell'app e fuori dalla guardia) e una rotta di layout senza percorso (`_app`) che
+// avvolge TUTTE le pagine dell'app: la sua `beforeLoad` è la guardia della sessione (REQ-023) e il suo componente è
+// il guscio con la navigazione. Un percorso sconosciuto cade nella rotta `$` dello stesso layout (guardia e guscio
+// compresi, quindi anche «Pagina non trovata» richiede la sessione).
 
-const rootRoute = createRootRoute({
-  component: AppShell,
+export interface RouterContext {
+  queryClient: QueryClient;
+}
+
+const rootRoute = createRootRouteWithContext<RouterContext>()({
+  component: Outlet,
   notFoundComponent: NotFoundPage,
+  errorComponent: RootRouteError,
+});
+
+const publicRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: '_public',
+  component: PublicShell,
+});
+
+const loginRoute = createRoute({
+  getParentRoute: () => publicRoute,
+  path: 'accedi',
+  // `?next=` e `?returnUrl=` (solo percorsi locali validi), `?notice=` e `?error=` (valori fissi): il resto si scarta.
+  validateSearch: parseLoginSearch,
+  component: function LoginRoute() {
+    return <LoginPage {...loginRoute.useSearch()} />;
+  },
+});
+
+const registerRoute = createRoute({
+  getParentRoute: () => publicRoute,
+  path: 'registrati',
+  validateSearch: parseLoginSearch,
+  component: function RegisterRoute() {
+    return <RegisterPage {...registerRoute.useSearch()} />;
+  },
+});
+
+// Un errore della guardia (sessione non verificabile) si mostra fuori dal guscio, con il proprio <main>; quello di una
+// pagina figlia resta dentro il guscio (`RouteError` predefinito, senza <main>).
+const appRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: '_app',
+  beforeLoad: sessionGuard,
+  component: AppShell,
+  errorComponent: RootRouteError,
 });
 
 const indexRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appRoute,
   path: '/',
   beforeLoad: () => {
     throw redirect({ to: '/activities', replace: true });
@@ -25,7 +76,7 @@ const indexRoute = createRoute({
 });
 
 const activitiesRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appRoute,
   path: 'activities',
   // `?sport=` (run|ride|swim|other) e `?page=` (intero >= 2): un valore non valido si scarta, vale il predefinito.
   validateSearch: parseActivitiesSearch,
@@ -36,7 +87,7 @@ const activitiesRoute = createRoute({
 });
 
 const activityDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appRoute,
   path: 'activities/$activityId',
   // Filtro e pagina dell'elenco di provenienza, per il link «Torna all'elenco».
   validateSearch: parseActivitiesSearch,
@@ -48,15 +99,35 @@ const activityDetailRoute = createRoute({
 });
 
 const uploadRoute = createRoute({
-  getParentRoute: () => rootRoute,
+  getParentRoute: () => appRoute,
   path: 'upload',
   component: UploadPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, activitiesRoute, activityDetailRoute, uploadRoute]);
+const profileRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'profilo',
+  // `?error=` (collegamento Strava non riuscito, valori fissi): il resto si scarta.
+  validateSearch: parseProfileSearch,
+  component: function ProfileRoute() {
+    return <ProfilePage {...profileRoute.useSearch()} />;
+  },
+});
 
-export function createAppRouter(history?: RouterHistory) {
-  return createRouter({ routeTree, history });
+const notFoundRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '$',
+  component: NotFoundPage,
+});
+
+const routeTree = rootRoute.addChildren([
+  publicRoute.addChildren([loginRoute, registerRoute]),
+  appRoute.addChildren([indexRoute, activitiesRoute, activityDetailRoute, uploadRoute, profileRoute, notFoundRoute]),
+]);
+
+/** `queryClient` è lo stesso dei provider: la guardia legge e scrive la sessione nella sua cache. */
+export function createAppRouter(history: RouterHistory | undefined, queryClient: QueryClient) {
+  return createRouter({ routeTree, history, context: { queryClient }, defaultErrorComponent: RouteError });
 }
 
 declare module '@tanstack/react-router' {
