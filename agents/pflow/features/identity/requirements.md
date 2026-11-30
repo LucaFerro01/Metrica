@@ -68,7 +68,7 @@ Verificato nel repository:
 ### Strava
 
 - **REQ-009:** L'accesso con Strava usa OAuth 2 con codice di autorizzazione, parametro `state` verificato e gli scope `read,activity:read_all`; al primo accesso crea un utente senza email né password, identificato dall'id atleta Strava, con nome visualizzato preso da Strava; agli accessi successivi riconosce lo stesso utente.
-- **REQ-010:** Un utente con sessione può collegare Strava al proprio account dal profilo; un id atleta già collegato a un altro utente è rifiutato (409) senza modificare nulla.
+- **REQ-010:** Un utente con sessione può collegare Strava al proprio account dal profilo; un id atleta già collegato a un altro utente è rifiutato senza modificare nulla (il callback riporta al profilo con `?error=strava-already-linked`; correzione del 2026-11-30: il testo originale diceva «409», vedi T13b in `context.md`).
 - **REQ-011:** Un utente può scollegare Strava solo se ha un altro modo per accedere (password impostata); lo scollegamento cancella i token Strava conservati. Altrimenti è rifiutato con un errore chiaro.
 - **REQ-012:** I token Strava (access, refresh, scadenza, scope) sono conservati cifrati a riposo con una chiave che non sta né nel database né nel repository; non sono mai restituiti da nessuna API, mai inviati al browser, mai registrati nei log e non sono leggibili dagli altri servizi (schema e ruoli già isolati).
 - **REQ-013:** Client id e client secret di Strava vengono solo dalla configurazione o dai segreti dello sviluppatore; se mancano l'accesso con Strava risulta non disponibile (il pulsante non compare) e tutto il resto funziona.
@@ -151,7 +151,7 @@ Verificato nel repository:
 ### AC-009: Collegare e scollegare Strava
 - **Given** un utente con password e un altro utente che ha già collegato un certo atleta Strava
 - **When** il primo prova a collegare quell'atleta
-- **Then** ottiene 409 senza modifiche; collegandone uno libero riesce (e viene pubblicato `ConnectionLinked`); scollegandolo con la password impostata riesce e cancella i token, mentre un account nato da Strava senza password non può scollegarlo.
+- **Then** il collegamento è rifiutato senza modifiche (redirect a `/profilo?error=strava-already-linked`; testo originale: 409, corretto il 2026-11-30 con T13b); collegandone uno libero riesce (e viene pubblicato `ConnectionLinked`); scollegandolo con la password impostata riesce e cancella i token, mentre un account nato da Strava senza password non può scollegarlo.
 
 ### AC-010: Cambio password
 - **Given** un utente con due sessioni aperte

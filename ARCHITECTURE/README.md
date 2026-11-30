@@ -82,5 +82,5 @@ Limiti e scelte rimandate dell'autenticazione, tutti veri nel codice al 2026-11-
 - **Sessioni in memoria nel gateway:** un riavvio disconnette gli utenti; con più istanze serve uno store condiviso.
 - **Access token non revocabili fino alla scadenza** (10 minuti predefiniti, massimo configurabile 15, più 30 s di tolleranza).
 - **Ruolo allenatore, verifica dell'email, reset della password, cancellazione dell'account (`UserDeleted`) e 2FA** non esistono.
-- **Strava:** token salvati cifrati ma non rinnovati né usati (nessun connettore); lo scope concesso non è verificato; risposta del token assunta dalla documentazione; applicazione limitata al proprietario finché Strava non la approva.
+- **Strava:** token salvati cifrati ma non rinnovati né usati (nessun connettore); lo scope è quello dichiarato da Strava nella risposta del token (verificato con Strava vera il 2026-11-30; non provato il caso di un permesso tolto); applicazione limitata al proprietario finché Strava non la approva.
 - **Tabelle `oidc_*`** senza potatura; `/connect/token` e `/connect/revocation` senza limite di richieste proprio; `AllowedHosts` ancora `*`; canale interno http solo su loopback (con `identity` su un'altra macchina serve TLS).

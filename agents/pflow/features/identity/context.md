@@ -7,8 +7,12 @@ branch: "feature/identity"
 integration_branch: null
 base_commit: null
 workspace_mode: primary
-status: implementation
+status: closed
 created_at: 2026-11-20
+closed_at: 2026-11-30T16:44:03Z
+closure_result: known-gaps
+integration: pull-request
+integration_ref: https://github.com/LucaFerro01/Metrica/pull/2
 ---
 
 # Identity: registrazione, login e token al posto dell'identità di sviluppo fissa
@@ -45,9 +49,56 @@ Un utente reale si registra e accede dal web, i servizi riconoscono il suo token
 - 2026-11-30 — **Post-T15: push e CI.** Il ramo `feature/identity` è stato pushato (29e709d) su richiesta dell'utente. Il workflow `.github/workflows/ci.yml` parte solo su push a `master` e su pull request verso `master`: il push del ramo non lancia la CI, serve aprire una PR. L'errore di CI incollato dall'utente (run del 2026-11-20, precedente a identity) era un **falso positivo del rilevatore di perdite** `LogPrivacyTests.Req034`: la riga di log del client NATS su Linux `Elapsed: 173.104ms` (3 decimali, locale invariante) combaciava con la frequenza cardiaca 173, perché `PrivacyProbes.AddNumber` escludeva solo le frazioni a 4 cifre. Correzione: il numero non è una FC se seguito da `.` e almeno 3 cifre o da `,` e almeno 4 (gli array `[170,173,175]` e `173.0` restano rilevati); nuovo caso nei test del rilevatore. Verifica locale: LogLeakDetectorTests e LogPrivacyTests 18/18; integrazione 63/63 in due esecuzioni su tre dopo la modifica (**una esecuzione completa aveva 1 fallimento non identificato**: flake da tenere d'occhio, da classificare alla prossima occorrenza leggendo il nome del test).
 - 2026-11-30 — **Prova manuale con Strava vera (azione umana dell'utente, chiude quanto restava aperto in T15):** accesso con Strava, creazione dell'account e successiva aggiunta di email e password dal Profilo: funzionano. Dalla riga di `identity.strava_connections` (senza i valori dei token): `scope` = `activity:read_all read` (**letto dal campo `scope` della risposta reale**, non il fallback `read,activity:read_all`: separato da spazi e in ordine proprio di Strava, entrambi gli scope concessi), `expires_at` = `linked_at` + 6 ore (formato letto correttamente), token cifrati (68 byte ciascuno). Il residuo T07 (3) si riduce a: il servizio salva ciò che Strava dichiara (provato) ma il caso di un permesso tolto dall'utente nella schermata di autorizzazione non è provato; un futuro connettore deve accettare lo spazio come separatore. PKCE non usato (DEC-005): l'accesso funziona senza, non si sa se Strava lo applicherebbe. Limite degli atleti per le app non approvate non verificato. CI di GitHub sulla PR verso `master`: **verde** (comunicato dall'utente). ADR 0009, `07-integrations.md` e `coverage.md` aggiornati.
 - 2026-11-27 — **Stato al passaggio ad altra chat:** T01–T08 completati e committati (T07 incluso); restano T09 (rotte protette, token ai servizi, CSRF, adeguamento dei test del gateway), T10–T11 (integrazione), T12–T13 (web), T14 (script e guida), T15 (verifica finale, documenti, prova con Strava vera). Istruzioni dell'utente: un task alla volta; l'utente ha autorizzato i commit fatti dal controller con `git commit` (non `pf checkpoint`, rifiutato dalla policy `manual`), senza riga `Co-Authored-By`; lavorare con un implementatore separato per task e revisione indipendente per i task `strong`.
+- 2026-11-30 — chiusura: revisione finale indipendente senza bloccanti (stato «Known gaps require decision»); l'utente ha accettato i known gap (vedi «Closure») e la correzione del testo di REQ-010 e AC-009; integrazione tramite PR #2 (fusa in master, merge 9c1d492); il commit 6e5b764 e i documenti di chiusura vanno su una PR di coda.
 
 ## Requirements
 - `requirements.md` — 31 REQ e 16 AC; ambito: servizio `identity` (Identity + OpenIddict), accesso email/password e Strava, sessione BFF nel gateway con protezione CSRF, validazione dei token in ingestion e activities, pagine nel web, eventi `UserRegistered`/`ConnectionLinked`/`ConnectionRevoked`; fuori ambito: ruolo allenatore, email (verifica/reset), cancellazione account, 2FA, T21, sincronizzazione Strava.
 
 ## Plans
-- `plan.md` — bozza: 15 task (T01–T15) sequenziali, 13 `strong` con revisione indipendente per task; decisioni in `decisions.md` (DEC-001…DEC-019), sistema esistente in `baseline.md`. Azioni umane previste: segreti locali di Strava (app già registrata), approvazione della migrazione di `identity` (data), prova con Strava vera (T15).
+- `plan.md` — 15 task (T01–T15) tutti completati (più T13b, aggiunto in corso d'opera), 13 `strong` con revisione indipendente per task; decisioni in `decisions.md` (DEC-001…DEC-022), sistema esistente in `baseline.md`. Azioni umane previste: segreti locali di Strava (app già registrata), approvazione della migrazione di `identity` (data), prova con Strava vera (T15).
+
+## Closure
+
+**Result:** Closed with known gaps
+**Integration:** pull request #2 fusa in `master` (merge 9c1d492, ultimo commit funzionale 3223442); documenti di chiusura su PR di coda
+**Reference:** https://github.com/LucaFerro01/Metrica/pull/2
+**Verified at:** 2026-11-30
+
+### Requirements outcome
+
+Tabella completa in `coverage.md` (REQ-001…031, AC-001…016 → test o prova eseguita). Tutti i requisiti hanno una verifica eseguita; sotto, quelli con una parte non coperta (known gap).
+
+| Requirement | Status | Evidence or gap |
+|---|---|---|
+| REQ-010, AC-009 | verified (testo corretto) | Il testo diceva «409»: dopo T13b il callback riporta a `/profilo?error=strava-already-linked`; requisito e AC corretti il 2026-11-30 con l'accettazione dell'utente |
+| AC-005 | known gap | Riuso del refresh token provato su `identity` con un flusso OIDC manuale; l'effetto sul gateway simulato con revoca SQL, non il riuso del token vero del gateway. Impatto: buco di prova end-to-end, non di codice. Follow-up: test che legga il refresh token dallo store del gateway e lo riusi |
+| REQ-029, REQ-031 | known gap | Script provati a mano (`dev.sh` solo in T14); REQ-031 solo documentale. Impatto: nessuna regressione automatica sugli script |
+| REQ-009, AC-008 | verified, con casi non provati | Strava vera provata a mano (scope, scadenza, token cifrati); non provati il permesso tolto nella schermata di Strava e il limite di atleti per le app non approvate |
+| AC-010 | verified, con parte non provata | Cambio password con lo stack vero non provato (coperto da integrazione e Vitest) |
+
+### Verification
+
+- `dotnet build Metrica.slnx -warnaserror` — PASS (0 avvisi, 0 errori)
+- `dotnet test Metrica.slnx` — PASS (2117 test; poi correzione del rilevatore di perdite: integrazione 63/63)
+- `pnpm -C src/web lint; test; build; test:e2e` — PASS (Vitest 686, Playwright 112 passati, 16 saltati: `real-stack`)
+- `E2E_REAL=1 playwright test real-stack` con lo stack da `dev.ps1` — PASS (7/7)
+- Prova manuale con Strava vera (accesso, aggiunta di email e password) — PASS (2026-11-30)
+- CI di GitHub sulla PR #2 verso `master` — PASS
+- Revisione finale indipendente (strong) — Requirements compliance Approved, Code quality Approved, Integration readiness Approved; nessun bloccante
+
+### Known gaps
+
+Accettati dall'utente il 2026-11-30:
+- AC-005, REQ-029, REQ-031 e le parti non provate di REQ-009/AC-008/AC-010 (vedi tabella).
+- Flake non classificati: 1 fallimento non identificato in una esecuzione completa dell'integrazione e `UploadKestrelTests…(chunked: False)` (preesistente). Da classificare alla prossima occorrenza.
+- Codice morto `AccountProblems.StravaAlreadyLinked()`.
+- Residui non bloccanti elencati nelle voci di T07, T10, T11, T12 e T13 di questo registro (per esempio `AllowedHosts: "*"`, revoca dei refresh token delle sessioni espulse, rifiniture del web).
+
+### Deviations
+
+- DEC-020, DEC-021, DEC-022 aggiunte in corso d'opera; deviazione di DEC-008 (sezione `Auth` presente ma non valida → avvio fallito); T13b aggiunto (redirect degli errori del collegamento Strava, REQ-010/AC-009 corretti). Tutte registrate sopra con la motivazione.
+
+### Resources
+
+- Removed: nessuna risorsa da rimuovere (nessun worktree: lavoro nella checkout principale).
+- Preserved: ramo `feature/identity` (con il commit 6e5b764 non ancora in `master`); volumi Docker locali `metrica_postgres-data` e `metrica_nats-data` con dati di prova; chiavi di sviluppo in `%LOCALAPPDATA%\Metrica\identity-dev`.
