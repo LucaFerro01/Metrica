@@ -2,7 +2,7 @@
 schema_version: 1
 status: ready
 tracking_ref: null
-updated_at: 2026-11-21
+updated_at: 2026-11-30
 ---
 
 # Implementation Plan: Identity: registrazione, login e token al posto dell'identità di sviluppo fissa
@@ -13,7 +13,7 @@ Un utente si registra e accede dal web (email e password o Strava); il gateway t
 
 ## Global constraints
 
-- Decisioni vincolanti: `decisions.md` (DEC-001…DEC-019). Sistema esistente: `baseline.md`.
+- Decisioni vincolanti: `decisions.md` (DEC-001…DEC-022; DEC-020…022 aggiunte durante l'implementazione). Sistema esistente: `baseline.md`.
 - `commit_policy: manual`: nessun commit automatico, ogni task chiude con una proposta di commit. `migrations: approval`: l'utente ha dato in chat (2026-11-21) l'approvazione per la migrazione di `identity`; vale per le operazioni elencate in «Schema changes» di T04 e per le sole tabelle `oidc_*` generate da OpenIddict.EntityFrameworkCore 7.9.0 (elenco riportato in `context.md` prima di applicare); ogni operazione in più blocca il task. Nessuna migrazione applicata a mano.
 - `dotnet build Metrica.slnx -warnaserror` a 0 warning; SDK 11.0.100, target `net10.0`; versioni centralizzate in `Directory.Packages.props`, verificate su NuGet il 2026-11-21: `OpenIddict.AspNetCore` e `OpenIddict.EntityFrameworkCore` 7.9.0; `Microsoft.AspNetCore.Identity.EntityFrameworkCore`, `Microsoft.AspNetCore.Authentication.JwtBearer`, `Microsoft.AspNetCore.Authentication.OpenIdConnect` 10.0.15; per i test `Microsoft.IdentityModel.Tokens` e `System.IdentityModel.Tokens.Jwt` (o `Microsoft.IdentityModel.JsonWebTokens`) alla versione richiesta da JwtBearer 10.0.15.
 - Nessun segreto nel repository: chiavi di firma e di cifratura, client secret di Strava; il secret del client `metrica-gateway` ha un valore di sola sviluppo `dev_only_gateway_secret` negli `appsettings.Development.json` (come le password `dev_only_*` del database).
@@ -87,7 +87,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T01: Contratti degli eventi di identity e audience delle API
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-024; DEC-014
 **Depends on:** none
 **Tier:** strong — contratto condiviso tra servizi (eventi e audience), come `Metrica.Contracts` della feature precedente.
@@ -114,7 +114,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T02: Autenticazione JWT comune in `ServiceDefaults` e token di prova
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-015, REQ-016; AC-006, AC-012; DEC-006, DEC-007, DEC-008
 **Depends on:** none
 **Tier:** strong — confine di sicurezza (validazione dei token), gestione delle chiavi e dell'ambiente.
@@ -146,7 +146,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T03: `ingestion` e `activities` validano i token
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-015, REQ-016; AC-006, AC-012; DEC-007, DEC-008
 **Depends on:** T01, T02
 **Tier:** strong — confine di sicurezza dei due servizi esistenti e configurazione di ambiente.
@@ -176,7 +176,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T04: Servizio `identity`: host, modello dati, migrazione, cifratura dei token
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-001, REQ-012, REQ-028; AC-015; DEC-001, DEC-004, DEC-013, DEC-015, DEC-017
 **Depends on:** T01
 **Tier:** strong — nuovo servizio, migrazione di schema, cifratura e confine di fiducia sugli IP.
@@ -212,7 +212,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T05: API degli account: registrazione, accesso, profilo, password
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, REQ-008, REQ-024, REQ-025, REQ-026, REQ-027; AC-001, AC-002, AC-010, AC-013; DEC-003, DEC-010, DEC-013, DEC-014, DEC-015, DEC-018
 **Depends on:** T04
 **Tier:** strong — credenziali, blocco dei tentativi, limitazione, enumerazione degli account e privacy.
@@ -245,7 +245,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T06: Server OpenIddict: codice con PKCE, refresh token e chiavi
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-005, REQ-006, REQ-014, REQ-017; AC-005, AC-010, AC-011; DEC-001, DEC-006, DEC-007, DEC-009, DEC-010, DEC-012, DEC-017, DEC-018
 **Depends on:** T02, T05
 **Tier:** strong — emissione dei token, chiavi, rotazione e revoca.
@@ -276,7 +276,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T07: Accesso con Strava, collegamento e token cifrati
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-009, REQ-010, REQ-011, REQ-012, REQ-013, REQ-024, REQ-026, REQ-027; AC-008, AC-009, AC-013; DEC-004, DEC-005, DEC-013, DEC-014, DEC-017
 **Depends on:** T01, T05, T06
 **Tier:** strong — OAuth con provider esterno, token sensibili, cifratura, account senza email.
@@ -308,7 +308,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T08: Gateway BFF: client OIDC, sessione in memoria e rinnovo
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-005, REQ-018, REQ-019, REQ-020, REQ-026; AC-003, AC-005, AC-011; DEC-002, DEC-006, DEC-010, DEC-012, DEC-016, DEC-017, DEC-019
 **Depends on:** T02, T06
 **Tier:** strong — sessioni, token sul server, rinnovo concorrente e isolamento del gateway.
@@ -514,7 +514,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T15: Verifica finale, test con lo stack vero e architettura
 
-**Status:** done (restano la prova con Strava vera e la CI)
+**Status:** done
 **Covers:** REQ-029, REQ-031; AC-001, AC-003, AC-015, AC-016
 **Depends on:** T11, T13, T14
 **Tier:** standard — verifica complessiva e allineamento documentale.
