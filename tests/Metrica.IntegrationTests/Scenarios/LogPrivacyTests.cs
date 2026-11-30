@@ -169,6 +169,7 @@ public sealed class LogLeakDetectorTests
 
         logger.LogInformation("Request finished HTTP/1.1 POST http://127.0.0.1:50173/uploads - 202 - 173.2518ms");
         logger.LogInformation("Socket.ReceiveAsync Size: 71 Elapsed: 173,1861 (it-IT) e 173.1861 (invariante)");
+        logger.LogInformation("Socket.ReceiveAsync Size: 20196 Elapsed: 173.104ms || state: Size=20196; ElapsedMs=173.104");
         logger.LogInformation("Executed DbCommand (173ms) [Parameters=[], CommandType='Text', CommandTimeout='30']");
         logger.LogInformation("Connection id \"0HN5173A\" accepted on 127.0.0.1:38917");
         logger.LogInformation("Evento {EventId} del consumatore activities-activity-imported ({Sequence})", Guid.NewGuid(), 17389);

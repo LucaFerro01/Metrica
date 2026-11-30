@@ -121,14 +121,14 @@ internal sealed class PrivacyProbes
     /// <summary>
     /// Un intero distintivo (frequenza cardiaca, potenza). Si vedono <c>173</c>, <c>173.0</c>, <c>173bpm</c>, <c>389W</c> e l'elemento di
     /// un array (<c>[170,173,175]</c>); non si vedono il numero dentro un altro (<c>1173</c>, <c>0.173</c>, <c>12,173</c>), dentro un
-    /// identificativo (<c>0HN5173A</c>, <c>50173</c>) o con quattro decimali, come i tempi di Kestrel in it-IT (<c>173,1861</c>).
+    /// identificativo (<c>0HN5173A</c>, <c>50173</c>) o con una frazione lunga come i tempi di Kestrel (<c>173,1861</c>) e del client NATS su Linux (<c>173.104ms</c>).
     /// Dopo il numero si ammette solo una unita' (<c>bpm</c>, <c>W</c>, <c>watts</c>, <c>rpm</c>) o un carattere non alfanumerico: <c>173ms</c> e un identificativo esadecimale che inizia con <c>173f0e...</c> non sono una FC.
     /// </summary>
     public PrivacyProbes AddNumber(string name, int value)
     {
         _patterns.Add((
             $"{name} = {value}",
-            new Regex($@"(?:(?<![\w.])(?<!\d[.,])|(?<=\[[\d,.\s]*,\s*)){value}(?:(?=(?:bpm|W|watts?|rpm)\b)|(?!\w))(?![.,]\d{{4}})", RegexOptions.CultureInvariant)));
+            new Regex($@"(?:(?<![\w.])(?<!\d[.,])|(?<=\[[\d,.\s]*,\s*)){value}(?:(?=(?:bpm|W|watts?|rpm)\b)|(?!\w))(?!\.\d{{3,}}|,\d{{4,}})", RegexOptions.CultureInvariant)));
         return this;
     }
 
