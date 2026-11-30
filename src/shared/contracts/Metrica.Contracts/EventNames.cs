@@ -11,6 +11,18 @@ public static class EventNames
     /// <summary>Subject su cui ingestion pubblica <see cref="ActivityImported"/>.</summary>
     public const string ActivityImportedSubject = "ingestion.activity.imported";
 
+    /// <summary>Nome dell'evento di cancellazione di un'attivita' nella sorgente (versione 1).</summary>
+    public const string ActivityDeleted = "ActivityDeleted";
+
+    /// <summary>Subject su cui ingestion pubblica <see cref="ActivityDeleted"/>.</summary>
+    public const string ActivityDeletedSubject = "ingestion.activity.deleted";
+
+    /// <summary>Nome dell'evento di revoca di una fonte di attivita' (versione 1).</summary>
+    public const string ActivitySourceRevoked = "ActivitySourceRevoked";
+
+    /// <summary>Subject su cui ingestion pubblica <see cref="ActivitySourceRevoked"/>.</summary>
+    public const string ActivitySourceRevokedSubject = "ingestion.activity-source.revoked";
+
     /// <summary>Nome dell'evento di registrazione di un utente (versione 1).</summary>
     public const string UserRegistered = "UserRegistered";
 

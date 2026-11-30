@@ -86,7 +86,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T01: Contratti: segmenti, aggiornamento, cancellazione e id deterministico
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-016, REQ-017, REQ-018; AC-014; DEC-005, DEC-009, DEC-017
 **Depends on:** none
 **Tier:** strong — contratto pubblico condiviso da tre servizi e compatibilità con i consumatori esistenti.
