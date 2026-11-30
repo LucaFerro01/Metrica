@@ -514,7 +514,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T15: Verifica finale, test con lo stack vero e architettura
 
-**Status:** pending
+**Status:** done (restano la prova con Strava vera e la CI)
 **Covers:** REQ-029, REQ-031; AC-001, AC-003, AC-015, AC-016
 **Depends on:** T11, T13, T14
 **Tier:** standard — verifica complessiva e allineamento documentale.

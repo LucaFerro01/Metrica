@@ -2,7 +2,7 @@
 
 Piattaforma web (desktop e mobile) che unisce gli allenamenti di **corsa, bici e nuoto** in un unico posto. Affianca le statistiche di Strava e aiuta ad analizzare, programmare e pianificare l'allenamento, sia per l'atleta amatore sia per quello evoluto o élite.
 
-> **Stato:** scheletro del sistema funzionante. Dal web si carica un file **GPX o FIT**; `ingestion` lo traduce nel modello comune e pubblica `ActivityImported` su NATS; `activities` lo salva (attività, giri e stream in TimescaleDB) e lo espone via API; il `gateway` (YARP) instrada le richieste; il web mostra elenco e dettaglio delle attività. Con un'**identità di sviluppo fissa**: non c'è ancora login. **Non esistono** ancora: collegamento Strava e Zepp, `identity`, `analytics`, `training-plan`, grafici e mappe, PWA, calendario e programmazione; i servizi nel contenitore e la pipeline di integrazione continua sono previsti. Il resto del documento descrive il disegno previsto, salvo dove indicato. Come avviarlo: [Avvio](#avvio).
+> **Stato:** scheletro del sistema funzionante. Dal web si carica un file **GPX o FIT**; `ingestion` lo traduce nel modello comune e pubblica `ActivityImported` su NATS; `activities` lo salva (attività, giri e stream in TimescaleDB) e lo espone via API; il `gateway` (YARP) instrada le richieste; il web mostra elenco e dettaglio delle attività. L'**accesso è reale**: ci si registra e si accede dal web con email e password o con Strava (`identity`, ASP.NET Core Identity + OpenIddict); il `gateway` tiene la sessione (BFF) e i servizi validano i token ([ADR 0009](ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md)). Limiti: sessioni in memoria nel gateway, nessun ruolo allenatore, nessuna verifica dell'email né reset della password, Strava solo per l'accesso (nessuna sincronizzazione delle attività). **Non esistono** ancora: sincronizzazione e webhook Strava, Zepp, `analytics`, `training-plan`, grafici e mappe, PWA, calendario e programmazione; i servizi nel contenitore e la pipeline di integrazione continua sono previsti. Il resto del documento descrive il disegno previsto, salvo dove indicato. Come avviarlo: [Avvio](#avvio).
 > Il punto di partenza funzionale è il PoC [LucaFerro01/TriMetric](https://github.com/LucaFerro01/TriMetric); lo stack viene invece riprogettato da zero.
 
 ---
@@ -31,7 +31,7 @@ Derivate dal PoC e organizzate per area. La priorità è indicativa.
 
 | Funzione | Note dal PoC | Priorità |
 |---|---|---|
-| Login e collegamento con **Strava** (OAuth 2.0) | Flusso `/auth/strava` e callback | MVP |
+| Login e collegamento con **Strava** (OAuth 2.0) | Flusso `/auth/strava` e callback. *Realizzato* in `identity` (accesso, registrazione, collegamento e scollegamento); la sincronizzazione delle attività no | MVP |
 | Ingestione attività in tempo reale via **webhook Strava** | Webhook, coda e worker asincrono | MVP |
 | Import manuale di file **FIT** e **GPX** | Parsing lato server | MVP |
 | Sincronizzazione **Zepp/Amazfit** | API non ufficiale, può cambiare senza preavviso | Dopo MVP |
@@ -93,7 +93,7 @@ Oggi esistono solo **Attività** (elenco), **Dettaglio attività** e **Upload** 
 
 ## Architettura in breve
 
-Dettagli e motivazioni in [`ARCHITECTURE/`](ARCHITECTURE/README.md). Il diagramma e la tabella dei servizi mostrano il **disegno completo**: oggi sono implementati `gateway` (solo le rotte verso `ingestion` e `activities`), `ingestion` (solo file GPX/FIT) e `activities`; `identity`, `analytics` e `training-plan` hanno solo la cartella con il README.
+Dettagli e motivazioni in [`ARCHITECTURE/`](ARCHITECTURE/README.md). Il diagramma e la tabella dei servizi mostrano il **disegno completo**: oggi sono implementati `gateway` (rotte verso `identity`, `ingestion` e `activities`, sessione BFF e CSRF), `identity` (email e password, Strava, server OAuth/OIDC), `ingestion` (solo file GPX/FIT) e `activities`; `analytics` e `training-plan` hanno solo la cartella con il README.
 
 ```mermaid
 flowchart LR
@@ -122,8 +122,8 @@ flowchart LR
 
 | Servizio | Responsabilità |
 |---|---|
-| `gateway` | Punto d'ingresso unico, routing, autenticazione dei token, rate limiting (YARP). |
-| `identity` | Utenti, sessioni, token, collegamenti OAuth con i servizi esterni. |
+| `gateway` | Punto d'ingresso unico, routing, sessione BFF (token solo sul server), intestazione anti-CSRF (YARP); rate limiting previsto. |
+| `identity` | Utenti, accesso con email e password e con Strava, server OAuth/OIDC (token), collegamenti OAuth con i servizi esterni (token Strava cifrati). |
 | `ingestion` | Connettori Strava/Zepp, webhook, parsing FIT/GPX, normalizzazione in un modello comune. |
 | `activities` | Archivio delle attività e delle serie temporali (stream) di ciascuna. |
 | `analytics` | Calcolo di metriche, carico, zone, stime (VO2max, FTP, TDEE) e riepiloghi. |
@@ -134,7 +134,8 @@ flowchart LR
 | Ambito | Scelta | Perché |
 |---|---|---|
 | Backend | **C# / .NET**, ASP.NET Core minimal API | Obiettivo di apprendimento, ottime prestazioni, ecosistema maturo |
-| Gateway | **YARP** | Reverse proxy di Microsoft, si integra in .NET |
+| Gateway | **YARP** | Reverse proxy di Microsoft, si integra in .NET; anche BFF dell'accesso |
+| Identità | **ASP.NET Core Identity + OpenIddict** | Utenti e server OAuth/OIDC nel nostro servizio; sessione BFF nel gateway, JWT validati dai servizi. Deciso e realizzato ([ADR 0009](ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md)) |
 | Messaggistica | **NATS JetStream** | Leggero, semplice da gestire in locale, persistenza e riconsegna dei messaggi. Confermato dallo scheletro ([ADR 0003](ARCHITECTURE/adr/0003-messaggistica-nats.md)) |
 | Database | **PostgreSQL + TimescaleDB** | Dati relazionali e serie temporali in un solo motore. Confermato ([ADR 0004](ARCHITECTURE/adr/0004-database-postgres-timescale.md)) |
 | Accesso ai dati | **EF Core** per tabelle e migrazioni, `COPY` binario (Npgsql) per gli stream | Deciso con lo scheletro, vedi [`03-data.md`](ARCHITECTURE/03-data.md); Dapper non usato |
@@ -145,7 +146,7 @@ flowchart LR
 | Sviluppo locale | **Script `scripts/dev.ps1` e `scripts/dev.sh`** (compose per PostgreSQL e NATS, poi servizi e web); .NET Aspire resta un'ipotesi | Un solo comando, nessuna dipendenza da Aspire ([`05-infrastructure.md`](ARCHITECTURE/05-infrastructure.md)) |
 | Osservabilità | **OpenTelemetry** (esportazione OTLP solo se configurata) e log JSON con `correlationId` | Log, metriche e tracce distribuite |
 
-I punti ancora aperti (ad esempio micro-frontend sì/no, autenticazione, libreria di grafici e mappe, limiti noti dello scheletro) sono elencati in [`ARCHITECTURE/README.md`](ARCHITECTURE/README.md#decisioni-aperte).
+I punti ancora aperti (ad esempio micro-frontend sì/no, libreria di grafici e mappe, limiti noti dello scheletro e di `identity`) sono elencati in [`ARCHITECTURE/README.md`](ARCHITECTURE/README.md#decisioni-aperte).
 
 ---
 
@@ -173,18 +174,18 @@ I punti ancora aperti (ad esempio micro-frontend sì/no, autenticazione, libreri
 │   │   ├── gateway/         Implementato
 │   │   ├── ingestion/       Implementato (file GPX/FIT)
 │   │   ├── activities/      Implementato
-│   │   ├── identity/        Previsto (solo README)
+│   │   ├── identity/        Implementato (email e password, Strava, OAuth/OIDC)
 │   │   ├── analytics/       Previsto (solo README)
 │   │   └── training-plan/   Previsto (solo README)
 │   ├── shared/
 │   │   ├── contracts/       Eventi e contratti condivisi (solo definizioni)
-│   │   ├── ServiceDefaults/ Salute, logging, telemetria, identità di sviluppo
+│   │   ├── ServiceDefaults/ Salute, logging, telemetria, validazione dei token JWT
 │   │   └── Messaging/       Client NATS, outbox, inbox, consumatore con DLQ (solo infrastruttura)
 │   └── web/                 Frontend React (Vite, TypeScript); PWA prevista
 ├── tests/
-│   ├── Metrica.TestInfrastructure/        Fixture Testcontainers (TimescaleDB, NATS)
+│   ├── Metrica.TestInfrastructure/        Fixture Testcontainers (TimescaleDB, NATS), emissione di token di prova, finto Strava
 │   ├── Metrica.TestInfrastructure.Tests/
-│   └── Metrica.IntegrationTests/          Test end-to-end: i tre servizi veri con contenitori reali
+│   └── Metrica.IntegrationTests/          Test end-to-end: i quattro servizi veri con contenitori reali
 ├── deploy/
 │   ├── compose.yaml         Infrastruttura locale (PostgreSQL/Timescale, NATS), porte solo su 127.0.0.1
 │   ├── .env.example         Variabili di esempio (copiare in .env)
@@ -204,7 +205,7 @@ Regole di base:
 
 ## Avvio
 
-Un solo comando avvia l'infrastruttura locale (PostgreSQL con TimescaleDB e NATS, da `deploy/compose.yaml`), i servizi `ingestion`, `activities` e `gateway` e il web:
+Un solo comando avvia l'infrastruttura locale (PostgreSQL con TimescaleDB e NATS, da `deploy/compose.yaml`), i servizi `identity`, `ingestion`, `activities` e `gateway` e il web:
 
 ```powershell
 # Windows
@@ -216,7 +217,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev.ps1
 bash scripts/dev.sh
 ```
 
-Poi apri **http://localhost:5173**, carica un file GPX o FIT e guarda l'elenco e il dettaglio delle attività. Ctrl+C ferma servizi e web; `scripts\dev.ps1 -Stop` (o `bash scripts/dev.sh --stop`) li ferma da un altro terminale; con `-StopInfra` (`--stop-infra`) si fermano anche i contenitori, senza cancellare i dati. Per avviare solo l'infrastruttura (con Docker o Podman):
+Poi apri **http://localhost:5173** (sempre questo indirizzo), registrati dalla pagina di accesso, carica un file GPX o FIT e guarda l'elenco e il dettaglio delle attività. L'accesso con Strava è opzionale e richiede una tua applicazione Strava (vedi la guida). Ctrl+C ferma servizi e web; `scripts\dev.ps1 -Stop` (o `bash scripts/dev.sh --stop`) li ferma da un altro terminale; con `-StopInfra` (`--stop-infra`) si fermano anche i contenitori, senza cancellare i dati. Per avviare solo l'infrastruttura (con Docker o Podman):
 
 ```bash
 docker compose -f deploy/compose.yaml up -d
@@ -224,22 +225,22 @@ docker compose -f deploy/compose.yaml up -d
 podman compose -f deploy/compose.yaml up -d
 ```
 
-Gli script sono provati solo su Windows (`dev.ps1` con Windows PowerShell 5.1, `dev.sh` con Git Bash): Linux, macOS, PowerShell 7 e Podman non sono stati provati. Prerequisiti: .NET SDK 11.0.100 (vedi `global.json`) con il runtime ASP.NET Core 10, Node.js 22 o più recente, pnpm 12, Docker o Podman. Opzioni degli script, porte e indirizzi, test, rigenerazione dei tipi dell'API e problemi comuni: [`docs/getting-started.md`](docs/getting-started.md).
+Gli script sono provati solo su Windows (`dev.ps1` con Windows PowerShell 5.1, `dev.sh` con Git Bash): Linux, macOS, PowerShell 7 e Podman non sono stati provati. Prerequisiti: .NET SDK 11.0.100 (vedi `global.json`) con il runtime ASP.NET Core 10, Node.js 22 o più recente, pnpm 12, Docker o Podman. Opzioni degli script, porte e indirizzi, accesso e Strava, chiavi di sviluppo, test, rigenerazione dei tipi dell'API e problemi comuni: [`docs/getting-started.md`](docs/getting-started.md).
 
 ---
 
 ## Rischi e punti di attenzione
 
-- **Termini e limiti dell'API Strava:** limiti di richieste e regole sull'uso e sulla conservazione dei dati vanno verificati prima di aprire il servizio ad altri utenti.
+- **Termini e limiti dell'API Strava:** limiti di richieste e regole sull'uso e sulla conservazione dei dati vanno verificati prima di aprire il servizio ad altri utenti; un'applicazione Strava non approvata è, di norma, utilizzabile solo dal suo proprietario.
 - **API Zepp non ufficiale:** può rompersi o essere bloccata; va isolata dietro un connettore sostituibile.
-- **Dati personali e sanitari:** frequenza cardiaca, peso e posizione GPS sono dati sensibili; servono cifratura dei token, minimizzazione e cancellazione su richiesta (GDPR).
+- **Dati personali e sanitari:** frequenza cardiaca, peso e posizione GPS sono dati sensibili; servono cifratura dei token (fatta per Strava), minimizzazione e cancellazione su richiesta (GDPR; la cancellazione dell'account non esiste ancora).
 - **Complessità dei microservizi:** per un solo sviluppatore il costo operativo è alto. È una scelta consapevole di apprendimento; vedi [`adr/0002`](ARCHITECTURE/adr/0002-microservizi.md) per come limitarlo.
 
 ---
 
 ## Roadmap
 
-1. **Fondamenta:** scheletro dei servizi, gateway, identity, infrastruttura locale, CI. *In gran parte fatto:* scheletro dei servizi, gateway, infrastruttura locale, script di avvio e test di integrazione; **mancano** `identity` e la CI.
+1. **Fondamenta:** scheletro dei servizi, gateway, identity, infrastruttura locale, CI. *In gran parte fatto:* scheletro dei servizi, gateway, infrastruttura locale, script di avvio e test di integrazione; `identity` è fatto (registrazione, accesso, token, Strava come accesso); **manca** la CI.
 2. **Ingestione:** collegamento Strava, webhook, import FIT/GPX, archivio attività. *Parziale:* fatti import FIT/GPX e archivio attività; mancano Strava e webhook.
 3. **Analisi:** metriche base, zone, riepiloghi, CTL/ATL/TSB.
 4. **Programmazione:** template, allenamenti a step, calendario, matching.

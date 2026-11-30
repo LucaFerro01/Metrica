@@ -10,7 +10,7 @@
 | Routing | TanStack Router | In uso |
 | Dati dal server | TanStack Query | In uso |
 | Componenti | shadcn/ui (basato su Radix) con Tailwind CSS | Tailwind 4 in uso; componenti **scritti a mano** in `shared/ui` (DEC-016); shadcn/ui rimandato a quando arrivano calendario ed editor |
-| Client API | Generato dall'OpenAPI dei servizi | In uso: `openapi-typescript` e `openapi-fetch`, tipi committati (`pnpm gen:api`) |
+| Client API | Generato dall'OpenAPI dei servizi | In uso: `openapi-typescript` e `openapi-fetch`, tipi committati (`pnpm gen:api`) per `ingestion`, `activities` e `identity` |
 | Lingue e icone | — | In uso: `i18next` e `react-i18next` (italiano e inglese), `lucide-react` (DEC-016) |
 | Grafici | Recharts, o visx / ECharts se servono prestazioni maggiori | **Previsto**, non presente |
 | Mappe | MapLibre GL | **Previsto**, non presente |
@@ -22,7 +22,7 @@ Motivazioni in [ADR 0005](adr/0005-frontend-react.md). In sintesi: ecosistema di
 
 ## Stato dello scheletro
 
-L'app dialoga solo con il gateway (`/api`, inoltrato dal dev server di Vite a `127.0.0.1:5080`, nessun CORS) e ha tre pagine ([README di `src/web`](../src/web/README.md)):
+L'app dialoga solo con il gateway (`/api`, inoltrato dal dev server di Vite a `127.0.0.1:5080`, nessun CORS) e ha tre pagine dei dati più tre di accesso e profilo ([README di `src/web`](../src/web/README.md)). Ogni pagina dei dati richiede la sessione (vedi *Sessione e accesso*):
 
 | Pagina | Percorso | Contenuto |
 |---|---|---|
@@ -30,11 +30,27 @@ L'app dialoga solo con il gateway (`/api`, inoltrato dal dev server di Vite a `1
 | Elenco | `/activities?sport=&page=` | Schede sotto 768 px e tabella da 768 px, filtro per sport, paginazione (20 per pagina), stati di caricamento, vuoto ed errore, righe «in elaborazione» per i file appena caricati |
 | Dettaglio | `/activities/$activityId` | Riepilogo, valori di base e giri; «non disponibile» per i campi assenti, 404 per un id inesistente o di un altro utente |
 
-`/` riporta all'elenco. **Righe «in elaborazione»:** gli upload accettati (202) si ricordano **in memoria** (`pendingUploads`, mai in `localStorage`); per ciascuno una query `GET /activities?externalId=<id>&pageSize=1` ogni 2 secondi, sospesa a scheda nascosta, con timeout di 60 secondi dall'accettazione e un ultimo controllo alla scadenza (DEC-008, DEC-017). Le righe si mostrano **solo a pagina 1 e senza filtro per sport** (il rilevamento prosegue comunque). Vale solo per i file caricati nella sessione del browser: dopo un ricaricamento o da un altro dispositivo l'elenco non si aggiorna da solo.
+| Accedi | `/accedi` | Email e password, «Continua con Strava» (solo se `GET /api/identity/external/providers` risponde `strava: true`), messaggi per i parametri fissi `notice` ed `error` |
+| Registrati | `/registrati` | Nome visualizzato, email e password (12–128 caratteri) |
+| Profilo | `/profilo` | Nome, email, cambio password, «Aggiungi email e password» per gli account nati da Strava, collegamento e scollegamento di Strava |
+
+`/` riporta all'elenco. `/accedi` e `/registrati` sono pubbliche (guscio `PublicShell`); tutte le altre rotte, compresi i percorsi sconosciuti, stanno dietro la guardia della sessione. **Righe «in elaborazione»:** gli upload accettati (202) si ricordano **in memoria** (`pendingUploads`, mai in `localStorage`); per ciascuno una query `GET /activities?externalId=<id>&pageSize=1` ogni 2 secondi, sospesa a scheda nascosta, con timeout di 60 secondi dall'accettazione e un ultimo controllo alla scadenza (DEC-008, DEC-017). Le righe si mostrano **solo a pagina 1 e senza filtro per sport** (il rilevamento prosegue comunque). Vale solo per i file caricati nella sessione del browser: dopo un ricaricamento o da un altro dispositivo l'elenco non si aggiorna da solo.
 
 Realizzato anche: tema chiaro/scuro con interruttore a tre posizioni (Sistema, Chiaro, Scuro) applicato prima del primo disegno e salvato tramite `shared/lib/storage`; italiano e inglese con test di parità delle chiavi (REQ-039); layout a due modalità con bersagli da 44 px, margini sicuri e `viewport-fit=cover` (DEC-015, REQ-037, REQ-038); base URL dell'API da `VITE_API_BASE_URL` (predefinito `/api`); regole di lint di architettura (vedi *Struttura per funzione*).
 
-**Ancora previsto** (non esiste nel codice): Dashboard, Analisi, Calendario e programmazione, Libreria allenamenti, Profilo, Collegamenti, accesso (login), PWA e offline, notifiche, mappe e grafici (oggi il dettaglio non mostra lo stream: chiede `maxPoints=2`), guscio nativo Capacitor (T21).
+**Ancora previsto** (non esiste nel codice): Dashboard, Analisi, Calendario e programmazione, Libreria allenamenti, profilo atleta fisiologico, PWA e offline, notifiche, mappe e grafici (oggi il dettaglio non mostra lo stream: chiede `maxPoints=2`), guscio nativo Capacitor (T21).
+
+## Sessione e accesso
+
+([ADR 0009](adr/0009-autenticazione-identity-openiddict.md); codice in `src/features/auth/` e `src/shared/api/`.)
+
+- **Nessun token nel browser.** La sessione è il cookie `metrica.session` `HttpOnly` del gateway; il web non lo legge. `useSession()` interroga `GET /api/bff/session` (200 `{ userId, displayName }`, 401 = non autenticato). Il nome compare nel guscio con «Esci»; viene dalla sessione del gateway e, dopo una modifica del profilo, si aggiorna al prossimo accesso.
+- **Guardia delle rotte:** una rotta di layout senza percorso (`_app`) con `beforeLoad` porta a `/accedi?next=<percorso>` senza sessione. Un errore diverso da 401 (rete, 5xx) mostra una pagina di errore con «Riprova» e non espelle. Un 401 a metà (dati o upload) riporta a `/accedi` e **svuota** la cache delle query e gli upload in sospeso: nessun dato dell'utente precedente resta.
+- **Intestazione anti-CSRF:** `X-Metrica-Csrf: 1` su ogni richiesta con metodo diverso da GET, HEAD e OPTIONS, nei tre client `openapi-fetch` e nell'`XMLHttpRequest` dell'upload (il gateway altrimenti risponde 403, DEC-011).
+- **Accesso:** dopo `POST /api/identity/account/login` o `register`, `identity` ha il proprio cookie e il web porta a pagina intera a `/api/bff/login?next=...` (o direttamente a `/api/identity/connect/authorize`, solo se `returnUrl` è esattamente quel percorso: più stretto di un controllo sul prefisso, contro il reindirizzamento aperto). «Continua con Strava» è una navigazione a pagina intera, non un popup (compatibile con il guscio nativo).
+- **Esci:** `POST /api/bff/logout` e poi `POST /api/identity/account/logout`. Se la seconda fallisce si esce lo stesso con un avviso (`notice=identity-logout-failed`: su un computer condiviso chiudere il browser); se la prima fallisce si resta dentro con un errore (DEC-018). Il cambio password esce da tutto e porta a `/accedi?notice=password-changed`.
+- **Messaggi di errore** (`problem.ts`): si legge solo il codice del `type` del problema, mai `title` o `detail` del server; `invalid-credentials` e `rate-limited` hanno testi generici che non dicono se l'email esiste. Parametri `next`, `returnUrl`, `notice` ed `error` sono validati su elenchi fissi (`parseLoginSearch`, `parseProfileSearch`).
+- **Base URL:** `returnUrl` ammesso è fisso a `/api/identity/connect/authorize`: con un `VITE_API_BASE_URL` diverso da `/api` il `returnUrl` valido verrebbe scartato (ripiego sicuro: il flusso riparte dal login del gateway). Limite noto.
 
 Next.js non è usato: l'app sta dietro autenticazione e non ha bisogno di rendering lato server; una SPA con Vite è più semplice da capire e da pubblicare come file statici.
 
@@ -50,8 +66,8 @@ src/web/
 │   │   ├── activities/       Elenco, dettaglio, upload (esiste: upload/, pending/, data/, display/, list/, detail/)
 │   │   ├── analytics/        Dashboard, carico, zone, record (previsto)
 │   │   ├── planning/         Calendario, template, piani (previsto)
-│   │   ├── profile/          Profilo atleta, collegamenti (previsto)
-│   │   └── auth/             Accesso, sessione (previsto)
+│   │   ├── profile/          Profilo atleta fisiologico (previsto)
+│   │   └── auth/             Sessione, guardia, Accedi, Registrati e Profilo account (esiste: profile/ per la pagina `/profilo`)
 │   ├── shared/
 │   │   ├── ui/               Componenti di base riutilizzabili (scritti a mano)
 │   │   ├── api/              Client generato dall'OpenAPI (tipi committati)
@@ -118,5 +134,5 @@ Con un solo sviluppatore il vantaggio organizzativo non esiste. La struttura per
 ## Test
 
 - Unitari e di componente con Vitest e Testing Library (jsdom): `pnpm test`.
-- End-to-end con Playwright (`pnpm test:e2e`), ogni test a 375 px e a 1280 px, con le chiamate `/api/*` intercettate (caricamento, elenco, dettaglio, smoke del layout). `real-stack.spec.ts` prova invece lo stack vero (Vite, gateway, ingestion, NATS, activities), si salta salvo `E2E_REAL=1` e gira **solo a 1280 px** (si salta con una larghezza sotto 768 px); ogni esecuzione aggiunge attività al database di sviluppo. Solo Chromium è provato. *Previsti, non presenti:* collegamento Strava simulato e pianificazione.
+- End-to-end con Playwright (`pnpm test:e2e`), ogni test a 375 px e a 1280 px, con le chiamate `/api/*` intercettate (caricamento, elenco, dettaglio, smoke del layout). `real-stack.spec.ts` prova invece lo stack vero (Vite, gateway, identity, ingestion, NATS, activities, con registrazione e accesso reali), si salta salvo `E2E_REAL=1` e gira **solo a 1280 px** (si salta con una larghezza sotto 768 px); ogni esecuzione aggiunge attività al database di sviluppo. Solo Chromium è provato. Le pagine di accesso hanno i propri test (`auth.spec.ts`, `identity-pages.spec.ts`) con `GET /api/bff/session` e `/api/identity/*` intercettati. *Previsti, non presenti:* collegamento Strava simulato nel browser e pianificazione.
 - Il vecchio test del matching nel PoC (`matching.test.ts`) serve da riferimento per i casi da riprodurre lato server.

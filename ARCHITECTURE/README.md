@@ -12,7 +12,7 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
 | [03-data.md](03-data.md) | Database, schemi, serie temporali, migrazioni |
 | [04-frontend.md](04-frontend.md) | Frontend React, PWA, micro-frontend |
 | [05-infrastructure.md](05-infrastructure.md) | Contenitori (Docker/Podman), script di sviluppo (Aspire: ipotesi), CI, osservabilità |
-| [06-security.md](06-security.md) | Autenticazione, token, dati personali |
+| [06-security.md](06-security.md) | Autenticazione, sessione, CSRF, token, dati personali |
 | [07-integrations.md](07-integrations.md) | Strava, Zepp, FIT/GPX, Bryton |
 | [08-analytics.md](08-analytics.md) | Modello delle metriche e delle stime |
 | [adr/](adr/) | Registro delle decisioni, una per file |
@@ -26,7 +26,7 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
   - **Previsto**: fa parte del disegno ma non è stato realizzato (non c'è codice).
   - **[Ipotesi]**: scelta non ancora verificata né decisa, da confermare con un prototipo o con l'uso.
   - Ciò che è una scelta già presa è scritto al presente.
-- Prefissi nei documenti: **DEC-nnn** (decisione tecnica), **REQ-nnn** (requisito), **AC-nnn** (scenario di accettazione) e **Tnn** (task del piano) vengono dal registro di sviluppo dello scheletro, in `agents/pflow/features/walking-skeleton-import/` (`decisions.md`, `requirements.md`, `plan.md`, `context.md`).
+- Prefissi nei documenti: **DEC-nnn** (decisione tecnica), **REQ-nnn** (requisito), **AC-nnn** (scenario di accettazione) e **Tnn** (task del piano) vengono dai registri di sviluppo in `agents/pflow/features/` (`decisions.md`, `requirements.md`, `plan.md`, `context.md`): quello dello scheletro in `walking-skeleton-import/` e quello dell'autenticazione in `identity/` (DEC-001…DEC-022, REQ-001…031, AC-001…016, T01…T15).
 
 ## Decisioni prese
 
@@ -40,14 +40,18 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
 | [0006](adr/0006-contenitori-docker-podman.md) | Contenitori neutri tra Docker e Podman | Accettata |
 | [0007](adr/0007-micro-frontend.md) | Micro-frontend: non adottati all'inizio | Proposta |
 | [0008](adr/0008-frontend-responsivo-con-guscio-nativo.md) | Front-end responsivo con due layout, predisposto per un guscio nativo | Accettata |
+| [0009](adr/0009-autenticazione-identity-openiddict.md) | Autenticazione con `identity` (ASP.NET Core Identity + OpenIddict) e sessione BFF nel gateway | Accettata (2026-11-30) |
 
 ## Decisioni aperte
 
 - **Micro-frontend:** si parte con un'unica app modulare; la scelta va rivalutata quando la UI cresce (ADR 0007). Oggi c'è una sola feature (`activities`), quindi la scissione non è stata messa alla prova.
-- **Autenticazione:** identity interno (ASP.NET Core Identity + OpenIddict) o provider esterno; vedi [06-security.md](06-security.md).
 - **Libreria di grafici e mappe:** Recharts, visx o ECharts; MapLibre per le mappe. Da decidere dopo un prototipo.
-- **Modello multi-utente:** solo atleti singoli all'inizio; chi pianifica può essere un allenatore oppure l'atleta stesso (vedi [04-frontend.md](04-frontend.md)): il ruolo allenatore cambia i confini di `identity` e `training-plan`.
+- **Modello multi-utente:** solo atleti singoli all'inizio (`identity` non ha ruoli); chi pianifica può essere un allenatore oppure l'atleta stesso (vedi [04-frontend.md](04-frontend.md)): il ruolo allenatore cambia i confini di `identity` e `training-plan`.
 - **Guscio nativo e store:** Capacitor dopo lo scheletro (T21); per l'iPhone servono l'account Apple Developer e una compilazione su macchine macOS nel cloud; da decidere insieme alla pipeline (ADR 0008).
+
+### Chiusa dalla feature `identity` (2026-11-30)
+
+- **Autenticazione:** `identity` interno con ASP.NET Core Identity + OpenIddict, sessione BFF nel gateway, token JWT validati dai servizi, accesso con email e password e con Strava ([ADR 0009](adr/0009-autenticazione-identity-openiddict.md)). Restano aperti ruolo allenatore, verifica dell'email, reset della password, cancellazione dell'account e 2FA (limiti elencati nell'ADR).
 
 ### Chiuse dallo scheletro del sistema (2026-11-20)
 
@@ -64,9 +68,19 @@ Limiti e scelte rimandate, tutti ancora veri nel codice al 2026-11-20 (fonti: re
 - **Ordine tra punti allo stesso istante:** oggi per valori delle colonne e non quello del file (DEC-018); una colonna `seq` richiederebbe una migrazione. Il dettaglio filtra `activity_id` senza vincolo su `time`: da rivedere con molti chunk (salvare numero di punti, colonne presenti e intervallo di tempo nell'attività).
 - **Compressione, conservazione e aggregati continui** di TimescaleDB non sono configurati.
 - **Obbligatorietà dei campi nei contratti:** un `sport` o numeri obbligatori mancanti in `ActivityImported` diventano `run` e 0 senza segnalazione (serve `[JsonRequired]` o `RespectRequiredConstructorParameters` in `ContractJson`).
-- **Gateway:** la rotta verso `ingestion` è `/api/ingestion/{**remainder}` e quindi espone anche `/health/*` (e in `Development` `/openapi/v1.json`) di `ingestion`: restringerla a `/api/ingestion/uploads` è una scelta aperta; `AllowedHosts: "*"` in tutti i servizi (ferma il DNS rebinding se ristretto a `localhost;127.0.0.1`, ma non il CSRF); **CSRF** sull'upload in `Development` con identità fissa (`DisableAntiforgery()` esplicito, nessuna mitigazione oggi: servono un controllo di `Origin` e/o un token anti-falsificazione, oppure un'identità reale con token Bearer **[Ipotesi]**, vedi `06-security.md`); metodi HTTP non ristretti; nessuna prova con TLS o HTTP/2; il 413 di un file grande attraverso il gateway non è leggibile dal browser (il web controlla i 32 MiB prima di inviare).
+- **Gateway:** la rotta verso `ingestion` è `/api/ingestion/{**remainder}` e quindi espone anche `/health/*` (e in `Development` `/openapi/v1.json`) di `ingestion`: restringerla a `/api/ingestion/uploads` è una scelta aperta; `AllowedHosts: "*"` in tutti i servizi (ferma il DNS rebinding se ristretto a `localhost;127.0.0.1`, ancora aperto); **CSRF chiuso** dalla feature `identity`: sessione con cookie `HttpOnly`/`SameSite=Lax` e intestazione obbligatoria `X-Metrica-Csrf: 1` sui metodi non sicuri (l'endpoint di upload dichiara ancora `DisableAntiforgery()` perché legge il corpo a mano; la protezione è quella del gateway e del Bearer che i servizi richiedono; vedi `06-security.md`); metodi HTTP non ristretti; nessuna prova con TLS o HTTP/2; il 413 di un file grande attraverso il gateway non è leggibile dal browser (il web controlla i 32 MiB prima di inviare).
 - **Upload:** nessun limite di concorrenza (circa 3 volte la dimensione del file in memoria per richiesta: valutare `Upload:MaxConcurrent` con 503 prima di aprire il servizio a più utenti); nessun tetto di tempo complessivo sulla lettura del corpo; un parser che ignora il token continua in background dopo il 422.
 - **Messaggistica:** nessuno strumento di reinvio dalla DLQ, nessuna pulizia dell'inbox, nessun parcheggio automatico nell'outbox dei messaggi che falliscono sempre; la correlazione (`correlationId` nei log del consumatore, contesto di traccia nella busta) non è propagata.
 - **Errore durante il `COPY`** (lascia la transazione da annullare, lo fa il consumatore) e **valori NaN/∞** accettati da `StreamWriter` solo nelle colonne di valori (gli scarti di tempo non finiti sono rifiutati da `StreamWriter.TimeTicks`); `ActivityImportedValidation` li rifiuta prima, con invio dell'evento in DLQ.
 - **Immagini non fissate:** `timescale/timescaledb:latest-pg16` e `nats:2` (DEC-013): una nuova versione può cambiare il comportamento dei test.
 - **Podman** non provato (compose e script di sviluppo, ADR 0006); **migrazioni in produzione**: nessun processo dedicato di applicazione.
+
+### Emerse da `identity` (aperte)
+
+Limiti e scelte rimandate dell'autenticazione, tutti veri nel codice al 2026-11-30 (dettagli in [ADR 0009](adr/0009-autenticazione-identity-openiddict.md) e nei README di `identity` e `gateway`):
+
+- **Sessioni in memoria nel gateway:** un riavvio disconnette gli utenti; con più istanze serve uno store condiviso.
+- **Access token non revocabili fino alla scadenza** (10 minuti predefiniti, massimo configurabile 15, più 30 s di tolleranza).
+- **Ruolo allenatore, verifica dell'email, reset della password, cancellazione dell'account (`UserDeleted`) e 2FA** non esistono.
+- **Strava:** token salvati cifrati ma non rinnovati né usati (nessun connettore); lo scope concesso non è verificato; risposta del token assunta dalla documentazione; applicazione limitata al proprietario finché Strava non la approva.
+- **Tabelle `oidc_*`** senza potatura; `/connect/token` e `/connect/revocation` senza limite di richieste proprio; `AllowedHosts` ancora `*`; canale interno http solo su loopback (con `identity` su un'altra macchina serve TLS).

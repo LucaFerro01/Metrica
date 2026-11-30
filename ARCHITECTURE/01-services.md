@@ -10,8 +10,8 @@ La colonna *Stato* dice che cosa esiste nel repository (vocabolario *Implementat
 
 | Servizio | Stato | Possiede | Pubblica | Consuma |
 |---|---|---|---|---|
-| `gateway` | **Implementato** nello scheletro (YARP; instradamento di `ingestion` e `activities`) | Nulla (nessun dato) | — | — |
-| `identity` | Previsto (solo README) | Utenti, credenziali, sessioni, collegamenti OAuth | `UserRegistered`, `ConnectionLinked`, `ConnectionRevoked`, `UserDeleted` | — |
+| `gateway` | **Implementato** (YARP; instradamento di `identity`, `ingestion` e `activities`; BFF con sessione in memoria, token ai servizi, intestazione anti-CSRF) | Nulla (nessun dato; le sessioni sono in memoria) | — | — |
+| `identity` | **Implementato in parte**: registrazione, accesso, profilo e cambio password con email e password; accesso e collegamento con Strava; server OAuth/OIDC (OpenIddict); mancano ruolo allenatore, verifica email, reset, cancellazione dell'account e 2FA | Utenti, credenziali, autorizzazioni e token OIDC, collegamenti Strava (token cifrati) in `identity`, `outbox` | `UserRegistered`, `ConnectionLinked`, `ConnectionRevoked` (implementati); `UserDeleted` (previsto) | — |
 | `ingestion` | **Implementato in parte**: upload e parsing di file GPX/FIT; mancano connettori Strava e Zepp, webhook, coda di lavoro per fonte | Registro dei caricamenti (`uploads`, deduplicazione per contenuto), `outbox`; i file grezzi **non** sono conservati | `ActivityImported` (implementato) | `ConnectionLinked`, `ConnectionRevoked`, `UserDeleted` (previsti, non implementati) |
 | `activities` | **Implementato in parte**: consumo di `ActivityImported`, API di lettura; mancano correzioni manuali e pubblicazione di eventi | Attività, giri e stream (hypertable) in `activities`, `inbox` | `ActivityStored`, `ActivityUpdated`, `ActivityDeleted` (previsti, non implementati) | `ActivityImported` (implementato); `UserDeleted` (previsto) |
 | `analytics` | Previsto (solo README) | Profilo fisiologico, zone, metriche derivate, riepiloghi | `MetricsUpdated`, `ThresholdsChanged` | `ActivityStored`, `ActivityUpdated`, `ActivityDeleted`, `UserDeleted` |
@@ -19,35 +19,42 @@ La colonna *Stato* dice che cosa esiste nel repository (vocabolario *Implementat
 
 ## Progetti nel repository
 
-Ogni servizio è **un solo progetto** `Metrica.<Servizio>` in `src/services/<servizio>/src/`, con i test in `src/services/<servizio>/tests/Metrica.<Servizio>.Tests/` (DEC-004). Tutti hanno target `net10.0` e stanno nella solution `Metrica.slnx` alla radice, con versioni dei pacchetti centralizzate in `Directory.Packages.props`. I servizi `identity`, `analytics` e `training-plan` hanno per ora solo la cartella con il README (nessun progetto .NET né migrazione); lo script di init del database ne crea già ruolo e schema e `EVENTS` ne riserva il prefisso dei subject.
+Ogni servizio è **un solo progetto** `Metrica.<Servizio>` in `src/services/<servizio>/src/`, con i test in `src/services/<servizio>/tests/Metrica.<Servizio>.Tests/` (DEC-004). Tutti hanno target `net10.0` e stanno nella solution `Metrica.slnx` alla radice, con versioni dei pacchetti centralizzate in `Directory.Packages.props`. I servizi `analytics` e `training-plan` hanno per ora solo la cartella con il README (nessun progetto .NET né migrazione); lo script di init del database ne crea già ruolo e schema e `EVENTS` ne riserva il prefisso dei subject. `identity` ha il progetto `Metrica.Identity` (host su `127.0.0.1:5083`) e la migrazione `InitialIdentitySchema`.
 
 Progetti **condivisi** (DEC-001, DEC-004), gli unici codici che più servizi possono usare:
 
 | Progetto | Cartella | Contenuto | Dipende da |
 |---|---|---|---|
-| `Metrica.Contracts` | `src/shared/contracts/` | Solo definizioni: busta `EventEnvelope<T>`, `ActivityImported` (v1), `StreamColumns`, `Sport`, nomi di eventi, subject e stream (`EventNames`), `StreamLimits`, `ContractJson.Options` | niente |
-| `Metrica.ServiceDefaults` | `src/shared/ServiceDefaults/` | `/health/live` e `/health/ready`, logging JSON con `correlationId`, OpenTelemetry (esportazione OTLP solo con un endpoint configurato), identità di sviluppo `AddDevelopmentIdentity` e `GetUserId` rigido | niente di interno |
+| `Metrica.Contracts` | `src/shared/contracts/` | Solo definizioni: busta `EventEnvelope<T>`, `ActivityImported` (v1), eventi di `identity` (`UserRegistered`, `ConnectionLinked`, `ConnectionRevoked`), `ApiAudiences`, `StreamColumns`, `Sport`, nomi di eventi, subject e stream (`EventNames`), `StreamLimits`, `ContractJson.Options` | niente |
+| `Metrica.ServiceDefaults` | `src/shared/ServiceDefaults/` | `/health/live` e `/health/ready`, logging JSON con `correlationId`, OpenTelemetry (esportazione OTLP solo con un endpoint configurato), `AddServiceAuthentication` (validazione dei JWT di `identity` con `AuthOptions` e `JwksConfigurationManager`; identità fissa `Dev:UserId` solo se esplicita in `Development`) e `GetUserId` rigido | niente di interno |
 | `Metrica.Messaging` | `src/shared/Messaging/` | Solo infrastruttura (nessuna logica di dominio): client e stream NATS, outbox con relay, inbox e consumatore con retry e DLQ (vedi [02-communication.md](02-communication.md)) | `contracts` (nessuna dipendenza da un servizio né da `ServiceDefaults`) |
 
-`gateway` dipende solo da `ServiceDefaults` (e da `Yarp.ReverseProxy`: nessun database, nessun NATS); `ingestion` e `activities` da tutti e tre. Test condivisi in `tests/`: `Metrica.TestInfrastructure` (fixture Testcontainers per TimescaleDB e NATS, DEC-013), i suoi test e `Metrica.IntegrationTests` (i tre servizi veri in processo con contenitori reali).
+`gateway` dipende solo da `ServiceDefaults` (e da `Yarp.ReverseProxy` e dal client OpenID Connect di ASP.NET Core: nessun database, nessun NATS, nessun EF); `ingestion`, `activities` e `identity` da tutti e tre. Test condivisi in `tests/`: `Metrica.TestInfrastructure` (fixture Testcontainers per TimescaleDB e NATS, DEC-013; `TestTokenIssuer`, `TestJwksServer`, `TestStravaServer` e `ManualTimeProvider` per i test di autenticazione), i suoi test e `Metrica.IntegrationTests` (i quattro servizi veri in processo con contenitori reali, un browser simulato con cookie e un finto Strava).
 
 ## gateway
 
 Stato: **implementato** (YARP 2.3.0, [README](../src/services/gateway/README.md)).
 
-- Reverse proxy **YARP**: instrada `/api/ingestion/{...}` verso `ingestion` e `/api/activities/{...}` verso `activities` (una rotta per servizio, ogni altro percorso è 404 dal gateway).
-- Confine di sicurezza sull'identità: toglie le intestazioni di identità (`X-User-Id` e simili) e il parametro `userId` dal client; non aggiunge mai identità (REQ-021).
+- Reverse proxy **YARP**: instrada `/api/identity/{...}` verso `identity` (senza sessione, prefisso tolto), `/api/ingestion/{...}` verso `ingestion` e `/api/activities/{...}` verso `activities` (una rotta per servizio, ogni altro percorso è 404 dal gateway).
+- **BFF** ([ADR 0009](adr/0009-autenticazione-identity-openiddict.md)): è il client OIDC riservato `metrica-gateway` di `identity`. Endpoint `/api/bff/login`, `/signin-oidc`, `/logout`, `/session`; tiene access e refresh token in una cache **in memoria** indicizzata da un id casuale e al browser dà solo il cookie `metrica.session` (`HttpOnly`, `SameSite=Lax`). Un riavvio disconnette gli utenti.
+- **Rotte protette:** `ingestion` e `activities` richiedono la sessione (401 a corpo vuoto senza) e ricevono `Authorization: Bearer` dalla sessione; `Authorization` e cookie del client non arrivano mai ai servizi (`CredentialBoundary`). Verso `identity` passano solo i cookie ammessi.
+- **CSRF chiuso:** ogni metodo non sicuro verso `/api/*` senza `X-Metrica-Csrf: 1` riceve 403, prima di ogni altro controllo (DEC-011).
+- Confine di sicurezza sull'identità: toglie le intestazioni di identità (`X-User-Id` e simili) e il parametro `userId` dal client; non aggiunge mai identità se non il Bearer della sessione (REQ-021).
 - Limite del corpo delle richieste (32 MiB più 1 MiB di overhead multipart) con corpo in streaming.
-- **Previsti, non implementati:** validazione dei token e passaggio dell'identità dell'utente ai servizi a valle, rate limiting, CORS (necessario per il guscio nativo, ADR 0008), endpoint pubblico per i webhook di Strava inoltrato a `ingestion`.
+- **Previsti, non implementati:** rate limiting, CORS (necessario per il guscio nativo, ADR 0008), endpoint pubblico per i webhook di Strava inoltrato a `ingestion`, store di sessione condiviso per più istanze.
 - Non contiene logica di business né database.
 
 ## identity
 
-- Registrazione e accesso. Metodo principale: accesso con Strava; email e password come alternativa **[Ipotesi]**.
-- Emette token di accesso brevi e token di refresh.
-- Conserva, cifrati, i token OAuth dei servizi esterni collegati (Strava, Zepp).
-- Gestisce esportazione e cancellazione dei dati dell'utente, coordinando gli altri servizi con `UserDeleted`.
-- Dettagli in [06-security.md](06-security.md).
+Stato: **implementato in parte** (ASP.NET Core Identity + OpenIddict 7.9, [README](../src/services/identity/README.md), [ADR 0009](adr/0009-autenticazione-identity-openiddict.md)).
+
+- Registrazione e accesso con **email e password** (`/account/*`) e con **Strava** (`/external/strava/*`, account creato al primo accesso, senza email né password). Cambio password, profilo base (nome visualizzato), aggiunta di email e password a un account nato da Strava, collegamento e scollegamento di Strava.
+- **Server OAuth/OIDC** (`/connect/*`, `/.well-known/*`): codice con PKCE `S256`, access token JWT RS256 da 10 minuti e refresh token da 14 giorni con rotazione e revoca al riuso. L'unico client è `metrica-gateway`. Le chiavi pubbliche si leggono da `/.well-known/jwks`.
+- Conserva, **cifrati** con AES-256-GCM, i token OAuth di Strava (`strava_connections`); li salva ma non li rinnova né li usa ancora. Zepp non esiste.
+- Pubblica con outbox `UserRegistered` (`method` = `password` o `strava`), `ConnectionLinked` e `ConnectionRevoked`; nessun consumatore oggi.
+- Blocco dopo 5 tentativi falliti per 15 minuti, limite di richieste per indirizzo e per endpoint.
+- **Non realizzati:** esportazione e cancellazione dei dati (`UserDeleted`), ruolo allenatore, verifica dell'email, reset della password, 2FA.
+- Dettagli in [06-security.md](06-security.md) e [03-data.md](03-data.md).
 
 ## ingestion
 
@@ -87,7 +94,7 @@ Stato: **implementato in parte** ([README](../src/services/activities/README.md)
 
 ## Struttura interna di un servizio
 
-Struttura minima e uniforme **[Ipotesi]**. Nello scheletro i tre servizi implementati sono **un solo progetto ciascuno** (DEC-004, vedi *Progetti nel repository*): la divisione in quattro progetti non è stata adottata perché la logica di dominio è ancora poca. Il disegno seguente resta l'obiettivo per quando ce ne sarà abbastanza:
+Struttura minima e uniforme **[Ipotesi]**. Oggi i quattro servizi implementati sono **un solo progetto ciascuno** (DEC-004, vedi *Progetti nel repository*): la divisione in quattro progetti non è stata adottata perché la logica di dominio è ancora poca. Il disegno seguente resta l'obiettivo per quando ce ne sarà abbastanza:
 
 ```text
 <servizio>/
