@@ -486,7 +486,7 @@ Registrate in `decisions.md`; i task citano i `DEC-*` da cui dipendono.
 
 ### T14: Avvio locale con identity e guida
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-001, REQ-013, REQ-016, REQ-017, REQ-029; AC-015; DEC-004, DEC-008, DEC-009
 **Depends on:** T03, T06, T07, T09
 **Tier:** standard — script e documentazione con prova diretta.

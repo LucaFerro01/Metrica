@@ -5,15 +5,18 @@
 .DESCRIPTION
     Avvia con un solo comando (DEC-009):
       1. l'infrastruttura (PostgreSQL/TimescaleDB e NATS) con "compose -f deploy/compose.yaml up -d";
-      2. la compilazione, una volta sola e in sequenza, di ingestion, activities e gateway;
-      3. i tre servizi, uno alla volta, con "dotnet run --no-build" in ambiente Development;
+      2. la compilazione, una volta sola e in sequenza, di identity, ingestion, activities e gateway;
+      3. i quattro servizi, uno alla volta (identity per primo, il gateway per ultimo: ha bisogno di identity
+         in salute), con "dotnet run --no-build" in ambiente Development;
       4. il web (Vite) su http://localhost:5173.
     Resta in primo piano: Ctrl+C ferma i servizi e il web (l'infrastruttura resta attiva).
     Funziona da qualsiasi cartella di lavoro. Su Linux, macOS o Git Bash usa scripts/dev.sh
     (stessa interfaccia e stessi messaggi).
 
     Non espone nulla sulla rete: i servizi ascoltano su 127.0.0.1, il gateway e il web su localhost.
-    Il dev server NON si avvia mai con --host: i servizi usano un'identità di sviluppo fissa (DEC-006).
+    Il dev server NON si avvia mai con --host: l'origine pubblica è http://localhost:5173 (DEC-017) e i cookie
+    di sessione valgono solo per quella. Gli script non impostano più Dev:UserId (identità fissa): ingestion e
+    activities validano i token di identity; l'identità fissa si attiva solo a mano (vedi docs/getting-started.md).
 
 .PARAMETER NoInfra
     Non avvia l'infrastruttura: PostgreSQL e NATS devono essere già attivi.
@@ -49,23 +52,24 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 
 # ----------------------------------------------------------------------------------------------
-# Costanti (porte e indirizzi di DEC-009; identità di sviluppo di DEC-006)
+# Costanti (porte e indirizzi di DEC-009; origine pubblica di DEC-017)
 # ----------------------------------------------------------------------------------------------
 $RepoRoot    = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $ComposeFile = Join-Path $RepoRoot 'deploy\compose.yaml'
 $LogDir      = Join-Path $RepoRoot '.dev-logs'
 $PidFile     = Join-Path $LogDir 'pids'
 $WebDir      = Join-Path $RepoRoot 'src\web'
-$DevUserId   = '00000000-0000-4000-8000-000000000001'   # lo stesso di appsettings.Development.json
 
+# L'ordine è quello di avvio: identity prima di tutti (il gateway, che parte per ultimo, ha bisogno di identity).
 $Services = @(
+    @{ Nome = 'identity';   Csproj = 'src\services\identity\src\Metrica.Identity\Metrica.Identity.csproj';          Health = 'http://127.0.0.1:5083/health/live' },
     @{ Nome = 'ingestion';  Csproj = 'src\services\ingestion\src\Metrica.Ingestion\Metrica.Ingestion.csproj';   Health = 'http://127.0.0.1:5081/health/live' },
     @{ Nome = 'activities'; Csproj = 'src\services\activities\src\Metrica.Activities\Metrica.Activities.csproj'; Health = 'http://127.0.0.1:5082/health/live' },
     @{ Nome = 'gateway';    Csproj = 'src\services\gateway\src\Metrica.Gateway\Metrica.Gateway.csproj';          Health = 'http://localhost:5080/health/live' }
 )
 $WebUrl      = 'http://localhost:5173'
 $NatsHealth  = 'http://127.0.0.1:8222/healthz'
-$AppPorts    = @(5080, 5081, 5082, 5173)
+$AppPorts    = @(5080, 5081, 5082, 5083, 5173)
 $InfraPorts  = @(4222, 5432, 8222)
 
 # ----------------------------------------------------------------------------------------------
@@ -81,7 +85,7 @@ function Show-Help {
     @'
 Uso: scripts\dev.ps1 [opzioni]
 
-Avvia l'infrastruttura (PostgreSQL e NATS), compila ingestion, activities e gateway,
+Avvia l'infrastruttura (PostgreSQL e NATS), compila identity, ingestion, activities e gateway,
 li avvia in sviluppo e avvia il web su http://localhost:5173. Resta in primo piano:
 Ctrl+C ferma i servizi e il web (l'infrastruttura resta attiva).
 
@@ -388,7 +392,7 @@ function Show-RemainingListeners {
         if ($null -ne $l) { $busy += $l }
     }
     foreach ($b in $busy) { Write-Warn "La porta $($b.Porta) è ancora occupata da $($b.Nome) (PID $($b.ProcId)): non è stata avviata da questo script." }
-    if ($busy.Count -eq 0) { Write-Ok 'Nessuna delle porte 5080-5082 e 5173 è in ascolto.' }
+    if ($busy.Count -eq 0) { Write-Ok 'Nessuna delle porte 5080-5083 e 5173 è in ascolto.' }
 }
 
 function Invoke-StopMode {
@@ -511,7 +515,8 @@ function Start-Everything {
     }
     Write-Ok 'Compilazione completata'
 
-    $envDev = @{ ASPNETCORE_ENVIRONMENT = 'Development'; Dev__UserId = $DevUserId }
+    # Nessun Dev__UserId: i servizi validano i token di identity. L'identità fissa resta una scelta esplicita (guida).
+    $envDev = @{ ASPNETCORE_ENVIRONMENT = 'Development' }
     foreach ($s in $Services) {
         Write-Info "Avvio di $($s.Nome)..."
         $cmd = "`"$dotnet`" run --no-build --no-launch-profile --project `"$(Join-Path $RepoRoot $s.Csproj)`""
@@ -549,7 +554,8 @@ function Show-Summary {
     Write-Host ''
     Write-Ok 'Tutto avviato.'
     if (-not $NoWeb) { Write-Host "  Web:         $WebUrl   (apri questo indirizzo; /api è inoltrato al gateway)" }
-    Write-Host '  Gateway:     http://localhost:5080   (POST /api/ingestion/uploads, GET /api/activities)'
+    Write-Host '  Gateway:     http://localhost:5080   (/api/bff, /api/identity, /api/ingestion, /api/activities)'
+    Write-Host '  Identity:    http://127.0.0.1:5083'
     Write-Host '  Ingestion:   http://127.0.0.1:5081'
     Write-Host '  Activities:  http://127.0.0.1:5082'
     Write-Host '  NATS:        nats://127.0.0.1:4222   (monitor http://127.0.0.1:8222)'
@@ -599,7 +605,7 @@ try {
     Test-Prerequisites (-not $NoInfra) (-not $NoWeb)
 
     $ports = @($AppPorts)
-    if ($NoWeb) { $ports = @(5080, 5081, 5082) }
+    if ($NoWeb) { $ports = @(5080, 5081, 5082, 5083) }
     Assert-PortsFree $ports 'Chiudi i processi che le occupano (o fermali con scripts\dev.ps1 -Stop se li ha avviati questo script) e riprova.'
 
     if ($NoInfra) {
