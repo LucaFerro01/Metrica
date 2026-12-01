@@ -115,8 +115,8 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
 
         var registrations = host.Services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
 
-        // Database e client del gateway registrato (T06): niente NATS.
-        Assert.Equal(["database", "gateway-client"], registrations.Select(r => r.Name).Order(StringComparer.Ordinal));
+        // Database, client del gateway registrato (T06) e client di ingestion registrato se configurato (strava-sync T03): niente NATS.
+        Assert.Equal(["database", "gateway-client", "ingestion-client"], registrations.Select(r => r.Name).Order(StringComparer.Ordinal));
         Assert.All(registrations, r => Assert.Contains(ServiceDefaultsExtensions.ReadyTag, r.Tags));
     }
 
@@ -134,7 +134,8 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
             .ToList();
 
         // T05: gli endpoint degli account; T06: authorize, token e logout (revoca, discovery e JWKS sono middleware di OpenIddict,
-        // non endpoint); T07: /external (il ritorno da Strava e' del gestore OAuth, non un endpoint).
+        // non endpoint); T07: /external (il ritorno da Strava e' del gestore OAuth, non un endpoint); strava-sync T03: /internal/strava
+        // (canale interno verso ingestion, solo con il token di servizio).
         Assert.Equal(
             [
                 "/account/credentials",
@@ -153,6 +154,9 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
                 "/external/strava/start",
                 "/health/live",
                 "/health/ready",
+                "/internal/strava/athletes/{athleteId}",
+                "/internal/strava/deauthorized",
+                "/internal/strava/tokens",
                 "/openapi/{documentName}.json",
             ],
             routes);
@@ -173,7 +177,7 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task Production_DoesNotServeOpenApi_DoesNotApplyMigrations_AndExposesOnlyHealthTheAccountAndTheOidcEndpoints()
+    public async Task Production_DoesNotServeOpenApi_DoesNotApplyMigrations_AndExposesOnlyHealthTheAccountTheOidcAndTheInternalEndpoints()
     {
         // Schema di servizio presente ma vuoto: se le migrazioni girassero fuori da Development creerebbero le tabelle.
         await using var database = await TemporaryDatabase.CreateAsync(db);
@@ -205,6 +209,9 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
                 "/external/strava/start",
                 "/health/live",
                 "/health/ready",
+                "/internal/strava/athletes/{athleteId}",
+                "/internal/strava/deauthorized",
+                "/internal/strava/tokens",
             ],
             routes);
     }

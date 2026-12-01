@@ -117,7 +117,8 @@ public sealed class IdentityEventsTests
     {
         Assert.Equal("metrica-ingestion", ApiAudiences.Ingestion);
         Assert.Equal("metrica-activities", ApiAudiences.Activities);
-        Assert.NotEqual(ApiAudiences.Ingestion, ApiAudiences.Activities);
+        Assert.Equal("metrica-identity", ApiAudiences.Identity);
+        Assert.Equal(3, new[] { ApiAudiences.Ingestion, ApiAudiences.Activities, ApiAudiences.Identity }.Distinct().Count());
     }
 
     // Stessa regola di Outbox.Add in Metrica.Messaging: prefisso di un pattern "x.>" seguito da almeno un carattere.

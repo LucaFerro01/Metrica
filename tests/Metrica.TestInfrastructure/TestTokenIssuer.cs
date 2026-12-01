@@ -144,6 +144,93 @@ public sealed class TestTokenIssuer : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(audience);
 
+        var claims = new Dictionary<string, object>();
+        switch (defect)
+        {
+            case TokenDefect.NonUuidSubject:
+                claims["sub"] = "non-un-uuid";
+                break;
+            case TokenDefect.DuplicateSubject:
+                claims["sub"] = new[] { userId.ToString(), Guid.NewGuid().ToString() };
+                break;
+            case TokenDefect.EmptyGuidSubject:
+                claims["sub"] = Guid.Empty.ToString();
+                break;
+            case TokenDefect.MissingSubject:
+                break;
+            default:
+                claims["sub"] = userId.ToString();
+                break;
+        }
+
+        if (name is not null)
+        {
+            claims["name"] = name;
+        }
+
+        return Build(
+            claims,
+            () => Create(Guid.NewGuid(), audience, lifetime, TokenDefect.None, name, now, omitKeyId: omitKeyId),
+            audience,
+            lifetime,
+            defect,
+            now,
+            audienceAsArray,
+            omitKeyId);
+    }
+
+    /// <summary>
+    /// Crea un access token di SERVIZIO (grant <c>client_credentials</c>) per il client <paramref name="clientId"/> destinato a
+    /// <paramref name="audience"/>: <c>sub</c> e <c>client_id</c> sono l'identificativo del client (come i token di OpenIddict), nessun
+    /// <c>name</c>. Con <paramref name="subject"/> il <c>sub</c> e' un altro valore (per esempio l'id di un utente). I difetti
+    /// sono quelli di <see cref="Create"/> tranne quelli del <c>sub</c> utente (qui ignorati: usare <paramref name="subject"/>).
+    /// </summary>
+    public string CreateService(
+        string clientId,
+        string audience,
+        TimeSpan? lifetime = null,
+        TokenDefect defect = TokenDefect.None,
+        DateTimeOffset? now = null,
+        string? subject = null,
+        bool audienceAsArray = false,
+        bool omitKeyId = false,
+        string scope = "identity-internal")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(clientId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(audience);
+
+        var claims = new Dictionary<string, object>
+        {
+            ["sub"] = subject ?? clientId,
+            ["client_id"] = clientId,
+            ["scope"] = scope,
+        };
+        if (defect is TokenDefect.NonUuidSubject or TokenDefect.DuplicateSubject or TokenDefect.EmptyGuidSubject or TokenDefect.MissingSubject)
+        {
+            defect = TokenDefect.None;
+        }
+
+        return Build(
+            claims,
+            () => CreateService(clientId + "-altro", audience, lifetime, TokenDefect.None, now, omitKeyId: omitKeyId),
+            audience,
+            lifetime,
+            defect,
+            now,
+            audienceAsArray,
+            omitKeyId);
+    }
+
+    private string Build(
+        Dictionary<string, object> identityClaims,
+        Func<string> tamperSource,
+        string audience,
+        TimeSpan? lifetime,
+        TokenDefect defect,
+        DateTimeOffset? now,
+        bool audienceAsArray,
+        bool omitKeyId)
+    {
         var issuedAt = now ?? DateTimeOffset.UtcNow;
         var expires = issuedAt + (lifetime ?? DefaultLifetime);
         var notBefore = issuedAt;
@@ -174,27 +261,9 @@ public sealed class TestTokenIssuer : IDisposable
         {
             ["jti"] = Guid.NewGuid().ToString("N"),
         };
-        if (name is not null)
+        foreach (var (key, value) in identityClaims)
         {
-            claims["name"] = name;
-        }
-
-        switch (defect)
-        {
-            case TokenDefect.NonUuidSubject:
-                claims["sub"] = "non-un-uuid";
-                break;
-            case TokenDefect.DuplicateSubject:
-                claims["sub"] = new[] { userId.ToString(), Guid.NewGuid().ToString() };
-                break;
-            case TokenDefect.EmptyGuidSubject:
-                claims["sub"] = Guid.Empty.ToString();
-                break;
-            case TokenDefect.MissingSubject:
-                break;
-            default:
-                claims["sub"] = userId.ToString();
-                break;
+            claims[key] = value;
         }
 
         var descriptor = new SecurityTokenDescriptor
@@ -262,7 +331,7 @@ public sealed class TestTokenIssuer : IDisposable
             case TokenDefect.TamperedPayload:
             {
                 var parts = CreateSigned(descriptor).Split('.');
-                var other = Create(Guid.NewGuid(), audience, lifetime, TokenDefect.None, name, now, omitKeyId: omitKeyId).Split('.');
+                var other = tamperSource().Split('.');
                 return $"{parts[0]}.{other[1]}.{parts[2]}";
             }
 

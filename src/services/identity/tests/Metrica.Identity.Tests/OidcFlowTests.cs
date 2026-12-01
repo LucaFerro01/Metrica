@@ -398,7 +398,7 @@ public sealed class OidcFlowTests(TimescaleFixture db, NatsFixture nats)
     {
         await using var system = Start(db, nats);
 
-        foreach (var grant in new[] { "client_credentials", "password", "implicit" })
+        foreach (var grant in new[] { "password", "implicit", "urn:ietf:params:oauth:grant-type:device_code" })
         {
             var reply = await OidcFlow.TokenRequestAsync(system.Client.NewSession(), new Dictionary<string, string>
             {
@@ -415,10 +415,27 @@ public sealed class OidcFlowTests(TimescaleFixture db, NatsFixture nats)
         }
     }
 
+    [Fact]
+    public async Task TokenEndpoint_ClientCredentials_IsEnabledOnTheServer_ButNotAllowedForTheGatewayClient()
+    {
+        await using var system = Start(db, nats);
+
+        var reply = await OidcFlow.TokenRequestAsync(system.Client.NewSession(), new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials",
+            ["client_id"] = OidcTestValues.ClientId,
+            ["client_secret"] = OidcTestValues.ClientSecret,
+        });
+
+        Assert.Equal(400, reply.Code);
+        Assert.Equal("unauthorized_client", reply.Json().GetProperty("error").GetString());
+        Assert.False(reply.Json().TryGetProperty("access_token", out _));
+    }
+
     // ------------------------------------------------------------------------------------------ discovery e chiavi
 
     [Fact]
-    public async Task Discovery_PublishesTheConfiguredIssuer_OnlyTheCodeAndRefreshFlows_AndS256()
+    public async Task Discovery_PublishesTheConfiguredIssuer_TheCodeRefreshAndClientCredentialsFlows_AndS256()
     {
         await using var system = Start(db, nats);
 
@@ -428,7 +445,7 @@ public sealed class OidcFlowTests(TimescaleFixture db, NatsFixture nats)
         var document = reply.Json();
         Assert.Equal(OidcTestValues.Issuer, document.GetProperty("issuer").GetString());
         Assert.Equal(
-            ["authorization_code", "refresh_token"],
+            ["authorization_code", "client_credentials", "refresh_token"],
             Strings(document, "grant_types_supported").Order(StringComparer.Ordinal));
         Assert.Equal(["code"], Strings(document, "response_types_supported"));
         Assert.Equal(["S256"], Strings(document, "code_challenge_methods_supported"));

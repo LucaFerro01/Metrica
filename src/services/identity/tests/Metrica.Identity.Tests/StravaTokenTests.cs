@@ -299,6 +299,25 @@ public sealed class StravaTokenTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
+    public async Task SignIn_OfAnAthleteWhoseConnectionRowIsMissing_RecreatesTheRow_AndPublishesConnectionLinked()
+    {
+        var athlete = TestStravaServer.NewAthlete();
+        await using var system = await StravaSystem.StartAsync(db, nats, athlete: athlete);
+        var (userId, _, _) = await system.SignInAsync();
+        Assert.Equal(1, await LinkedEventsAsync(system, userId));
+        // Il login esiste ma la riga dei token manca (stato anomalo, quasi irraggiungibile): la sincronizzazione deve ripartire.
+        await AccountsDb.ExecuteAsync(
+            system.AdminConnectionString, "DELETE FROM identity.strava_connections WHERE user_id = @id", ("id", userId));
+
+        var flow = await system.RunAsync(system.NewBrowser(), "/external/strava/start");
+
+        Assert.Equal(302, flow.Callback?.Code);
+        Assert.Equal("active", await StatusAsync(system, userId));
+        Assert.Equal(2, await LinkedEventsAsync(system, userId));
+        Assert.IsType<StravaTokenResult.Success>(await GetAsync(system, userId));
+    }
+
+    [Fact]
     public async Task TwoConcurrentRelinks_OfABrokenConnection_PublishConnectionLinkedOnce()
     {
         var athlete = TestStravaServer.NewAthlete();

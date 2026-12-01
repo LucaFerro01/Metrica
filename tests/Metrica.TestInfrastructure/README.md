@@ -80,6 +80,11 @@ genera una chiave RSA effimera, oppure usa una chiave PEM scelta dal test (`new 
   duplicato, assente o vuoto, `typ` `JWT` invece di `at+jwt` (`WrongType`), senza `typ` (`MissingType`), altra chiave con il `kid`
   vero (`ForgedKeyId`)). `audienceAsArray` mette `aud` come array con un'altra audience e quella richiesta (token valido);
   `omitKeyId` toglie `kid` dall'intestazione. `JwksJson` e `JwksJsonFor(...)` danno il documento delle chiavi pubbliche.
+- `TestTokenIssuer.CreateService(clientId, audience, lifetime, defect, now, subject, audienceAsArray, omitKeyId)` (strava-sync T03):
+  token di **servizio** (`client_credentials`) come quelli di OpenIddict: `sub` e `client_id` = `clientId` (con `subject` il `sub`
+  è un altro valore, per esempio l'id di un utente), nessun `name`; stessi difetti di `Create` tranne quelli del `sub` utente
+  (ignorati). Attenzione: IdentityModel mette in cache i provider di firma per `kid`: due `TestTokenIssuer` con la stessa chiave
+  PEM e uno già eliminato fanno trovare al secondo la chiave RSA eliminata; con una chiave PEM fissa usare un solo emittente per processo.
 - `TestJwksServer.StartAsync(keys)`: serve `/.well-known/jwks` su una porta fissa (`BaseAddress` = `Auth:BackchannelAddress`);
   `RequestCount`, `UseKeys(...)` (rotazione), `UseRawJson(...)`, `Behavior` (500, JSON non valido, insieme vuoto, nessuna
   risposta, `Redirect` = 302 verso `/redirected` che serve un documento valido, `Oversized` = documento valido seguito da oltre

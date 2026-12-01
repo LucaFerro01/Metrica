@@ -233,7 +233,10 @@ internal sealed class StravaAccounts(
         var connection = await db.StravaConnections.SingleOrDefaultAsync(c => c.UserId == userId, ct);
         if (connection is null)
         {
+            // Riga mancante (login senza token, stato anomalo): e' un collegamento NUOVO a tutti gli effetti, quindi l'evento che
+            // riavvia la sincronizzazione (come in LinkAsync).
             db.StravaConnections.Add(NewConnection(userId, grant, now));
+            AddEvent(EventNames.ConnectionLinkedSubject, EventNames.ConnectionLinked, now, userId, correlationId, new ConnectionLinked(ConnectionProviders.Strava));
         }
         else
         {

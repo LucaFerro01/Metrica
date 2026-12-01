@@ -200,6 +200,54 @@ internal sealed class StravaTokenService(
     }
 
     /// <summary>
+    /// Revoca notificata da Strava (DEC-019): la connessione dell'atleta diventa <see cref="StravaConnectionStatus.ReauthRequired"/> e i
+    /// suoi token cifrati si CANCELLANO (colonne vuote: non servono piu' e un'autorizzazione revocata non deve lasciarne). Idempotente.
+    /// Restituisce <c>false</c> se nessun utente ha collegato l'atleta. Il blocco dei token e' l'ULTIMO (qui l'unico): un rinnovo in corso
+    /// finisce prima e questa operazione vince; un ricollegamento che arriva dopo ripristina tutto e pubblica <c>ConnectionLinked</c>.
+    /// Non pubblica eventi (la revoca la conosce gia' chi chiama) e non registra nulla: nessun id utente o atleta in un log.
+    /// </summary>
+    public async Task<bool> DeauthorizeAsync(long athleteId, CancellationToken ct)
+    {
+        // L'utente si ricava prima (per sapere quale blocco prendere) e si ricontrolla dopo il blocco: se nel frattempo l'atleta e'
+        // passato a un altro utente (scollegamento e nuovo collegamento) si riparte con il blocco giusto.
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            db.ChangeTracker.Clear();
+            var userId = await db.StravaConnections.AsNoTracking()
+                .Where(c => c.AthleteId == athleteId)
+                .Select(c => (Guid?)c.UserId)
+                .SingleOrDefaultAsync(ct);
+            if (userId is null)
+            {
+                return false;
+            }
+
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await AccountLocks.AcquireAsync(db, AccountLocks.ForStravaTokens(userId.Value), ct);
+
+            var connection = await db.StravaConnections.SingleOrDefaultAsync(c => c.AthleteId == athleteId, ct);
+            if (connection is null)
+            {
+                return false;
+            }
+
+            if (connection.UserId != userId)
+            {
+                continue;
+            }
+
+            connection.Status = StravaConnectionStatus.ReauthRequired;
+            connection.AccessTokenEnc = [];
+            connection.RefreshTokenEnc = [];
+            await db.SaveChangesAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
+            return true;
+        }
+
+        throw new InvalidOperationException("Il collegamento dell'atleta cambia in continuazione: revoca non applicata.");
+    }
+
+    /// <summary>
     /// Il risultato che non richiede un rinnovo (nessun collegamento, da ricollegare, token ancora valido oltre il margine), oppure
     /// <c>null</c> se bisogna rinnovare.
     /// </summary>

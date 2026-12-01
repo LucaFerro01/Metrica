@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Primitives;
+using Metrica.Contracts;
 using OpenIddict.Abstractions;
 using OpenIddict.Server.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
@@ -133,6 +134,13 @@ internal static class OidcEndpoints
         var request = http.GetOpenIddictServerRequest()
             ?? throw new InvalidOperationException("La richiesta OpenID Connect non e' disponibile.");
 
+        // Canale interno (strava-sync T03): il client riservato `metrica-ingestion` chiede un token di SERVIZIO. Client, segreto, grant e
+        // scope li ha gia' validati OpenIddict (permessi del client).
+        if (request.IsClientCredentialsGrantType())
+        {
+            return ClientCredentials(request);
+        }
+
         if (!request.IsAuthorizationCodeGrantType() && !request.IsRefreshTokenGrantType())
         {
             return Reject(Errors.UnsupportedGrantType, "Il tipo di concessione non e' supportato.");
@@ -173,6 +181,34 @@ internal static class OidcEndpoints
         return SignIn(principal);
     }
 
+    /// <summary>
+    /// Token di servizio (<c>client_credentials</c>): scope SEMPRE e solo <see cref="OidcSettings.InternalScope"/> e risorsa
+    /// <see cref="ApiAudiences.Identity"/> (qualunque scope sia stato chiesto, entro i permessi del client). <c>sub</c> e
+    /// <c>client_id</c> sono l'identificativo del client: nessun nome, nessun utente, nessun id token ne' refresh token. Un client
+    /// diverso da quello di ingestion non ottiene mai questo token (cintura e bretelle: i permessi lo escludono gia').
+    /// </summary>
+    private static IResult ClientCredentials(OpenIddictRequest request)
+    {
+        if (!string.Equals(request.ClientId, OidcSettings.IngestionClientId, StringComparison.Ordinal))
+        {
+            return Reject(Errors.UnauthorizedClient, "Il client non puo' usare questo tipo di concessione.");
+        }
+
+        // OpenIddict non controlla i permessi di `openid` e `offline_access` (scope di protocollo): qui si chiede solo il canale interno.
+        if (request.GetScopes().Any(scope => !string.Equals(scope, OidcSettings.InternalScope, StringComparison.Ordinal)))
+        {
+            return Reject(Errors.InvalidScope, "Lo scope richiesto non e' permesso al client.");
+        }
+
+        var identity = new ClaimsIdentity(
+            authenticationType: "Metrica.Identity", nameType: Claims.Name, roleType: Claims.Role);
+        identity.SetClaim(Claims.Subject, OidcSettings.IngestionClientId);
+        identity.SetClaim(Claims.ClientId, OidcSettings.IngestionClientId);
+        identity.SetScopes(OidcSettings.InternalScope);
+        identity.SetResources(ApiAudiences.Identity);
+        return SignIn(new ClaimsPrincipal(identity));
+    }
+
     // ------------------------------------------------------------------------------------------ logout
 
     /// <summary>
@@ -197,11 +233,17 @@ internal static class OidcEndpoints
         return Results.SignIn(principal, properties: null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
-    /// <summary>Solo <c>sub</c> e <c>name</c>, e solo nell'access token e nell'id_token: nessun altro claim esce.</summary>
+    /// <summary>
+    /// Solo <c>sub</c> e <c>name</c>, e solo nell'access token e nell'id_token; <c>client_id</c> (solo il token di servizio) solo
+    /// nell'access token: nessun altro claim esce.
+    /// </summary>
     private static ImmutableArray<string> DestinationsOf(Claim claim) =>
-        claim.Type is Claims.Subject or Claims.Name
-            ? [Destinations.AccessToken, Destinations.IdentityToken]
-            : [];
+        claim.Type switch
+        {
+            Claims.Subject or Claims.Name => [Destinations.AccessToken, Destinations.IdentityToken],
+            Claims.ClientId => [Destinations.AccessToken],
+            _ => [],
+        };
 
     private static IEnumerable<string> ResourcesOf(ImmutableArray<string> scopes) =>
         scopes.Where(OidcServiceCollectionExtensions.ScopeResources.ContainsKey)
