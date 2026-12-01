@@ -176,7 +176,7 @@ internal static class AccountEndpoints
 
         await signIn.SignInAsync(user, isPersistent: true);
         logger.LogInformation("Account registrato ({UserId}).", id);
-        return Results.Json(new AccountResponse(id, displayName, email, HasPassword: true, StravaLinked: false), statusCode: StatusCodes.Status201Created);
+        return Results.Json(new AccountResponse(id, displayName, email, HasPassword: true, StravaLinked: false, StravaStatus: StravaConnectionStatus.None), statusCode: StatusCodes.Status201Created);
     }
 
     // ------------------------------------------------------------------------------------------ accesso e uscita
@@ -450,13 +450,20 @@ internal static class AccountEndpoints
 
     // ------------------------------------------------------------------------------------------ comuni
 
-    private static async Task<AccountResponse> ToResponseAsync(UserManager<AppUser> users, IdentityDbContext db, AppUser user, CancellationToken ct) =>
-        new(
+    private static async Task<AccountResponse> ToResponseAsync(UserManager<AppUser> users, IdentityDbContext db, AppUser user, CancellationToken ct)
+    {
+        var stravaStatus = await db.StravaConnections.AsNoTracking()
+            .Where(c => c.UserId == user.Id)
+            .Select(c => c.Status)
+            .SingleOrDefaultAsync(ct) ?? StravaConnectionStatus.None;
+        return new AccountResponse(
             user.Id,
             user.DisplayName,
             user.Email,
             await users.HasPasswordAsync(user),
-            await db.StravaConnections.AnyAsync(c => c.UserId == user.Id, ct));
+            stravaStatus != StravaConnectionStatus.None,
+            stravaStatus);
+    }
 
     /// <summary>
     /// Ricarica l'utente dal database dopo aver preso il blocco (i valori letti prima potrebbero essere superati). Restituisce

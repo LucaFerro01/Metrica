@@ -240,7 +240,7 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
         }
 
         Assert.Equal(SchemaTests.ExpectedTables.Count, await database.CountTablesAsync("identity"));
-        Assert.Equal(1, await database.CountMigrationsAsync());
+        Assert.Equal(2, await database.CountMigrationsAsync());   // InitialIdentitySchema e AddStravaConnectionStatus (strava-sync T02)
     }
 
     [Fact]
@@ -265,7 +265,7 @@ public sealed class HostTests(TimescaleFixture db, NatsFixture nats)
         }
 
         Assert.Equal(SchemaTests.ExpectedTables.Count, await database.CountTablesAsync("identity"));
-        Assert.Equal(1, await database.CountMigrationsAsync());
+        Assert.Equal(2, await database.CountMigrationsAsync());   // InitialIdentitySchema e AddStravaConnectionStatus (strava-sync T02)
     }
 
     // ------------------------------------------------------------------------------------------ ascolto solo su loopback

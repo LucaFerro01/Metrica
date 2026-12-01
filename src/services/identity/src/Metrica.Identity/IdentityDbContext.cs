@@ -36,6 +36,40 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", SchemaName))
             .UseSnakeCaseNamingConvention();
 
+    /// <summary>
+    /// Applica le migrazioni in sospeso tenendo, per tutta l'operazione, un blocco consultivo di sessione di PostgreSQL: due istanze
+    /// che partono insieme si mettono in fila e la seconda trova tutto gia' applicato. Il blocco di EF protegge ogni migrazione, ma con
+    /// DUE o piu' migrazioni la seconda istanza puo' leggere lo stato tra una e l'altra e rieseguire la seconda (`column already exists`).
+    /// Solo per l'avvio in Development: altrove le migrazioni si applicano con un processo dedicato.
+    /// </summary>
+    public void MigrateUnderLock()
+    {
+        Database.OpenConnection();
+        try
+        {
+            Database.ExecuteSql($"SELECT pg_advisory_lock(hashtextextended('identity:migrations', 0))");
+            try
+            {
+                Database.Migrate();
+            }
+            finally
+            {
+                try
+                {
+                    Database.ExecuteSql($"SELECT pg_advisory_unlock(hashtextextended('identity:migrations', 0))");
+                }
+                catch (Exception)
+                {
+                    // Non si maschera l'eccezione originale di Migrate: il blocco di sessione cade comunque alla chiusura della connessione.
+                }
+            }
+        }
+        finally
+        {
+            Database.CloseConnection();
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);   // utenti, claim, login e token di Identity; poi li si rinomina
@@ -77,6 +111,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             entity.Property(c => c.ExpiresAt).IsRequired();
             entity.Property(c => c.Scope).HasColumnType("text").IsRequired();
             entity.Property(c => c.LinkedAt).IsRequired();
+            entity.Property(c => c.Status).HasColumnType("text").IsRequired().HasDefaultValue(StravaConnectionStatus.Active);
 
             // Un atleta non puo' essere collegato a due utenti.
             entity.HasIndex(c => c.AthleteId).IsUnique().HasDatabaseName(StravaAthleteIndexName);

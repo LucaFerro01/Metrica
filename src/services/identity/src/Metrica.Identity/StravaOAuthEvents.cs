@@ -31,6 +31,21 @@ internal sealed class StravaGrant(long athleteId, string displayName, string acc
     public override string ToString() => nameof(StravaGrant);
 }
 
+/// <summary>I token di un rinnovo, IN CHIARO e solo in memoria: nessun <c>ToString</c> utile, mai in un log o in un messaggio.</summary>
+internal sealed class StravaRefreshedTokens(string accessToken, string refreshToken, DateTimeOffset expiresAt, string? scope)
+{
+    public string AccessToken { get; } = accessToken;
+
+    public string RefreshToken { get; } = refreshToken;
+
+    public DateTimeOffset ExpiresAt { get; } = expiresAt;
+
+    /// <summary>Lo scope, se Strava lo ha restituito (e valido); <c>null</c> se manca.</summary>
+    public string? Scope { get; } = scope;
+
+    public override string ToString() => nameof(StravaRefreshedTokens);
+}
+
 /// <summary>Come si legge la risposta del token endpoint di Strava (<c>athlete</c> e token) senza fidarsi del suo formato.</summary>
 internal static class StravaGrantReader
 {
@@ -59,19 +74,7 @@ internal static class StravaGrantReader
         var access = ReadToken(root, "access_token");
         var refresh = ReadToken(root, "refresh_token");
 
-        DateTimeOffset expiresAt;
-        if (TryReadLong(root, "expires_at", out var epoch) && epoch is > 0 and < 253_402_300_799)
-        {
-            expiresAt = DateTimeOffset.FromUnixTimeSeconds(epoch);
-        }
-        else if (TryReadLong(root, "expires_in", out var seconds) && seconds is > 0 and < 10 * 365 * 24 * 3600)
-        {
-            expiresAt = now.AddSeconds(seconds);
-        }
-        else
-        {
-            throw new StravaUnavailableException();
-        }
+        var expiresAt = ReadExpiry(root, now);
 
         return new StravaGrant(
             athleteId,
@@ -80,6 +83,36 @@ internal static class StravaGrantReader
             refresh,
             expiresAt,
             ReadScope(root));
+    }
+
+    /// <summary>
+    /// Legge la risposta di un RINNOVO (<c>grant_type=refresh_token</c>): stesse regole dello scambio del codice per token e scadenza, ma
+    /// senza l'atleta (Strava non lo restituisce) e con lo scope solo se presente e valido (<c>null</c> = invariato). Un token o una
+    /// scadenza mancanti o del tipo sbagliato sono una risposta anomala (<see cref="StravaUnavailableException"/>).
+    /// </summary>
+    public static StravaRefreshedTokens ReadRefresh(JsonElement root, DateTimeOffset now)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new StravaUnavailableException();
+        }
+
+        return new StravaRefreshedTokens(ReadToken(root, "access_token"), ReadToken(root, "refresh_token"), ReadExpiry(root, now), TryReadScope(root));
+    }
+
+    private static DateTimeOffset ReadExpiry(JsonElement root, DateTimeOffset now)
+    {
+        if (TryReadLong(root, "expires_at", out var epoch) && epoch is > 0 and < 253_402_300_799)
+        {
+            return DateTimeOffset.FromUnixTimeSeconds(epoch);
+        }
+
+        if (TryReadLong(root, "expires_in", out var seconds) && seconds is > 0 and < 10 * 365 * 24 * 3600)
+        {
+            return now.AddSeconds(seconds);
+        }
+
+        throw new StravaUnavailableException();
     }
 
     /// <summary>
@@ -117,10 +150,12 @@ internal static class StravaGrantReader
         return value is { Length: > 0 and <= MaxTokenLength } ? value : throw new StravaUnavailableException();
     }
 
-    private static string ReadScope(JsonElement root) =>
+    private static string ReadScope(JsonElement root) => TryReadScope(root) ?? StravaOptions.RequestedScope;
+
+    private static string? TryReadScope(JsonElement root) =>
         ReadString(root, "scope") is { Length: > 0 and <= MaxScopeLength } scope && !scope.Any(char.IsControl)
             ? scope
-            : StravaOptions.RequestedScope;
+            : null;
 
     private static string? ReadString(JsonElement element, string name) =>
         element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String ? property.GetString() : null;

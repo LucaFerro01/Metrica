@@ -51,7 +51,7 @@ public sealed class OpenApiContractTests(TimescaleFixture db, NatsFixture nats)
 
         var account = document.GetProperty("components").GetProperty("schemas").GetProperty("AccountResponse");
         Assert.Equal(
-            new[] { "displayName", "email", "hasPassword", "id", "stravaLinked" },
+            new[] { "displayName", "email", "hasPassword", "id", "stravaLinked", "stravaStatus" },
             account.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal(
             "RegisterAccount",

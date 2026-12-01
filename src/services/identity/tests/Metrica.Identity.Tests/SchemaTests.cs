@@ -138,15 +138,16 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task MigrationsHistory_LivesInTheServiceSchema_WithTheInitialMigrationOnly()
+    public async Task MigrationsHistory_LivesInTheServiceSchema_WithTheTwoPlannedMigrations()
     {
         await using var connection = await OpenAdminAsync();
 
         var migrations = await QueryAsync(connection,
-            "SELECT migration_id FROM identity.\"__EFMigrationsHistory\"", r => r.GetString(0));
+            "SELECT migration_id FROM identity.\"__EFMigrationsHistory\" ORDER BY migration_id", r => r.GetString(0));
 
-        var applied = Assert.Single(migrations);
-        Assert.Matches(@"^\d{14}_InitialIdentitySchema$", applied);
+        Assert.Equal(2, migrations.Count);
+        Assert.Matches(@"^\d{14}_InitialIdentitySchema$", migrations[0]);
+        Assert.Matches(@"^\d{14}_AddStravaConnectionStatus$", migrations[1]);
     }
 
     [Fact]
@@ -317,6 +318,7 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
                 ["expires_at"] = Timestamptz(),
                 ["scope"] = Text(),
                 ["linked_at"] = Timestamptz(),
+                ["status"] = new("text", "NO", Default: "'active'::text"),
             },
             await ColumnsAsync(connection, "strava_connections"));
         AssertColumns(

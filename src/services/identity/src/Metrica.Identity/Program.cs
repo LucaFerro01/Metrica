@@ -86,7 +86,7 @@ app.UseAuthorization();
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();
-    scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.Migrate();
+    scope.ServiceProvider.GetRequiredService<IdentityDbContext>().MigrateUnderLock();
 
     app.MapOpenApi();   // /openapi/v1.json: documento dell'API, solo in sviluppo
 }

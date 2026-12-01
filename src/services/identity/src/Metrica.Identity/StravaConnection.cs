@@ -28,4 +28,23 @@ public sealed class StravaConnection
     public string Scope { get; set; } = string.Empty;
 
     public DateTimeOffset LinkedAt { get; set; }
+
+    /// <summary>
+    /// Stato del collegamento (<see cref="StravaConnectionStatus"/>): <c>active</c>, oppure <c>reauth_required</c> quando Strava ha
+    /// rifiutato in modo definitivo il rinnovo dei token (DEC-007): non si tenta altro finche' l'utente non ricollega.
+    /// </summary>
+    public string Status { get; set; } = StravaConnectionStatus.Active;
+}
+
+/// <summary>Valori di <see cref="StravaConnection.Status"/> (colonna <c>status</c>, testo).</summary>
+public static class StravaConnectionStatus
+{
+    /// <summary>Collegamento funzionante.</summary>
+    public const string Active = "active";
+
+    /// <summary>I token non sono piu' rinnovabili: l'utente deve ricollegare Strava.</summary>
+    public const string ReauthRequired = "reauth_required";
+
+    /// <summary>Valore di <c>stravaStatus</c> in <c>GET /account/me</c> quando non c'e' alcun collegamento (non e' mai salvato).</summary>
+    public const string None = "none";
 }

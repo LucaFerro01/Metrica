@@ -113,7 +113,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T02: identity: stato del collegamento, rinnovo dei token Strava e migrazione
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-001, REQ-002, REQ-025, REQ-028; AC-007; DEC-002, DEC-007
 **Depends on:** none
 **Tier:** strong — migrazione, concorrenza, segreti e rifiuti del provider esterno.
