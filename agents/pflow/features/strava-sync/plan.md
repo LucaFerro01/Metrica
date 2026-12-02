@@ -179,7 +179,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T04: gateway: rotta pubblica del webhook, blocco dei percorsi interni e tracce
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-003, REQ-006, REQ-008, REQ-026; AC-005, AC-006, AC-008; DEC-003, DEC-012, DEC-016
 **Depends on:** T03
 **Tier:** strong — confine di sicurezza pubblico, eccezione motivata alla regola CSRF, segreto nel percorso.

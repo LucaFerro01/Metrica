@@ -2,7 +2,7 @@
 
 Punto d'ingresso unico verso i servizi (YARP). **Non contiene logica di business né database.**
 
-- **Responsabilità:** routing `/api/<servizio>/...`, confine di sicurezza sull'identità del client, limite del corpo delle richieste e **BFF**: client OIDC riservato di `identity` con sessione in memoria (vedi «Sessione BFF»). Le rotte dei servizi richiedono la sessione e ricevono solo il token del gateway, ogni metodo non sicuro verso `/api/*` richiede l'intestazione anti-CSRF (vedi «Rotte protette e CSRF»). Previsti più avanti: rate limiting, inoltro del webhook di Strava a `ingestion`.
+- **Responsabilità:** routing `/api/<servizio>/...`, confine di sicurezza sull'identità del client, limite del corpo delle richieste e **BFF**: client OIDC riservato di `identity` con sessione in memoria (vedi «Sessione BFF»). Le rotte dei servizi richiedono la sessione e ricevono solo il token del gateway, ogni metodo non sicuro verso `/api/*` richiede l'intestazione anti-CSRF (vedi «Rotte protette e CSRF»). Espone anche la rotta **pubblica** del webhook di Strava verso `ingestion` e **blocca** i percorsi interni di `identity` (vedi «Webhook di Strava» e «Blocco dei percorsi interni»).
 - **Dati posseduti:** nessuno.
 - **Eventi:** nessuno (nessuna dipendenza da NATS né da `Metrica.Messaging`).
 - **Dipendenze:** solo `Yarp.ReverseProxy`, `Microsoft.AspNetCore.Authentication.OpenIdConnect` (client OIDC del BFF, T08) e `Metrica.ServiceDefaults` (correlationId, `/health/live`, telemetria, log JSON).
@@ -21,6 +21,7 @@ un metodo inconsueto (TRACE, PROPFIND…) su un percorso valido arriva al backen
 | `/api/identity/{**remainder}` | `identity` (`http://127.0.0.1:5083`) | `/{**remainder}` (prefisso `/api/identity` tolto; senza sessione) |
 | `/api/ingestion/{**remainder}` | `ingestion` (`http://127.0.0.1:5081`) | `/{**remainder}` (es. `POST /api/ingestion/uploads` → `POST /uploads`) |
 | `/api/activities` e `/api/activities/{**remainder}` | `activities` (`http://127.0.0.1:5082`) | `/activities/{**remainder}` (es. `/api/activities` → `/activities`, `/api/activities/{id}` → `/activities/{id}`) |
+| `/webhooks/strava/{**remainder}` (pubblica, fuori da `/api`) | `ingestion` | lo stesso percorso e la stessa query, **senza** togliere alcun prefisso (vedi «Webhook di Strava») |
 
 - Un'unica rotta per servizio: `/api/activities/{**remainder}` accetta anche `/api/activities` senza resto. Il prefisso si toglie con
   `PathRemovePrefix` (per activities solo `/api`, così `/activities` resta nel percorso).
@@ -72,6 +73,46 @@ I backend ricavano l'utente solo dal proprio principal; il gateway non aggiunge 
   PRIMA di inviare (limite 32 MiB, T17) e trattare un errore di rete su un upload grande come «file troppo grande o connessione interrotta».
 - Il corpo sotto il limite attraversa il gateway **in streaming**, senza bufferizzazione, e arriva ai backend identico byte per byte.
 
+## Webhook di Strava (strava-sync T04, DEC-003)
+
+Rotta `strava-webhook`: `/webhooks/strava/{**remainder}` → cluster `ingestion`, politica `anonymous`, percorso e query inoltrati intatti
+(`GET` di verifica della sottoscrizione, `POST` degli eventi). Sta **fuori da `/api`** apposta: Strava non può inviare `X-Metrica-Csrf`, e
+`CsrfMiddleware` (che riguarda solo `/api/*`) resta **invariato**; un `POST` su `/api/*` senza intestazione continua a dare 403.
+
+- **Nessuna credenziale:** modalità «pubblica» di `CredentialBoundary` (DEC-016): `Authorization`, `Proxy-Authorization` e tutti i cookie del
+  client sono scartati, non si aggiunge alcun Bearer e la sessione non è richiesta (nessun 401). Il segreto, il token di verifica e
+  l'`subscription_id` li controlla `ingestion`.
+- **Limiti propri** (`WebhookMiddleware`, applicati prima di YARP, quindi il backend non è contattato oltre il limite):
+  - `Gateway:Webhook:MaxBodyBytes` (predefinito **65536**, tra 1 e 1 MiB): `Content-Length` oltre il limite → 413 con `Connection: close`; per i corpi
+    chunked il limite è imposto anche a Kestrel (`IHttpMaxRequestBodySizeFeature`).
+  - `Gateway:Webhook:PermitPerMinute` (predefinito **300**, tra 1 e 100000): richieste al minuto **per indirizzo remoto** (finestra fissa di un
+    minuto), oltre 429 con `Retry-After`.
+  - Sono una sottosezione di `GatewayOptions`: validate all'avvio, chiavi sconosciute rifiutate.
+- **Limite noto del partizionamento per indirizzo:** dietro un tunnel (ngrok, cloudflared…) l'indirizzo remoto visto dal gateway è quasi sempre
+  loopback, quindi la partizione è di fatto **una sola, globale**: un flood sul webhook può esaurire i permessi e far rispondere 429 anche a
+  Strava (che ritenta). Non si usa `X-Forwarded-For` per partizionare perché lo imposta il client. Il segreto nel percorso e il limite di
+  corpo restano le difese principali; il tetto di frequenza è una rete di sicurezza.
+- **Privacy (REQ-026, DEC-012):** il segreto sta nel percorso, quindi il gateway non registra mai percorso né query della rotta (`Yarp.ReverseProxy`
+  resta a Warning, i middleware non scrivono log) e `ServiceDefaults` maschera `url.path` (e toglie `url.query`) degli span ASP.NET Core dei percorsi
+  `/webhooks/strava/*`, e `url.full` degli span del client HTTP verso di essi.
+- **Test:** `dotnet test src/services/gateway/tests/Metrica.Gateway.Tests --filter Category=Webhook`.
+
+## Blocco dei percorsi interni (strava-sync T04, DEC-016)
+
+La rotta `identity` è anonima e inoltra qualunque percorso: senza blocco gli endpoint di servizio e il client `client_credentials` sarebbero
+raggiungibili da Internet. `InternalPathBlockMiddleware` (dopo `CsrfMiddleware`, prima di YARP) risponde **404 a corpo vuoto** e **senza
+contattare identity** per i percorsi che, dopo la rimozione del prefisso `/api/identity`, cadono sotto `/internal/` o sono `/connect/token`,
+`/connect/revocation` o `/connect/introspect`.
+
+- **Normalizzazione:** il confronto è sul percorso normalizzato: percent-encoding decodificato (anche doppio, es. `%2569nternal`), `\` come `/`,
+  barre duplicate e segmenti `.` eliminati, `..` risolti, senza distinzione di maiuscole, con o senza barra finale. Un POST senza `X-Metrica-Csrf`
+  dà ancora 403 (il CSRF viene prima).
+- **Restano raggiungibili** i flussi di accesso: `/api/identity/connect/authorize`, `external/*`, `account/*`, `health/*`, `connect/userinfo`…
+  (blocco per elenco, non allowlist: DEC-016). Vale solo per `/api/identity`: le altre rotte non sono toccate.
+- **Il token si ottiene solo dall'indirizzo interno di identity.** Il back-channel del gateway (scambio del codice, rinnovo, revoca) non passa dal
+  gateway; i test di integrazione che prima chiamavano `POST /api/identity/connect/token` (`ManualOidc`) usano l'indirizzo interno.
+- Il limite di frequenza di `client_credentials` in `identity` resta come seconda difesa.
+
 ## Timeout
 
 - `ActivityTimeout` di YARP esplicito nei cluster: 100 s (`00:01:40`, il valore predefinito di YARP). È un timeout di **inattività**: si
@@ -82,7 +123,7 @@ I backend ricavano l'utente solo dal proprio principal; il gateway non aggiunge 
 ## Configurazione
 
 `appsettings.json`: Kestrel **solo** su `http://localhost:5080` (DEC-009: il gateway ascolta su `localhost`, i servizi su `127.0.0.1`;
-mai `0.0.0.0`), `Gateway:MaxRequestBodyBytes` e la sezione `ReverseProxy` (rotte e cluster, indirizzi `127.0.0.1:5081`, `127.0.0.1:5082` e `127.0.0.1:5083`).
+mai `0.0.0.0`), `Gateway:MaxRequestBodyBytes` (e, facoltativa, `Gateway:Webhook:{MaxBodyBytes, PermitPerMinute}`) e la sezione `ReverseProxy` (rotte e cluster, indirizzi `127.0.0.1:5081`, `127.0.0.1:5082` e `127.0.0.1:5083`).
 `AllowedHosts` è `*` (limite noto: nessuna restrizione dell'`Host`; ristretto a `localhost;127.0.0.1` fermerebbe il DNS rebinding, non il CSRF). Il CSRF è chiuso dall'intestazione obbligatoria `X-Metrica-Csrf: 1` sui metodi non sicuri (T09, DEC-011) e dalla sessione (un form cross-site non può né impostare l'intestazione né ottenere un token). `appsettings.Development.json` (T08) contiene solo `Auth` e `Bff` con i valori di sviluppo (secret `dev_only_gateway_secret`); nessuna identità di sviluppo fissa (l'identità la dà la sessione). Il dev server di Vite
 inoltra `/api` al gateway. Per ridefinire un indirizzo: `ReverseProxy:Clusters:<ingestion|activities|identity>:Destinations:primary:Address`.
 

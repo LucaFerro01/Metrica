@@ -36,7 +36,8 @@ internal static class TestApp
     public static async Task<WebApplication> StartAsync(
         string environment,
         IDictionary<string, string?>? configuration = null,
-        Action<WebApplicationBuilder>? configure = null)
+        Action<WebApplicationBuilder>? configure = null,
+        Action<WebApplication>? map = null)
     {
         var builder = CreateBuilder(environment, configuration);
         builder.AddServiceDefaults();
@@ -60,6 +61,7 @@ internal static class TestApp
             loggers.CreateLogger("Test").LogInformation("richiesta elaborata");
             return "ok";
         });
+        map?.Invoke(app);
         await app.StartAsync();
         return app;
     }

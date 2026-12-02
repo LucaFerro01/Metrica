@@ -116,6 +116,23 @@ public sealed partial class IdentitySessionTests(TimescaleFixture db, NatsFixtur
     }
 
     [Fact]
+    public async Task TokenEndpointAndInternalPaths_AreNotReachableThroughTheGateway_AndIdentityIsNotContacted()
+    {
+        // strava-sync T04 (DEC-016): lo scambio del token si fa solo dall'indirizzo interno di identity.
+        await using var system = await EndToEndSystem.StartAsync(db, nats);
+        var before = system.Identity.Requests.All.Count();
+
+        var token = await system.Session.SendAsync(HttpMethod.Post, "/api/identity/connect/token", null, csrf: true);
+        var revocation = await system.Session.SendAsync(HttpMethod.Post, "/api/identity/connect/revocation", null, csrf: true);
+        var internalPath = await system.Session.GetAsync("/api/identity/internal/strava/tokens");
+
+        Assert.Equal(HttpStatusCode.NotFound, token.Status);
+        Assert.Equal(HttpStatusCode.NotFound, revocation.Status);
+        Assert.Equal(HttpStatusCode.NotFound, internalPath.Status);
+        Assert.Equal(before, system.Identity.Requests.All.Count());
+    }
+
+    [Fact]
     public async Task Ac005_WhenIdentityRevokesTheAuthorization_TheGatewaySessionCannotRenew_AndApiIs401()
     {
         await using var system = await EndToEndSystem.StartAsync(db, nats);

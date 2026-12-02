@@ -6,7 +6,7 @@ Rilevato dal codice il 2026-11-21 (ramo `feature/identity`, partenza `8fba29d`).
 
 - `DevelopmentIdentityExtensions.AddDevelopmentIdentity(builder)`: registra `AddAuthorization()` e, in `Development`, lo schema `DevelopmentIdentity` (utente fisso da `Dev:UserId`, UUID formato "D", non vuoto; altrimenti l'avvio fallisce); fuori da `Development` lo schema predefinito è `Deny` (`DenyAuthenticationHandler`, sempre 401). Chiave di configurazione: `Dev:UserId`.
 - `ClaimsPrincipalExtensions.GetUserId()`: legge solo il claim `sub`, rifiuta duplicati, non-UUID e `Guid.Empty`.
-- `ServiceDefaultsExtensions.AddServiceDefaults()`: log JSON, OpenTelemetry, health `live`/`ready`, correlationId (`IStartupFilter` davanti all'autenticazione). Filtri di log: `Microsoft.AspNetCore.Hosting.Diagnostics` a Warning (REQ-034 della feature precedente: nessun path/query nei log).
+- `ServiceDefaultsExtensions.AddServiceDefaults()`: log JSON, OpenTelemetry, health `live`/`ready`, correlationId (`IStartupFilter` davanti all'autenticazione). Filtri di log: `Microsoft.AspNetCore.Hosting.Diagnostics` a Warning, poi a None con strava-sync REQ-026 (REQ-034 della feature precedente: nessun path/query nei log).
 - Usi di `AddDevelopmentIdentity`/`Dev:UserId`: `Program.cs` e `appsettings.Development.json` di ingestion e activities; i loro test (`*Host.cs`, `ConfigurationFileTests`, `HostBehaviorTests`, `UploadTests`), `Metrica.ServiceDefaults.Tests` (`DevelopmentIdentityTests`, `TestApp`), `tests/Metrica.IntegrationTests` (`ServiceHost`, `EndToEndSystem`, `HostingTests`), `scripts/dev.ps1` (`$DevUserId`).
 
 ## Gateway (`Metrica.Gateway`)

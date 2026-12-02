@@ -62,7 +62,8 @@ internal sealed class Scenario : IAsyncDisposable
         Func<HttpContext, RecordedRequest, Task>? identityRespond = null,
         string? ingestionAddress = null,
         string? activitiesAddress = null,
-        ManualTimeProvider? clock = null)
+        ManualTimeProvider? clock = null,
+        Action<Microsoft.Extensions.DependencyInjection.IServiceCollection>? configureServices = null)
     {
         var ingestion = await StubBackend.StartAsync(ingestionRespond);
         var activities = await StubBackend.StartAsync(activitiesRespond);
@@ -80,6 +81,7 @@ internal sealed class Scenario : IAsyncDisposable
             all,
             logs,
             time: clock,
+            configureServices: configureServices,
             identityAddress: identity.Address);
         return new Scenario(ingestion, activities, identity, provider, clock, host);
     }
