@@ -246,7 +246,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T06: activities: fonte e segmenti nell'API
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-022; AC-012, AC-019
 **Depends on:** T05
 **Tier:** standard — estensione di API di lettura con contratto OpenAPI.

@@ -170,7 +170,7 @@ public sealed partial class ActivityApiSecurityTests(TimescaleFixture db, NatsFi
         {
             var properties = schemas.GetProperty(schema).GetProperty("properties").EnumerateObject().Select(p => p.Name).ToList();
             Assert.DoesNotContain("userId", properties);
-            Assert.DoesNotContain("source", properties);
+            Assert.Contains("source", properties);   // T06: la fonte e' esposta (REQ-022)
         }
 
         var list = root.GetProperty("paths").GetProperty("/activities").GetProperty("get");
@@ -185,7 +185,7 @@ public sealed partial class ActivityApiSecurityTests(TimescaleFixture db, NatsFi
 
         // Parametri: tipi corretti per il client generato e nessun parametro di identita'.
         var listParameters = Parameters(list);
-        Assert.Equal(["externalId", "page", "pageSize", "sport"], listParameters.Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["externalId", "page", "pageSize", "source", "sport"], listParameters.Keys.Order(StringComparer.Ordinal));
         AssertInteger(listParameters["page"], minimum: 1, maximum: null, @default: 1);
         AssertInteger(listParameters["pageSize"], minimum: 1, maximum: 100, @default: 20);
         Assert.Contains("#/components/schemas/Sport", listParameters["sport"].GetRawText());
@@ -201,7 +201,7 @@ public sealed partial class ActivityApiSecurityTests(TimescaleFixture db, NatsFi
         Assert.False(externalIdSchema.TryGetProperty("pattern", out _));
         Assert.False(externalIdSchema.TryGetProperty("default", out _));
         Assert.False(externalIdSchema.TryGetProperty("enum", out _));
-        foreach (var name in new[] { "page", "pageSize", "sport" })
+        foreach (var name in new[] { "page", "pageSize", "sport", "source" })
         {
             Assert.True(!listParameters[name].TryGetProperty("required", out var required) || !required.GetBoolean(), $"{name} deve restare opzionale");
         }
@@ -222,8 +222,8 @@ public sealed partial class ActivityApiSecurityTests(TimescaleFixture db, NatsFi
 
         // required e nullabilita' come le leggera' il client TypeScript generato (openapi-typescript): un campo non required diventa
         // `campo?: T` (controlli di undefined ovunque nel web); un tipo senza "null" diventa non annullabile (e si rompe a runtime).
-        AssertRequired(schemas, "ActivityListItem", "id", "externalId", "sport", "startTime", "distanceMeters", "elapsedSeconds", "elevationGainMeters");
-        AssertRequired(schemas, "ActivityDetail", "id", "externalId", "sport", "startTime", "distanceMeters", "elapsedSeconds", "elevationGainMeters", "movingSeconds", "summary", "laps", "stream");
+        AssertRequired(schemas, "ActivityListItem", "id", "externalId", "sport", "startTime", "distanceMeters", "elapsedSeconds", "elevationGainMeters", "source");
+        AssertRequired(schemas, "ActivityDetail", "id", "externalId", "sport", "startTime", "distanceMeters", "elapsedSeconds", "elevationGainMeters", "movingSeconds", "summary", "laps", "stream", "source", "segments");
         AssertRequired(schemas, "ActivityListPage", "items", "page", "pageSize", "total");
         AssertRequired(schemas, "ActivitySummary", "avgHeartRate", "maxHeartRate", "avgPowerWatts", "avgCadence");
         AssertRequired(schemas, "LapData", "startTime", "elapsedSeconds", "distanceMeters");

@@ -16,7 +16,7 @@ namespace Metrica.Activities;
 /// <summary>
 /// API di lettura delle attivita' (T13; REQ-018, REQ-019, REQ-021, REQ-022; dietro al gateway <c>/api/activities</c>):
 /// <list type="bullet">
-/// <item><c>GET /activities?sport=&amp;externalId=&amp;page=1&amp;pageSize=20</c> → <see cref="ActivityListPage"/> (operationId <c>ListActivities</c>);</item>
+/// <item><c>GET /activities?sport=&amp;source=&amp;externalId=&amp;page=1&amp;pageSize=20</c> → <see cref="ActivityListPage"/> (operationId <c>ListActivities</c>);</item>
 /// <item><c>GET /activities/{id}?maxPoints=1000</c> → <see cref="ActivityDetail"/> (operationId <c>GetActivity</c>).</item>
 /// </list>
 /// </summary>
@@ -33,6 +33,10 @@ namespace Metrica.Activities;
 /// <c>sport</c>, <c>page</c> e <c>pageSize</c>; <c>total</c> conta le attivita' che rispettano tutti i filtri. Assente = nessun
 /// filtro; vuoto, ripetuto, piu' lungo di <see cref="MaxExternalIdLength"/> caratteri o con caratteri di controllo o spazi = 400.
 /// Il valore ricevuto non si riporta mai nella risposta ne' nei log.</para>
+/// <para><b>Fonte e segmenti (T06, REQ-022).</b> <c>source</c> e' nell'elemento della lista e nel dettaglio; il dettaglio ha anche
+/// <c>segments</c> (sforzi dell'atleta, ordinati per <c>start_offset</c>, <c>end_offset</c>, id; lista vuota se assenti). Il filtro
+/// <c>source</c> accetta solo <see cref="Sources"/> (minuscolo, una sola volta), altrimenti 400; si combina con gli altri filtri.
+/// I segmenti si leggono solo dopo aver trovato l'attivita' con <c>user_id</c> del principal: nessun accesso di altri utenti.</para>
 /// <para>Nessun log (REQ-034); query EF parametrizzate e <c>AsNoTracking</c>; elenco = una query per la pagina e una per il totale.</para>
 /// </remarks>
 public static class ActivityEndpoints
@@ -57,6 +61,9 @@ public static class ActivityEndpoints
     /// riallineati (DEC-017).
     /// </remarks>
     public const int MaxExternalIdLength = 128;
+
+    /// <summary>Fonti ammesse dal filtro <c>source</c> (stesso ordine nell'OpenAPI): caricamento manuale e Strava.</summary>
+    public static readonly IReadOnlyList<string> Sources = ["file", "strava"];
 
     private const string TypePrefix = "urn:metrica:problem:";
 
@@ -118,6 +125,7 @@ public static class ActivityEndpoints
                     "pageSize" => Integer(1, MaxPageSize, DefaultPageSize),
                     "maxPoints" => Integer(ActivitiesApiOptions.MinMaxPoints, maxStream, ActivitiesApiOptions.DefaultMaxPoints),
                     "sport" => new OpenApiSchemaReference(nameof(Sport), context.Document),
+                    "source" => new OpenApiSchema { Type = JsonSchemaType.String, Enum = [.. Sources.Select(v => (JsonNode)JsonValue.Create(v)!)] },
                     "externalId" => new OpenApiSchema { Type = JsonSchemaType.String, MaxLength = MaxExternalIdLength },
                     _ => parameter.Schema,
                 };
@@ -140,6 +148,7 @@ public static class ActivityEndpoints
         ClaimsPrincipal user,
         [FromQuery] string? sport,
         [FromQuery] string? externalId,
+        [FromQuery] string? source,
         [FromQuery] string? page,
         [FromQuery] string? pageSize,
         HttpRequest request,
@@ -181,6 +190,12 @@ public static class ActivityEndpoints
                 $"deve essere un testo di al massimo {MaxExternalIdLength} caratteri, senza spazi né caratteri di controllo, indicato una sola volta.");
         }
 
+        // source: solo i valori noti (minuscoli); vuoto, ripetuto ("a,b") o sconosciuto = 400. Il valore non entra nel messaggio.
+        if (source is not null && !IsKnownSource(source))
+        {
+            return InvalidQuery("source", $"deve essere uno tra {string.Join(", ", Sources)} (minuscolo), indicato una sola volta.");
+        }
+
         // L'utente viene SEMPRE dal principal e il vincolo e' nella query di base: ogni filtro successivo lo restringe soltanto.
         var query = db.Activities.AsNoTracking().Where(a => a.UserId == userId);
         if (sportFilter is { } s)
@@ -192,6 +207,11 @@ public static class ActivityEndpoints
         {
             // Uguaglianza esatta con parametro (case-sensitive con le regole di confronto del database): mai LIKE.
             query = query.Where(a => a.ExternalId == externalId);
+        }
+
+        if (source is not null)
+        {
+            query = query.Where(a => a.Source == source);
         }
 
         var total = await query.CountAsync(ct);
@@ -206,7 +226,7 @@ public static class ActivityEndpoints
                 .Skip((int)skip)
                 .Take(size)
                 .Select(a => new ActivityListItem(
-                    a.Id, a.ExternalId, a.Sport, a.StartTime, a.DistanceMeters, a.ElapsedSeconds, a.ElevationGainMeters))
+                    a.Id, a.ExternalId, a.Sport, a.StartTime, a.DistanceMeters, a.ElapsedSeconds, a.ElevationGainMeters, a.Source))
                 .ToListAsync(ct);
 
         return TypedResults.Ok(new ActivityListPage(items, pageNumber, size, total));
@@ -248,6 +268,16 @@ public static class ActivityEndpoints
             .Select(l => new LapData(l.StartTime, l.ElapsedSeconds, l.DistanceMeters))
             .ToListAsync(ct);
 
+        // Posizione nell'attivita': inizio, poi fine, poi id (solo per la stabilita' a parita' di intervallo, non esposto).
+        var segments = await db.SegmentEfforts.AsNoTracking()
+            .Where(s => s.ActivityId == activity.Id)
+            .OrderBy(s => s.StartOffsetSeconds)
+            .ThenBy(s => s.EndOffsetSeconds)
+            .ThenBy(s => s.Id)
+            .Select(s => new ActivitySegment(
+                s.ExternalSegmentId, s.Name, s.DistanceMeters, s.ElapsedSeconds, s.StartOffsetSeconds, s.EndOffsetSeconds, s.PrRank, s.KomRank))
+            .ToListAsync(ct);
+
         var stream = await streamReader.ReadAsync(activity.Id, activity.StartTime, points, ct);
 
         return TypedResults.Ok(new ActivityDetail(
@@ -261,7 +291,9 @@ public static class ActivityEndpoints
             activity.MovingSeconds,
             new ActivitySummary(activity.AvgHeartRate, activity.MaxHeartRate, activity.AvgPowerWatts, activity.AvgCadence),
             laps,
-            stream));
+            stream,
+            activity.Source,
+            segments));
     }
 
     private static bool TryGetUserId(ClaimsPrincipal user, out Guid userId)
@@ -289,6 +321,8 @@ public static class ActivityEndpoints
 
         return int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value >= min && value <= max;
     }
+
+    private static bool IsKnownSource(string text) => Sources.Contains(text, StringComparer.Ordinal);
 
     /// <summary>Solo i valori minuscoli del contratto (<c>run|ride|swim|other</c>): "Run", "0" o un valore sconosciuto sono 400.</summary>
     private static bool TryParseSport(string text, out Sport sport)

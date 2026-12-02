@@ -126,7 +126,7 @@ public sealed class ActivityListApiTests(TimescaleFixture db, NatsFixture nats)
         Assert.Equal(["items", "page", "pageSize", "total"], root.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         var item = Assert.Single(root.GetProperty("items").EnumerateArray());
         Assert.Equal(
-            ["distanceMeters", "elapsedSeconds", "elevationGainMeters", "externalId", "id", "sport", "startTime"],
+            ["distanceMeters", "elapsedSeconds", "elevationGainMeters", "externalId", "id", "source", "sport", "startTime"],
             item.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal("swim", item.GetProperty("sport").GetString());
         Assert.Equal(JsonValueKind.Null, item.GetProperty("elevationGainMeters").ValueKind);

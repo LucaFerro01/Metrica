@@ -80,7 +80,7 @@ public sealed class ActivityDetailApiTests(TimescaleFixture db, NatsFixture nats
         var root = document.RootElement;
 
         Assert.Equal(
-            ["distanceMeters", "elapsedSeconds", "elevationGainMeters", "externalId", "id", "laps", "movingSeconds", "sport", "startTime", "stream", "summary"],
+            ["distanceMeters", "elapsedSeconds", "elevationGainMeters", "externalId", "id", "laps", "movingSeconds", "segments", "source", "sport", "startTime", "stream", "summary"],
             root.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal("other", root.GetProperty("sport").GetString());
         Assert.Equal(
