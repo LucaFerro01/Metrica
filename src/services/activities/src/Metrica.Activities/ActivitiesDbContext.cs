@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Metrica.Contracts;
 using Metrica.Messaging;
 
 namespace Metrica.Activities;
@@ -19,7 +20,18 @@ public sealed class ActivitiesDbContext(DbContextOptions<ActivitiesDbContext> op
 
     public const string StreamActivityTimeIndexName = "ix_activity_stream_activity_time";
 
+    public const string SegmentEffortsActivityIndexName = "ix_activity_segment_efforts_activity_id";
+
+    /// <summary>Lunghezza massima di <c>source</c> in lapidi e marcatori di revoca (le attivita' hanno una colonna di testo libero).</summary>
+    public const int MaxSourceLength = 32;
+
     public DbSet<Activity> Activities => Set<Activity>();
+
+    public DbSet<ActivitySegmentEffort> SegmentEfforts => Set<ActivitySegmentEffort>();
+
+    public DbSet<ActivityTombstone> Tombstones => Set<ActivityTombstone>();
+
+    public DbSet<ActivitySourceRevocation> SourceRevocations => Set<ActivitySourceRevocation>();
 
     public DbSet<ActivityLap> Laps => Set<ActivityLap>();
 
@@ -37,6 +49,40 @@ public sealed class ActivitiesDbContext(DbContextOptions<ActivitiesDbContext> op
         builder
             .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__EFMigrationsHistory", SchemaName))
             .UseSnakeCaseNamingConvention();
+
+    /// <summary>
+    /// Applica le migrazioni in sospeso tenendo, per tutta l'operazione, un blocco consultivo di sessione di PostgreSQL: due istanze
+    /// che partono insieme si mettono in fila e la seconda trova tutto gia' applicato. Il blocco di EF protegge ogni migrazione, ma con
+    /// DUE o piu' migrazioni la seconda istanza puo' leggere lo stato tra una e l'altra e rieseguire la seconda (<c>column already
+    /// exists</c>, 42701), come accaduto in identity. Solo per l'avvio in Development: altrove le migrazioni si applicano con un processo dedicato.
+    /// </summary>
+    public void MigrateUnderLock()
+    {
+        Database.OpenConnection();
+        try
+        {
+            Database.ExecuteSql($"SELECT pg_advisory_lock(hashtextextended('activities:migrations', 0))");
+            try
+            {
+                Database.Migrate();
+            }
+            finally
+            {
+                try
+                {
+                    Database.ExecuteSql($"SELECT pg_advisory_unlock(hashtextextended('activities:migrations', 0))");
+                }
+                catch (Exception)
+                {
+                    // Non si maschera l'eccezione originale di Migrate: il blocco di sessione cade comunque alla chiusura della connessione.
+                }
+            }
+        }
+        finally
+        {
+            Database.CloseConnection();
+        }
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -82,6 +128,47 @@ public sealed class ActivitiesDbContext(DbContextOptions<ActivitiesDbContext> op
                 .WithMany()
                 .HasForeignKey(l => l.ActivityId)
                 .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Sforzi sui segmenti (REQ-017): figli dell'attivita', si eliminano con lei.
+        modelBuilder.Entity<ActivitySegmentEffort>(entity =>
+        {
+            entity.ToTable("activity_segment_efforts");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Id).ValueGeneratedNever();
+            entity.Property(s => s.ActivityId).IsRequired();
+            entity.Property(s => s.ExternalSegmentId).HasMaxLength(SegmentEffortData.MaxExternalSegmentIdLength).IsRequired();
+            entity.Property(s => s.Name).HasMaxLength(SegmentEffortData.MaxNameLength).IsRequired();
+            entity.Property(s => s.DistanceMeters).IsRequired();
+            entity.Property(s => s.ElapsedSeconds).IsRequired();
+            entity.Property(s => s.StartOffsetSeconds).IsRequired();
+            entity.Property(s => s.EndOffsetSeconds).IsRequired();
+
+            entity.HasIndex(s => s.ActivityId).HasDatabaseName(SegmentEffortsActivityIndexName);
+
+            entity.HasOne<Activity>()
+                .WithMany()
+                .HasForeignKey(s => s.ActivityId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // Lapidi (REQ-021): cancellazione ricevuta prima o dopo la creazione, comunque commutativa.
+        modelBuilder.Entity<ActivityTombstone>(entity =>
+        {
+            entity.ToTable("activity_tombstones");
+            entity.HasKey(t => new { t.UserId, t.Source, t.ExternalId });
+            entity.Property(t => t.Source).HasMaxLength(MaxSourceLength).IsRequired();
+            entity.Property(t => t.ExternalId).HasMaxLength(ActivityImportedValidation.MaxKeyLength).IsRequired();
+            entity.Property(t => t.DeletedAt).IsRequired();
+        });
+
+        // Marcatori di revoca di una fonte (REQ-020): chiudono la corsa con un backlog di ActivityImported.
+        modelBuilder.Entity<ActivitySourceRevocation>(entity =>
+        {
+            entity.ToTable("activity_source_revocations");
+            entity.HasKey(r => new { r.UserId, r.Source });
+            entity.Property(r => r.Source).HasMaxLength(MaxSourceLength).IsRequired();
+            entity.Property(r => r.RevokedAt).IsRequired();
         });
 
         // Hypertable: senza chiave primaria; la trasformazione in hypertable e' un passo SQL della migrazione.

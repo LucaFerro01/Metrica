@@ -10,32 +10,43 @@ using Metrica.Messaging;
 namespace Metrica.Activities;
 
 /// <summary>
-/// Salva un <c>ActivityImported</c> (REQ-014, REQ-015, REQ-016; AC-006, AC-014; DEC-001, DEC-005): attivita', giri e punti dello
-/// stream, in modo idempotente e atomico.
+/// Salva un <c>ActivityImported</c> (REQ-014, REQ-015, REQ-016, REQ-017, REQ-019; AC-006, AC-003, AC-012, AC-014; DEC-001, DEC-005,
+/// DEC-017): attivita', giri, punti dello stream e segmenti, in modo idempotente e atomico; se l'attivita' esiste gia' e il messaggio
+/// e' piu' recente (<c>SourceUpdatedAt</c>) la aggiorna al posto di ignorarlo.
 /// </summary>
 /// <remarks>
 /// <para><b>Transazione.</b> Il gestore gira dentro la transazione che il consumatore apre sul contesto (la stessa dell'inbox):
 /// non apre transazioni proprie e non fa commit. Senza una transazione attiva lancia <see cref="InvalidOperationException"/>
 /// prima di scrivere (altrimenti l'<c>INSERT</c> dell'attivita' sarebbe confermata da sola e un guasto successivo lascerebbe
-/// un'attivita' senza giri e punti). Qualunque errore dopo la validazione annulla tutto (attivita', giri, punti, riga di inbox)
-/// e fa ritentare il messaggio.</para>
+/// un'attivita' senza giri e punti). Qualunque errore dopo la validazione annulla tutto (attivita', giri, punti, segmenti, riga di
+/// inbox) e fa ritentare il messaggio: anche un aggiornamento a meta' lascia lo stato precedente.</para>
 /// <para><b>Ordine.</b> 1) validazione completa (<see cref="ActivityImportedValidation"/>) PRIMA di toccare il database: un
-/// evento non valido finisce in DLQ senza ritentativi; 2) <c>INSERT ... ON CONFLICT (user_id, source, external_id) DO NOTHING</c>
-/// con SQL parametrizzato (righe inserite 1 = nuova, 0 = gia' presente: nessun errore, nessun ritentativo); 3) SOLO se l'attivita' e'
-/// nuova, i giri (<c>SaveChanges</c>) e i punti (<see cref="StreamWriter"/>, COPY binario nella stessa connessione). Due eventi con
-/// <c>Id</c> diversi e la stessa chiave producono una sola attivita': il secondo non aggiunge ne' giri ne' punti. Lo stesso evento
-/// (stesso <c>Id</c>) non arriva nemmeno qui: lo ferma l'inbox del consumatore, nel database.</para>
+/// evento non valido finisce in DLQ senza ritentativi; 2) blocco consultivo di transazione sulla coppia (utente, fonte)
+/// (<see cref="SourceEventSupport.LockSourceAsync"/>): import, cancellazioni e purghe della stessa fonte non si sovrappongono,
+/// quindi il risultato non dipende dall'ordine di esecuzione; 3) se il messaggio ha <c>SourceUpdatedAt</c> e una lapide
+/// dell'attivita' o un marcatore di revoca della fonte hanno un istante non anteriore, il messaggio e' ignorato (vale anche per
+/// un aggiornamento); 4) <c>INSERT ... ON CONFLICT (user_id, source, external_id) DO NOTHING</c> con SQL parametrizzato (righe
+/// inserite 1 = nuova, 0 = gia' presente: nessun errore, nessun ritentativo); 5) attivita' nuova: giri (<c>SaveChanges</c>), segmenti
+/// e punti (<see cref="StreamWriter"/>, COPY binario nella stessa connessione); 6) attivita' gia' presente: se il messaggio ha
+/// <c>SourceUpdatedAt</c> e quello memorizzato e' nullo o anteriore, aggiorna il riepilogo e sostituisce giri, stream e segmenti
+/// (cancella e riscrive); altrimenti non fa nulla (comportamento di sempre per i file). Lo stesso evento (stesso <c>Id</c>) non
+/// arriva nemmeno qui: lo ferma l'inbox del consumatore, nel database.</para>
+/// <para><b>Istanti.</b> <c>SourceUpdatedAt</c> e' ridotto alla risoluzione di <c>timestamptz</c> (il microsecondo) prima di
+/// confrontarlo e di scriverlo (<see cref="SourceEventSupport.ToStoredInstant"/>): un messaggio riconsegnato non risulta mai
+/// "piu' recente" di se' stesso. Senza <c>SourceUpdatedAt</c> non c'e' un ordine da confrontare: lapidi e marcatori non si
+/// consultano e un'attivita' esistente non si aggiorna.</para>
 /// <para><b>Dati.</b> <c>user_id</c> e' SEMPRE <c>envelope.UserId</c>; <c>sport</c> e' il testo minuscolo di <see cref="SportConverter"/>;
-/// <c>created_at</c> e' l'ora UTC dell'elaborazione; gli istanti sono scritti in UTC (un <c>DateTimeOffset</c> con offset non zero
-/// non e' scrivibile cosi' com'e' su <c>timestamptz</c>). Nomi di tabella e colonne vengono dal modello EF (nessun nome scritto a mano).</para>
-/// <para>Nessun log (REQ-034): ne' coordinate, ne' frequenza cardiaca, ne' identificativi dell'evento.</para>
+/// <c>created_at</c> e' l'ora UTC dell'elaborazione (non cambia negli aggiornamenti); gli istanti sono scritti in UTC (un
+/// <c>DateTimeOffset</c> con offset non zero non e' scrivibile cosi' com'e' su <c>timestamptz</c>). Nomi di tabella e colonne
+/// dell'<c>INSERT</c> vengono dal modello EF (nessun nome scritto a mano).</para>
+/// <para>Nessun log (REQ-034): ne' coordinate, ne' frequenza cardiaca, ne' nomi di segmenti, ne' identificativi dell'evento.</para>
 /// </remarks>
 public sealed class ActivityImportedHandler(ActivitiesDbContext db, StreamWriter streamWriter) : IEventHandler<ActivityImported>
 {
     /// <summary>Colonna dell'<c>INSERT</c>: proprieta' del modello (da cui si ricava il nome), tipo Npgsql e valore.</summary>
     private sealed record InsertColumn(string Property, NpgsqlDbType Type, Func<InsertValues, object?> Value);
 
-    private sealed record InsertValues(Guid Id, Guid UserId, ActivityImported Data, DateTime CreatedAt);
+    private sealed record InsertValues(Guid Id, Guid UserId, ActivityImported Data, DateTime CreatedAt, DateTimeOffset? SourceUpdatedAt);
 
     private static readonly InsertColumn[] InsertColumns =
     [
@@ -54,6 +65,7 @@ public sealed class ActivityImportedHandler(ActivitiesDbContext db, StreamWriter
         new(nameof(Activity.AvgPowerWatts), NpgsqlDbType.Double, v => v.Data.Summary.AvgPowerWatts),
         new(nameof(Activity.AvgCadence), NpgsqlDbType.Double, v => v.Data.Summary.AvgCadence),
         new(nameof(Activity.CreatedAt), NpgsqlDbType.TimestampTz, v => v.CreatedAt),
+        new(nameof(Activity.SourceUpdatedAt), NpgsqlDbType.TimestampTz, v => v.SourceUpdatedAt?.UtcDateTime),
     ];
 
     /// <summary>Proprieta' della chiave di deduplicazione (<c>ux_activities_user_source_external</c>).</summary>
@@ -67,18 +79,24 @@ public sealed class ActivityImportedHandler(ActivitiesDbContext db, StreamWriter
     {
         // 1) Validazione completa PRIMA di qualunque accesso al database (EventValidationException = DLQ, nessun retry).
         ActivityImportedValidation.Validate(envelope);
-
-        if (db.Database.CurrentTransaction is null)
-        {
-            throw new InvalidOperationException(
-                "Il gestore di ActivityImported richiede la transazione del consumatore (nessuna transazione attiva sul contesto): "
-                + "senza, l'attivita' sarebbe confermata prima di giri e punti.");
-        }
+        SourceEventSupport.RequireTransaction(db, nameof(ActivityImportedHandler));
 
         var data = envelope.Data;
+        var userId = envelope.UserId;
+        var version = data.SourceUpdatedAt is { } instant ? SourceEventSupport.ToStoredInstant(instant) : (DateTimeOffset?)null;
 
-        // 2) INSERT ... ON CONFLICT DO NOTHING: la riga dice se l'attivita' e' nuova. user_id viene solo dalla busta.
-        var values = new InsertValues(Guid.NewGuid(), envelope.UserId, data, DateTime.UtcNow);
+        // 2) Serializza con cancellazioni e purghe della stessa fonte dello stesso utente (consumatori diversi, stesso database).
+        await SourceEventSupport.LockSourceAsync(db, userId, data.Source, ct);
+
+        // 3) Lapide o marcatore di revoca non anteriori alla versione del messaggio: l'attivita' e' stata cancellata (o la fonte
+        //    revocata) dopo, il messaggio e' vecchio. Vale per l'inserimento e per l'aggiornamento.
+        if (version is { } messageVersion && await IsSupersededAsync(userId, data, messageVersion, ct))
+        {
+            return;
+        }
+
+        // 4) INSERT ... ON CONFLICT DO NOTHING: la riga dice se l'attivita' e' nuova. user_id viene solo dalla busta.
+        var values = new InsertValues(Guid.NewGuid(), userId, data, DateTime.UtcNow, version);
         var inserted = await db.Database.ExecuteSqlRawAsync(
             InsertSql(db),
             [.. InsertColumns.Select(c => c.Value(values) switch
@@ -87,28 +105,116 @@ public sealed class ActivityImportedHandler(ActivitiesDbContext db, StreamWriter
                 var value => new NpgsqlParameter(c.Property, c.Type) { Value = value },
             })],
             ct);
-        if (inserted == 0)
+        if (inserted == 1)
         {
-            // Gia' presente (stessa chiave): nessun errore, nessun giro e nessun punto in piu'.
+            // 5) Attivita' nuova: giri, segmenti e punti nella stessa transazione.
+            await WriteChildrenAsync(values.Id, data, ct);
             return;
         }
 
-        // 3) Giri e punti solo per un'attivita' nuova, nella stessa transazione.
+        // 6) Gia' presente (stessa chiave): senza versione nel messaggio nulla cambia (nessun errore, nessun figlio in piu').
+        if (version is not { } newVersion)
+        {
+            return;
+        }
+
+        var existing = await db.Activities
+            .Where(a => a.UserId == userId && a.Source == data.Source && a.ExternalId == data.ExternalId)
+            .Select(a => new { a.Id, a.SourceUpdatedAt })
+            .FirstOrDefaultAsync(ct);
+        if (existing is null || (existing.SourceUpdatedAt is { } stored && stored >= newVersion))
+        {
+            return;   // non piu' recente di quanto memorizzato: nessuna regressione
+        }
+
+        await ReplaceAsync(existing.Id, data, newVersion, ct);
+    }
+
+    /// <summary>Esiste una lapide dell'attivita' o un marcatore di revoca della fonte con istante non anteriore a <paramref name="version"/>?</summary>
+    private async Task<bool> IsSupersededAsync(Guid userId, ActivityImported data, DateTimeOffset version, CancellationToken ct)
+    {
+        var source = data.Source;
+        var externalId = data.ExternalId;
+        return await db.Tombstones.AnyAsync(
+                t => t.UserId == userId && t.Source == source && t.ExternalId == externalId && t.DeletedAt >= version, ct)
+            || await db.SourceRevocations.AnyAsync(
+                r => r.UserId == userId && r.Source == source && r.RevokedAt >= version, ct);
+    }
+
+    /// <summary>
+    /// Sostituisce riepilogo, giri, stream e segmenti di un'attivita' esistente (REQ-019): tutto nella transazione del consumatore,
+    /// quindi o si vede lo stato nuovo per intero o resta il precedente. <c>id</c>, chiave e <c>created_at</c> non cambiano.
+    /// </summary>
+    private async Task ReplaceAsync(Guid activityId, ActivityImported data, DateTimeOffset version, CancellationToken ct)
+    {
+        var sport = data.Sport;
+        var startTime = data.StartTime.ToUniversalTime();
+        var summary = data.Summary;
+        await db.Activities.Where(a => a.Id == activityId).ExecuteUpdateAsync(
+            set => set
+                .SetProperty(a => a.Sport, sport)
+                .SetProperty(a => a.StartTime, startTime)
+                .SetProperty(a => a.ElapsedSeconds, data.ElapsedSeconds)
+                .SetProperty(a => a.MovingSeconds, data.MovingSeconds)
+                .SetProperty(a => a.DistanceMeters, data.DistanceMeters)
+                .SetProperty(a => a.ElevationGainMeters, data.ElevationGainMeters)
+                .SetProperty(a => a.AvgHeartRate, summary.AvgHeartRate)
+                .SetProperty(a => a.MaxHeartRate, summary.MaxHeartRate)
+                .SetProperty(a => a.AvgPowerWatts, summary.AvgPowerWatts)
+                .SetProperty(a => a.AvgCadence, summary.AvgCadence)
+                .SetProperty(a => a.SourceUpdatedAt, version),
+            ct);
+
+        // Figli vecchi via (i punti dello stream non hanno chiave esterna), poi quelli nuovi.
+        await db.Laps.Where(l => l.ActivityId == activityId).ExecuteDeleteAsync(ct);
+        await db.SegmentEfforts.Where(s => s.ActivityId == activityId).ExecuteDeleteAsync(ct);
+        await db.Database.ExecuteSqlRawAsync(
+            "DELETE FROM " + StreamWriter.TableName + " WHERE activity_id = @activityId",
+            [new NpgsqlParameter("activityId", activityId)],
+            ct);
+
+        await WriteChildrenAsync(activityId, data, ct);
+    }
+
+    /// <summary>Scrive giri, segmenti (<c>SaveChanges</c>) e punti dello stream (COPY) di un'attivita' appena inserita o svuotata.</summary>
+    private async Task WriteChildrenAsync(Guid activityId, ActivityImported data, CancellationToken ct)
+    {
         if (data.Laps.Count > 0)
         {
             db.Laps.AddRange(data.Laps.Select(lap => new ActivityLap
             {
                 Id = Guid.NewGuid(),
-                ActivityId = values.Id,
+                ActivityId = activityId,
                 StartTime = lap.StartTime.ToUniversalTime(),
                 ElapsedSeconds = lap.ElapsedSeconds,
                 DistanceMeters = lap.DistanceMeters,
             }));
+        }
+
+        if (data.Segments is { Count: > 0 } segments)
+        {
+            db.SegmentEfforts.AddRange(segments.Select(segment => new ActivitySegmentEffort
+            {
+                Id = Guid.NewGuid(),
+                ActivityId = activityId,
+                ExternalSegmentId = segment.ExternalSegmentId,
+                Name = segment.Name,
+                DistanceMeters = segment.DistanceMeters,
+                ElapsedSeconds = segment.ElapsedSeconds,
+                StartOffsetSeconds = segment.StartOffsetSeconds,
+                EndOffsetSeconds = segment.EndOffsetSeconds,
+                PrRank = (short?)segment.PrRank,
+                KomRank = (short?)segment.KomRank,
+            }));
+        }
+
+        if (db.ChangeTracker.HasChanges())
+        {
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
         }
 
-        await streamWriter.WriteAsync(values.Id, data.StartTime, data.Stream, ct);
+        await streamWriter.WriteAsync(activityId, data.StartTime, data.Stream, ct);
     }
 
     /// <summary>

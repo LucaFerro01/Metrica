@@ -36,6 +36,13 @@ builder.Services.AddScoped<StreamWriter>();
 builder.Services.AddEventConsumer<ActivitiesDbContext, ActivityImported, ActivityImportedHandler>(
     ActivityImportedConsumer.CreateOptions(builder.Configuration));
 
+// Cancellazione di una attivita' e revoca di una fonte (T05): consumatori durevoli propri, stessa forma di opzioni
+// (sezioni Consumers:ActivityDeleted e Consumers:ActivitySourceRevoked, chiavi sconosciute rifiutate all'avvio).
+builder.Services.AddEventConsumer<ActivitiesDbContext, ActivityDeleted, ActivityDeletedHandler>(
+    ActivityDeletedConsumer.CreateOptions(builder.Configuration));
+builder.Services.AddEventConsumer<ActivitiesDbContext, ActivitySourceRevoked, ActivitySourceRevokedHandler>(
+    ActivitySourceRevokedConsumer.CreateOptions(builder.Configuration));
+
 // /health/ready: solo il database. NATS non e' un controllo di prontezza (REQ-013).
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", tags: [ServiceDefaultsExtensions.ReadyTag]);
@@ -64,7 +71,7 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();
-    scope.ServiceProvider.GetRequiredService<ActivitiesDbContext>().Database.Migrate();
+    scope.ServiceProvider.GetRequiredService<ActivitiesDbContext>().MigrateUnderLock();   // con un blocco consultivo: vedi il metodo
 
     app.MapOpenApi();   // /openapi/v1.json: documento dell'API, solo in sviluppo
 }

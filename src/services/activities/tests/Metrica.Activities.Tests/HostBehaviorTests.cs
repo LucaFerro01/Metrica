@@ -220,7 +220,7 @@ public sealed class HostBehaviorTests(TimescaleFixture db, NatsFixture nats)
         await using var host = new ActivitiesHost("Development", database.ServiceConnectionString, nats.Url);
         host.Start();
 
-        Assert.Equal(5, await database.CountTablesAsync("activities"));
+        Assert.Equal(8, await database.CountTablesAsync("activities"));
         Assert.Equal(1, await database.ScalarAsync(
             "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_schema = 'activities' AND hypertable_name = 'activity_stream'"));
     }
@@ -236,7 +236,7 @@ public sealed class HostBehaviorTests(TimescaleFixture db, NatsFixture nats)
         await context.Database.MigrateAsync();
         await database.ExecuteAsync(
             "INSERT INTO activities.activity_stream (activity_id, time) VALUES ('00000000-0000-4000-8000-0000000000aa', now())");
-        Assert.Equal(5, await database.CountTablesAsync("activities"));
+        Assert.Equal(8, await database.CountTablesAsync("activities"));
 
         await Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
             .GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>(context.Database)
@@ -247,8 +247,39 @@ public sealed class HostBehaviorTests(TimescaleFixture db, NatsFixture nats)
 
         await context.Database.MigrateAsync();
 
-        Assert.Equal(5, await database.CountTablesAsync("activities"));
+        Assert.Equal(8, await database.CountTablesAsync("activities"));
         Assert.Equal(1, await database.ScalarAsync("SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_schema = 'activities' AND hypertable_name = 'activity_stream'"));
+    }
+
+    [Fact]
+    public async Task Migration_AddActivityUpdateAndSegments_Down_RemovesTheThreeTablesAndTheColumn_AndKeepsTheRest()
+    {
+        await using var database = await TemporaryDatabase.CreateAsync(db);
+        var options = new DbContextOptionsBuilder<ActivitiesDbContext>();
+        ActivitiesDbContext.Configure(options, database.ServiceConnectionString);
+        await using var context = new ActivitiesDbContext(options.Options);
+        await context.Database.MigrateAsync();
+        await database.ExecuteAsync(
+            "INSERT INTO activities.activities (id, user_id, source, external_id, sport, start_time, elapsed_seconds, moving_seconds, distance_meters, created_at, source_updated_at) "
+            + "VALUES ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-0000000000b1', 'strava', 'x', 'run', now(), 1, 1, 1, now(), now())");
+        await database.ExecuteAsync(
+            "INSERT INTO activities.activity_segment_efforts (id, activity_id, external_segment_id, name, distance_meters, elapsed_seconds, start_offset_seconds, end_offset_seconds) "
+            + "VALUES ('00000000-0000-4000-8000-0000000000c1', '00000000-0000-4000-8000-0000000000a1', 's', 'n', 1, 1, 0, 1)");
+
+        var migrationId = context.Database.GetMigrations().First(m => m.EndsWith("_InitialActivitiesSchema", StringComparison.Ordinal));
+        await Microsoft.EntityFrameworkCore.Infrastructure.AccessorExtensions
+            .GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>(context.Database)
+            .MigrateAsync(migrationId);
+
+        Assert.Equal(5, await database.CountTablesAsync("activities"));   // storia, activities, laps, stream, inbox
+        Assert.Equal(0, await database.ScalarAsync(
+            "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'activities' AND table_name = 'activities' AND column_name = 'source_updated_at'"));
+        Assert.Equal(1, await database.ScalarAsync("SELECT count(*) FROM activities.activities"));   // i dati esistenti restano
+        Assert.Equal(1, await database.ScalarAsync("SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_schema = 'activities'"));
+
+        await context.Database.MigrateAsync();
+
+        Assert.Equal(8, await database.CountTablesAsync("activities"));
     }
 
     [Fact]
@@ -293,8 +324,8 @@ public sealed class HostBehaviorTests(TimescaleFixture db, NatsFixture nats)
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
         }
 
-        Assert.Equal(5, await database.CountTablesAsync("activities"));
-        Assert.Equal(1, await database.CountMigrationsAsync());
+        Assert.Equal(8, await database.CountTablesAsync("activities"));
+        Assert.Equal(2, await database.CountMigrationsAsync());
         Assert.Equal(1, await database.ScalarAsync(
             "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_schema = 'activities'"));
     }
@@ -320,7 +351,7 @@ public sealed class HostBehaviorTests(TimescaleFixture db, NatsFixture nats)
             }
         }
 
-        Assert.Equal(5, await database.CountTablesAsync("activities"));
-        Assert.Equal(1, await database.CountMigrationsAsync());
+        Assert.Equal(8, await database.CountTablesAsync("activities"));
+        Assert.Equal(2, await database.CountMigrationsAsync());
     }
 }

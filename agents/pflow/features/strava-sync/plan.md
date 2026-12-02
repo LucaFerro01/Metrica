@@ -211,7 +211,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T05: activities: aggiornamento, cancellazione, purga e segmenti
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-017, REQ-018, REQ-019, REQ-020, REQ-021, REQ-025; AC-003, AC-004, AC-011, AC-014; DEC-005, DEC-014, DEC-017
 **Depends on:** T01
 **Tier:** strong — migrazione, integrità dei dati, ordine degli eventi e ipertabella.

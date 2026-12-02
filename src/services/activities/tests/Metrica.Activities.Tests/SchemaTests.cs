@@ -61,7 +61,10 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
                 "__EFMigrationsHistory:BASE TABLE",
                 "activities:BASE TABLE",
                 "activity_laps:BASE TABLE",
+                "activity_segment_efforts:BASE TABLE",
+                "activity_source_revocations:BASE TABLE",
                 "activity_stream:BASE TABLE",
+                "activity_tombstones:BASE TABLE",
                 "inbox:BASE TABLE",
             ],
             tables);
@@ -96,15 +99,16 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task MigrationsHistory_LivesInTheServiceSchema_WithTheInitialMigrationOnly()
+    public async Task MigrationsHistory_LivesInTheServiceSchema_WithTheTwoMigrations()
     {
         await using var connection = await OpenAdminAsync();
 
         var migrations = await QueryAsync(connection,
             "SELECT migration_id FROM activities.\"__EFMigrationsHistory\"", r => r.GetString(0));
 
-        var applied = Assert.Single(migrations);
-        Assert.Matches(@"^\d{14}_InitialActivitiesSchema$", applied); // nessun prefisso "US" (DEC-011)
+        Assert.Equal(2, migrations.Count);
+        Assert.Matches(@"^\d{14}_InitialActivitiesSchema$", migrations.Single(m => m.Contains("Initial", StringComparison.Ordinal))); // nessun prefisso "US" (DEC-011)
+        Assert.Matches(@"^\d{14}_AddActivityUpdateAndSegments$", migrations.Single(m => !m.Contains("Initial", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -130,8 +134,88 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
                 new Column("max_heart_rate", "double precision", "YES", null),
                 new Column("avg_power_watts", "double precision", "YES", null),
                 new Column("avg_cadence", "double precision", "YES", null),
-                new Column("created_at", "timestamp with time zone", "NO", null)),
+                new Column("created_at", "timestamp with time zone", "NO", null),
+                new Column("source_updated_at", "timestamp with time zone", "YES", null)),
             Sorted(columns));
+    }
+
+    [Fact]
+    public async Task ActivitySegmentEffortsTable_HasExactlyThePlannedColumns()
+    {
+        await using var connection = await OpenAdminAsync();
+
+        var columns = await ColumnsAsync(connection, "activity_segment_efforts");
+
+        Assert.Equal(
+            Sorted(
+                new Column("id", "uuid", "NO", null),
+                new Column("activity_id", "uuid", "NO", null),
+                new Column("external_segment_id", "character varying", "NO", null),
+                new Column("name", "character varying", "NO", null),
+                new Column("distance_meters", "double precision", "NO", null),
+                new Column("elapsed_seconds", "double precision", "NO", null),
+                new Column("start_offset_seconds", "double precision", "NO", null),
+                new Column("end_offset_seconds", "double precision", "NO", null),
+                new Column("pr_rank", "smallint", "YES", null),
+                new Column("kom_rank", "smallint", "YES", null)),
+            Sorted(columns));
+        Assert.Equal(
+            [("external_segment_id", 64), ("name", 200)],
+            await QueryAsync(connection,
+                """
+                SELECT column_name, character_maximum_length FROM information_schema.columns
+                WHERE table_schema = 'activities' AND table_name = 'activity_segment_efforts' AND data_type = 'character varying'
+                ORDER BY column_name COLLATE "C"
+                """,
+                r => (r.GetString(0), r.GetInt32(1))));
+    }
+
+    [Fact]
+    public async Task ActivityTombstonesTable_HasExactlyThePlannedColumns()
+    {
+        await using var connection = await OpenAdminAsync();
+
+        var columns = await ColumnsAsync(connection, "activity_tombstones");
+
+        Assert.Equal(
+            Sorted(
+                new Column("user_id", "uuid", "NO", null),
+                new Column("source", "character varying", "NO", null),
+                new Column("external_id", "character varying", "NO", null),
+                new Column("deleted_at", "timestamp with time zone", "NO", null)),
+            Sorted(columns));
+        Assert.Equal(
+            [("external_id", 256), ("source", 32)],
+            await QueryAsync(connection,
+                """
+                SELECT column_name, character_maximum_length FROM information_schema.columns
+                WHERE table_schema = 'activities' AND table_name = 'activity_tombstones' AND data_type = 'character varying'
+                ORDER BY column_name COLLATE "C"
+                """,
+                r => (r.GetString(0), r.GetInt32(1))));
+    }
+
+    [Fact]
+    public async Task ActivitySourceRevocationsTable_HasExactlyThePlannedColumns()
+    {
+        await using var connection = await OpenAdminAsync();
+
+        var columns = await ColumnsAsync(connection, "activity_source_revocations");
+
+        Assert.Equal(
+            Sorted(
+                new Column("user_id", "uuid", "NO", null),
+                new Column("source", "character varying", "NO", null),
+                new Column("revoked_at", "timestamp with time zone", "NO", null)),
+            Sorted(columns));
+        Assert.Equal(
+            32,
+            (await QueryAsync(connection,
+                """
+                SELECT character_maximum_length FROM information_schema.columns
+                WHERE table_schema = 'activities' AND table_name = 'activity_source_revocations' AND column_name = 'source'
+                """,
+                r => r.GetInt32(0))).Single());
     }
 
     [Fact]
@@ -196,7 +280,7 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
             """
             SELECT tablename, indexname, indexdef
             FROM pg_indexes
-            WHERE schemaname = 'activities' AND tablename IN ('activities', 'activity_laps', 'activity_stream', 'inbox')
+            WHERE schemaname = 'activities' AND tablename IN ('activities', 'activity_laps', 'activity_segment_efforts', 'activity_source_revocations', 'activity_stream', 'activity_tombstones', 'inbox')
             ORDER BY tablename COLLATE "C", indexname COLLATE "C"
             """,
             r => (r.GetString(0), r.GetString(1), r.GetString(2)));
@@ -213,12 +297,20 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
                     "CREATE INDEX ix_activity_laps_activity_id ON activities.activity_laps USING btree (activity_id)"),
                 ("activity_laps", "pk_activity_laps",
                     "CREATE UNIQUE INDEX pk_activity_laps ON activities.activity_laps USING btree (id)"),
+                ("activity_segment_efforts", "ix_activity_segment_efforts_activity_id",
+                    "CREATE INDEX ix_activity_segment_efforts_activity_id ON activities.activity_segment_efforts USING btree (activity_id)"),
+                ("activity_segment_efforts", "pk_activity_segment_efforts",
+                    "CREATE UNIQUE INDEX pk_activity_segment_efforts ON activities.activity_segment_efforts USING btree (id)"),
+                ("activity_source_revocations", "pk_activity_source_revocations",
+                    "CREATE UNIQUE INDEX pk_activity_source_revocations ON activities.activity_source_revocations USING btree (user_id, source)"),
                 // Indice di TimescaleDB: lo crea da se' create_hypertable() (create_default_indexes), non e' dichiarato dalla
                 // migrazione. Non e' univoco, quindi non contraddice "nessuna chiave primaria / nessun vincolo di unicita'".
                 ("activity_stream", "activity_stream_time_idx",
                     "CREATE INDEX activity_stream_time_idx ON activities.activity_stream USING btree (\"time\" DESC)"),
                 ("activity_stream", "ix_activity_stream_activity_time",
                     "CREATE INDEX ix_activity_stream_activity_time ON activities.activity_stream USING btree (activity_id, \"time\")"),
+                ("activity_tombstones", "pk_activity_tombstones",
+                    "CREATE UNIQUE INDEX pk_activity_tombstones ON activities.activity_tombstones USING btree (user_id, source, external_id)"),
                 ("inbox", "pk_inbox",
                     "CREATE UNIQUE INDEX pk_inbox ON activities.inbox USING btree (consumer, message_id)"),
             ],
@@ -244,9 +336,14 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
             [
                 ("fk_activity_laps_activities_activity_id", "f", "activities.activity_laps",
                     "FOREIGN KEY (activity_id) REFERENCES activities.activities(id) ON DELETE CASCADE"),
+                ("fk_activity_segment_efforts_activities_activity_id", "f", "activities.activity_segment_efforts",
+                    "FOREIGN KEY (activity_id) REFERENCES activities.activities(id) ON DELETE CASCADE"),
                 ("pk___ef_migrations_history", "p", "activities.\"__EFMigrationsHistory\"", "PRIMARY KEY (migration_id)"),
                 ("pk_activities", "p", "activities.activities", "PRIMARY KEY (id)"),
                 ("pk_activity_laps", "p", "activities.activity_laps", "PRIMARY KEY (id)"),
+                ("pk_activity_segment_efforts", "p", "activities.activity_segment_efforts", "PRIMARY KEY (id)"),
+                ("pk_activity_source_revocations", "p", "activities.activity_source_revocations", "PRIMARY KEY (user_id, source)"),
+                ("pk_activity_tombstones", "p", "activities.activity_tombstones", "PRIMARY KEY (user_id, source, external_id)"),
                 ("pk_inbox", "p", "activities.inbox", "PRIMARY KEY (consumer, message_id)"),
             ],
             constraints);
