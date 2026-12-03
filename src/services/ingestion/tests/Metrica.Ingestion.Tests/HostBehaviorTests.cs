@@ -201,8 +201,8 @@ public sealed class HostBehaviorTests(TimescaleFixture db, NatsFixture nats)
             Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/ready")).StatusCode);
         }
 
-        Assert.Equal(3, await database.CountTablesAsync("ingestion"));
-        Assert.Equal(1, await database.CountMigrationsAsync());
+        Assert.Equal(9, await database.CountTablesAsync("ingestion"));   // 8 tabelle del servizio + la storia delle migrazioni
+        Assert.Equal(2, await database.CountMigrationsAsync());
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public sealed class HostBehaviorTests(TimescaleFixture db, NatsFixture nats)
             }
         }
 
-        Assert.Equal(3, await database.CountTablesAsync("ingestion"));
-        Assert.Equal(1, await database.CountMigrationsAsync());
+        Assert.Equal(9, await database.CountTablesAsync("ingestion"));   // 8 tabelle del servizio + la storia delle migrazioni
+        Assert.Equal(2, await database.CountMigrationsAsync());
     }
 }

@@ -47,6 +47,11 @@ internal sealed class Database(TimescaleFixture fixture)
             IF to_regclass('ingestion.outbox') IS NOT NULL THEN
                 TRUNCATE ingestion.outbox, ingestion.uploads;
             END IF;
+            -- Tabelle della sincronizzazione Strava (migrazione AddStravaSyncSchema): esistono solo dopo la seconda migrazione.
+            IF to_regclass('ingestion.sync_jobs') IS NOT NULL THEN
+                TRUNCATE ingestion.sync_jobs, ingestion.strava_sync_state, ingestion.webhook_events, ingestion.strava_activity_state,
+                    ingestion.strava_rate_usage, ingestion.inbox;
+            END IF;
             IF to_regclass('activities.activities') IS NOT NULL THEN
                 -- Vincolo aggiunto da un test sulla DLQ: non deve sopravvivere a un test fallito.
                 ALTER TABLE activities.activity_laps DROP CONSTRAINT IF EXISTS it_forbidden_lap;

@@ -272,7 +272,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T07: ingestion: schema di sincronizzazione, coda dei lavori e limitatore
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-012, REQ-025; AC-009, AC-016; DEC-006, DEC-008, DEC-018
 **Depends on:** T01
 **Tier:** strong — migrazione, concorrenza (lease), coda durevole, limiti di richieste.

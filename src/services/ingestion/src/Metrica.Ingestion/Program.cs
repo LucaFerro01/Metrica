@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Metrica.Contracts;
 using Metrica.Ingestion;
+using Metrica.Ingestion.Jobs;
 using Metrica.Ingestion.Parsing;
 using Metrica.Messaging;
 using Metrica.ServiceDefaults;
@@ -29,6 +30,9 @@ builder.Services.AddDbContext<IngestionDbContext>((services, options) =>
 builder.Services.AddOutbox<IngestionDbContext>();        // senza questa IOutbox non e' registrato (T10)
 builder.Services.AddOutboxRelay<IngestionDbContext>();
 
+// Coda dei lavori di sincronizzazione, limitatore e worker: il worker parte solo con Sync:Enabled=true (predefinito false).
+builder.Services.AddSyncJobs();
+
 // I parser non hanno stato: si condividono tra le richieste (T08).
 builder.Services.AddSingleton<IActivityFileParser, GpxParser>();
 builder.Services.AddSingleton<IActivityFileParser, FitParser>();
@@ -54,7 +58,7 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();
-    scope.ServiceProvider.GetRequiredService<IngestionDbContext>().Database.Migrate();
+    scope.ServiceProvider.GetRequiredService<IngestionDbContext>().MigrateUnderLock();   // con un blocco consultivo (due o piu migrazioni): vedi il metodo
 
     app.MapOpenApi();   // /openapi/v1.json: documento dell'API, solo in sviluppo
 }
