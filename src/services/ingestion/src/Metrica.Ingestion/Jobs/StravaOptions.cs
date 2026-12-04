@@ -2,7 +2,7 @@ namespace Metrica.Ingestion.Jobs;
 
 /// <summary>
 /// Opzioni di Strava (sezione <c>Strava</c>), validate all'avvio come <see cref="SyncOptions"/>: chiavi sconosciute rifiutate.
-/// In questo task c'e' solo il limitatore di richieste; i task successivi aggiungono le loro chiavi all'elenco ammesso.
+/// Limitatore di richieste (T07) e indirizzo dell'API (T08); i task successivi aggiungono le loro chiavi all'elenco ammesso.
 /// </summary>
 public sealed class StravaOptions
 {
@@ -11,9 +11,13 @@ public sealed class StravaOptions
     public const int DefaultPer15Minutes = 100;
     public const int DefaultPerDay = 1_000;
     public const int MaxLimit = 1_000_000;
+    public const string DefaultApiBaseUrl = "https://www.strava.com/api/v3";
 
     /// <summary>Valori di ripiego del limitatore (<c>Strava:RateLimit</c>) finche' Strava non dichiara i suoi nelle intestazioni.</summary>
     public StravaRateLimitOptions RateLimit { get; set; } = new();
+
+    /// <summary>Indirizzo base dell'API di Strava (<c>Strava:ApiBaseUrl</c>): https, oppure http solo su loopback (prove con il finto Strava).</summary>
+    public string ApiBaseUrl { get; set; } = DefaultApiBaseUrl;
 }
 
 /// <summary>Valori di ripiego dei limiti di richieste (DEC-008: da verificare con l'app reale).</summary>

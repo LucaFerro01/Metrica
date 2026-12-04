@@ -45,6 +45,10 @@ public sealed class SyncStartupTests(TimescaleFixture db, NatsFixture nats)
     [InlineData("Strava:Typo", "1")]
     [InlineData("Strava:RateLimit:Typo", "1")]
     [InlineData("Strava:RateLimit:Per15Minutes:Extra", "1")]
+    [InlineData("Strava:ApiBaseUrl:Extra", "1")]
+    [InlineData("Identity:Typo", "1")]
+    [InlineData("Identity:ClientSecret:Extra", "1")]
+    [InlineData("Identity:InternalAddress:Extra", "1")]
     public void UnknownKeys_AreRejectedAtStartup_NamingTheKey(string key, string value)
     {
         using var host = HostWith((key, value));
@@ -77,6 +81,9 @@ public sealed class SyncStartupTests(TimescaleFixture db, NatsFixture nats)
     [InlineData("Strava:RateLimit:PerDay", "0")]
     [InlineData("Strava:RateLimit:PerDay", "1000001")]
     [InlineData("Strava:RateLimit:PerDay", "tanti")]
+    [InlineData("Strava:ApiBaseUrl", "http://strava.example/api/v3")]
+    [InlineData("Identity:InternalAddress", "non-un-indirizzo")]
+    [InlineData("Identity:ClientId", " ")]
     public void OutOfRangeOrMalformedValues_AreRejectedAtStartup_NamingTheKey(string key, string value)
     {
         using var host = HostWith((key, value));
@@ -99,6 +106,20 @@ public sealed class SyncStartupTests(TimescaleFixture db, NatsFixture nats)
 
         Assert.Equal((1, 200, 20), (options.HistoryMonths, options.PageSize, options.MaxAttempts));
         Assert.False(options.Enabled);
+    }
+
+    [Fact]
+    public void ClientKeys_AreAccepted_AndSyncStaysOff()
+    {
+        using var host = HostWith(
+            ("Strava:ApiBaseUrl", "http://127.0.0.1:20001/api/v3"), ("Identity:InternalAddress", "http://127.0.0.1:5083"),
+            ("Identity:ClientId", "metrica-ingestion"), ("Identity:ClientSecret", "dev_only_ingestion_client_secret"));
+
+        host.Start();
+
+        Assert.Equal("http://127.0.0.1:20001/api/v3", host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<StravaOptions>>().Value.ApiBaseUrl);
+        Assert.Equal("metrica-ingestion", host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Strava.IdentityClientOptions>>().Value.ClientId);
+        Assert.False(host.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<SyncOptions>>().Value.Enabled);
     }
 
     [Fact]

@@ -68,19 +68,29 @@ internal sealed class SyncOptionsValidator(IConfiguration configuration) : IVali
 }
 
 /// <summary>
-/// Validazione di <c>Strava:*</c>: chiavi sconosciute e valori fuori intervallo (REQ-012). T08 e T12 aggiungono qui le loro chiavi
-/// <c>Strava:*</c> (client, webhook) a <c>AllowedKeys</c> e aggiornano il test <c>UnknownKeys_AreRejectedAtStartup</c>: senza, l'host
-/// rifiuta all'avvio la configurazione che le usa.
+/// Validazione di <c>Strava:*</c>: chiavi sconosciute e valori fuori intervallo (REQ-012). T12 aggiunge qui le sue chiavi
+/// <c>Strava:*</c> (webhook) a <c>AllowedKeys</c> e aggiorna il test <c>UnknownKeys_AreRejectedAtStartup</c>: senza, l'host
+/// rifiuta all'avvio la configurazione che le usa. T08 ha aggiunto <c>ApiBaseUrl</c>: https, oppure http solo su loopback (il finto Strava
+/// dei test), senza credenziali, query o frammento.
 /// </summary>
 internal sealed class StravaOptionsValidator(IConfiguration configuration) : IValidateOptions<StravaOptions>
 {
-    private static readonly string[] AllowedKeys = ["RateLimit", "RateLimit:Per15Minutes", "RateLimit:PerDay"];
+    private static readonly string[] AllowedKeys = ["ApiBaseUrl", "RateLimit", "RateLimit:Per15Minutes", "RateLimit:PerDay"];
 
     public ValidateOptionsResult Validate(string? name, StravaOptions options)
     {
         var errors = ConfigurationKeyCheck.Unknown(configuration.GetSection(StravaOptions.SectionName), AllowedKeys)
-            .Select(key => $"Chiave di configurazione sconosciuta '{key}': ammesse {string.Join(", ", AllowedKeys.Where(k => k.Contains(':')))}.")
+            .Select(key => $"Chiave di configurazione sconosciuta '{key}': ammesse {string.Join(", ", AllowedKeys.Where(k => k != "RateLimit"))}.")
             .ToList();
+
+        if (!Uri.TryCreate(options.ApiBaseUrl?.Trim(), UriKind.Absolute, out var api)
+            || !(api.Scheme == Uri.UriSchemeHttps || (api.Scheme == Uri.UriSchemeHttp && api.IsLoopback))
+            || api.UserInfo.Length > 0
+            || api.Query.Length > 0
+            || api.Fragment.Length > 0)
+        {
+            errors.Add($"'{StravaOptions.SectionName}:{nameof(options.ApiBaseUrl)}' deve essere un URI assoluto https (http solo su loopback), senza credenziali, query o frammento.");
+        }
 
         Range(errors, "RateLimit:Per15Minutes", options.RateLimit.Per15Minutes);
         Range(errors, "RateLimit:PerDay", options.RateLimit.PerDay);

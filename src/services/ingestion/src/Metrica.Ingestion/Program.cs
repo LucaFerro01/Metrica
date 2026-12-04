@@ -3,6 +3,7 @@ using Metrica.Contracts;
 using Metrica.Ingestion;
 using Metrica.Ingestion.Jobs;
 using Metrica.Ingestion.Parsing;
+using Metrica.Ingestion.Strava;
 using Metrica.Messaging;
 using Metrica.ServiceDefaults;
 
@@ -32,6 +33,10 @@ builder.Services.AddOutboxRelay<IngestionDbContext>();
 
 // Coda dei lavori di sincronizzazione, limitatore e worker: il worker parte solo con Sync:Enabled=true (predefinito false).
 builder.Services.AddSyncJobs();
+
+// Client di identity (token di servizio, endpoint interni) e di Strava (T08): registrati ma pigri, nessuna configurazione obbligatoria
+// finche' la sincronizzazione e' spenta; nessun gestore li usa ancora (T09-T12).
+builder.Services.AddStravaClients();
 
 // I parser non hanno stato: si condividono tra le richieste (T08).
 builder.Services.AddSingleton<IActivityFileParser, GpxParser>();

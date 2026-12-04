@@ -307,7 +307,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T08: ingestion: client di identity e di Strava, finti di test
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-005, REQ-026, REQ-027, REQ-028; AC-002, AC-007, AC-015; DEC-001, DEC-011, DEC-013
 **Depends on:** T03, T07
 **Tier:** strong — provider esterno, token, privacy dei client HTTP, nuovi finti di test.

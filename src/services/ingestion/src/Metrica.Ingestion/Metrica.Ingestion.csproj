@@ -4,6 +4,11 @@
        Endpoint di upload (T10) e deduplicazione con outbox. I parser non referenziano il logging di proposito: nessun dato del file
        deve poter uscire (REQ-034). -->
 
+  <PropertyGroup>
+    <!-- Segreto del client di servizio verso identity (Identity:ClientSecret, strava-sync T08): solo user-secrets o ambiente. -->
+    <UserSecretsId>metrica-ingestion-7d3e9a41-5c2b-4f86-b1a0-2e8f6c94d357</UserSecretsId>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Garmin.FIT.Sdk" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />

@@ -104,7 +104,7 @@ public sealed record StravaTokenRequest(IReadOnlyDictionary<string, string> Form
 /// formato di Strava (<c>athlete</c>, token, <c>expires_at</c>). Registra i parametri ricevuti (compresi <c>redirect_uri</c>,
 /// <c>scope</c> e <c>client_secret</c>) e permette risposte difettose e arresto/riavvio. Un codice vale una volta sola.
 /// </summary>
-public sealed class TestStravaServer : IAsyncDisposable
+public sealed partial class TestStravaServer : IAsyncDisposable
 {
     public const string AuthorizePath = "/oauth/authorize";
     public const string TokenPath = "/oauth/token";
@@ -131,6 +131,7 @@ public sealed class TestStravaServer : IAsyncDisposable
     {
         _port = port;
         _next = first;
+        AcceptAccessToken(first.AccessToken);
     }
 
     /// <summary>Indirizzo di base (senza barra finale).</summary>
@@ -355,6 +356,7 @@ public sealed class TestStravaServer : IAsyncDisposable
             await context.Response.WriteAsync(BuildTokenJson(athlete, includeAthlete: TokenBehavior != StravaTokenBehavior.MissingAthlete));
         });
 
+        MapApi(app);
         await app.StartAsync();
         _app = app;
     }
