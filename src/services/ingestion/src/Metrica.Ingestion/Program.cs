@@ -35,8 +35,12 @@ builder.Services.AddOutboxRelay<IngestionDbContext>();
 builder.Services.AddSyncJobs();
 
 // Client di identity (token di servizio, endpoint interni) e di Strava (T08): registrati ma pigri, nessuna configurazione obbligatoria
-// finche' la sincronizzazione e' spenta; nessun gestore li usa ancora (T09-T12).
+// finche' la sincronizzazione e' spenta.
 builder.Services.AddStravaClients();
+
+// Gestori dei lavori di importazione (T09: activity_fetch e activity_delete). Nessuno li accoda finche' T10 e T12 non sono pronti e
+// Sync:Enabled resta falso di default.
+builder.Services.AddStravaImportJobs();
 
 // I parser non hanno stato: si condividono tra le richieste (T08).
 builder.Services.AddSingleton<IActivityFileParser, GpxParser>();

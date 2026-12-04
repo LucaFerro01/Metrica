@@ -335,7 +335,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T09: ingestion: traduzione nel modello comune e lavori di importazione
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-009, REQ-015, REQ-016, REQ-017, REQ-026; AC-002, AC-003, AC-004, AC-018; DEC-009, DEC-010, DEC-013, DEC-017
 **Depends on:** T01, T08
 **Tier:** strong — traduzione di dati esterni, riduzione dei dati, idempotenza dell'outbox.
