@@ -24,6 +24,14 @@ public abstract record JobFinish
 /// </summary>
 public interface IJobLifecycle
 {
+    /// <summary>
+    /// Chiamato all'INIZIO della transazione che cambia lo stato del lavoro (chiusura, rinvio o fallimento di un tentativo), prima di toccare
+    /// <c>sync_jobs</c>: serve a prendere nell'ordine giusto i lock che l'hook di chiusura userebbe (revoca, risincronizzazione e annullamento
+    /// prendono PRIMA il lock di riga di <c>strava_sync_state</c> e poi toccano <c>sync_jobs</c>: se l'hook lo prendesse dopo la chiusura del
+    /// lavoro, i due ordini opposti darebbero un deadlock). Il default non fa nulla.
+    /// </summary>
+    Task BeforeFinishAsync(SyncJob job, CancellationToken cancellationToken) => Task.CompletedTask;
+
     Task OnFinishedAsync(SyncJob job, JobFinish finish, CancellationToken cancellationToken);
 }
 

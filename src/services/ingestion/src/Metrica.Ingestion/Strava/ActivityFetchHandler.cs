@@ -24,7 +24,8 @@ public sealed record StravaImportLimits(int MaxEventBytes = 8 * 1024 * 1024);
 /// Esiti: <c>Succeeded(published|skipped)</c>; <c>Cancelled</c> se l'utente e' revocato o il lavoro e' stato annullato.</para>
 /// <para><b>Errori.</b> <see cref="StravaRateLimitedException"/>: esce com'e', il worker rinvia senza consumare il tentativo. <see cref="StravaApiException"/> con
 /// <c>NotLinked</c> o <c>ReauthRequired</c> (l'utente non ha un collegamento utilizzabile: riprovare non serve, un nuovo collegamento avvia un nuovo
-/// recupero): il lavoro e' <c>Cancelled</c>, nulla e' pubblicato e lo stato di sincronizzazione non cambia (lo gestira' T10). Ogni altro
+/// recupero): il lavoro e' <c>Cancelled</c>, nulla e' pubblicato, lo stato passa a <c>error</c> con codice <c>reauth-required</c> e gli altri lavori dell'utente sono annullati
+/// (<see cref="ActivityJobSupport.FailSyncAsync"/>, T10). Ogni altro
 /// <see cref="StravaApiException"/> e <see cref="IdentityClientException"/> (<c>identity</c> non raggiungibile o che rifiuta il client di servizio) esce e
 /// vale come tentativo fallito con backoff (dopo <c>Sync:MaxAttempts</c>: <c>failed</c>); nei log solo il nome del tipo di errore.</para>
 /// <para><b>Privacy.</b> Nei log solo l'id del lavoro e testi fissi: mai nomi di attivita' o segmenti, coordinate, id di utente o attivita', token.</para>
@@ -68,6 +69,7 @@ public sealed class ActivityFetchHandler(
         catch (StravaApiException ex) when (ex.Error is StravaApiError.NotLinked or StravaApiError.ReauthRequired)
         {
             logger.LogInformation("Lavoro {JobId}: collegamento Strava non utilizzabile ({Reason}), lavoro annullato.", job.Id, ex.Error);
+            await ActivityJobSupport.FailSyncAsync(db, job, userId, StravaSyncErrors.ReauthRequired, clock.GetUtcNow(), cancellationToken);   // T10: stato `error` e altri lavori annullati
             return JobResult.Cancelled();
         }
         catch (StravaApiException ex)

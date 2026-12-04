@@ -203,6 +203,7 @@ public sealed class JobWorker(
         await using var transaction = await context.Database.BeginTransactionAsync(CancellationToken.None);
         try
         {
+            await lifecycle.BeforeFinishAsync(job, CancellationToken.None);   // lock dello stato PRIMA di toccare il lavoro (vedi IJobLifecycle)
             var (step, finish) = await operation(queue);
             if (step == Step.Lost)
             {

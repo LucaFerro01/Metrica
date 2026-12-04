@@ -184,6 +184,16 @@ public sealed class SyncJobQueue(IngestionDbContext db, TimeProvider clock, IOpt
             cancellationToken,
             ("user", userId));
 
+    /// <summary>
+    /// Annulla i lavori <c>queued</c> e <c>running</c> dell'utente che portano un <c>sync_id</c> (una sincronizzazione vecchia che riparte da zero);
+    /// i lavori del webhook e quelli senza utente non si toccano. Restituisce quanti.
+    /// </summary>
+    public async Task<int> CancelSyncJobsForUserAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        await ExecuteAsync(
+            "UPDATE ingestion.sync_jobs SET state = 'cancelled', locked_until = NULL WHERE user_id = @user AND sync_id IS NOT NULL AND state IN ('queued', 'running')",
+            cancellationToken,
+            ("user", userId));
+
     /// <summary>Legge il lavoro dal database (senza tracciarlo).</summary>
     public async Task<SyncJob?> GetAsync(Guid id, CancellationToken cancellationToken = default) =>
         (await QueryAsync($"SELECT {Columns} FROM ingestion.sync_jobs WHERE id = @id", cancellationToken, ("id", id))).SingleOrDefault();

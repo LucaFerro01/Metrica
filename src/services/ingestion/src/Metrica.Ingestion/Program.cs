@@ -41,6 +41,7 @@ builder.Services.AddStravaClients();
 // Gestori dei lavori di importazione (T09: activity_fetch e activity_delete). Nessuno li accoda finche' T10 e T12 non sono pronti e
 // Sync:Enabled resta falso di default.
 builder.Services.AddStravaImportJobs();
+builder.Services.AddStravaBackfill();
 
 // I parser non hanno stato: si condividono tra le richieste (T08).
 builder.Services.AddSingleton<IActivityFileParser, GpxParser>();
@@ -74,6 +75,7 @@ if (app.Environment.IsDevelopment())
 
 app.MapServiceDefaults();
 app.MapUploadEndpoint();
+app.MapStravaSyncEndpoints();
 
 app.Run();
 

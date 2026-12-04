@@ -64,6 +64,47 @@ internal static class ActivityJobSupport
         return null;
     }
 
+    /// <summary>
+    /// Il collegamento dell'utente non e' piu' utilizzabile (o manca il permesso): porta lo stato a <c>error</c> con <paramref name="errorCode"/> e
+    /// annulla gli ALTRI lavori dell'utente tranne <c>activity_delete</c> (quello in corso lo chiude il chiamante con <c>Cancelled</c>). Lock di riga su <c>strava_sync_state</c> PRIMA
+    /// di toccare <c>sync_jobs</c> (come la revoca di T11). Vale solo se lo stato non e' <c>revoked</c> e, per un lavoro di sincronizzazione, se quella
+    /// sincronizzazione e' ancora la corrente e in corso; un lavoro del webhook (senza <c>sync_id</c>) porta a <c>error</c> anche uno stato
+    /// <c>completed</c> o <c>not_started</c>, ma non uno <c>running</c>, cosi' l'utente vede che deve ricollegare Strava. Si unisce alla transazione del chiamante se ce n'e' una aperta.
+    /// </summary>
+    public static async Task FailSyncAsync(
+        IngestionDbContext db, SyncJob job, Guid userId, string errorCode, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var own = db.Database.CurrentTransaction is null;
+        await using var transaction = own ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+        var state = await LockSyncStateAsync(db, userId, now, cancellationToken);
+        // Il lavoro deve essere ancora il nostro (non annullato); un lavoro del webhook (senza sync_id) non tocca una sincronizzazione in corso
+        // (potrebbe essere piu' recente del lavoro: i suoi lavori incontreranno da soli il problema).
+        var applies = await StillRunningAsync(db, job, cancellationToken)
+            && state.Status != StravaSyncStatus.Revoked
+            && (job.SyncId is null
+                ? state.Status != StravaSyncStatus.Running
+                : state.Status == StravaSyncStatus.Running && state.SyncId == job.SyncId);
+        if (applies)
+        {
+            await db.StravaSyncStates.Where(s => s.UserId == userId).ExecuteUpdateAsync(
+                s => s.SetProperty(x => x.Status, StravaSyncStatus.Error)
+                    .SetProperty(x => x.ErrorCode, errorCode)
+                    .SetProperty(x => x.UpdatedAt, now),
+                cancellationToken);
+            await db.SyncJobs
+                .Where(j => j.UserId == userId && j.Id != job.Id && (j.State == SyncJobStates.Queued || j.State == SyncJobStates.Running)
+                    && j.Kind != StravaImportJobs.ActivityDeleteKind)   // le cancellazioni non usano il token: non si perdono
+                .ExecuteUpdateAsync(
+                    s => s.SetProperty(x => x.State, SyncJobStates.Cancelled).SetProperty(x => x.LockedUntil, (DateTimeOffset?)null),
+                    cancellationToken);
+        }
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
+    }
+
     /// <summary>Il lavoro e' ancora in corso con QUESTO tentativo (non annullato, ne' ripreso da un altro worker): letto dopo il lock, nella transazione.</summary>
     public static Task<bool> StillRunningAsync(IngestionDbContext db, SyncJob job, CancellationToken cancellationToken) =>
         db.SyncJobs.AsNoTracking().AnyAsync(j => j.Id == job.Id && j.State == SyncJobStates.Running && j.Attempts == job.Attempts, cancellationToken);

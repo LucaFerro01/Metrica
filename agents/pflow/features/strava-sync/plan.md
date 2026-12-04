@@ -363,7 +363,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T10: ingestion: recupero storico, stato e risincronizzazione
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-011, REQ-012, REQ-013, REQ-014; AC-001, AC-009, AC-010, AC-013; DEC-006, DEC-008, DEC-013, DEC-015, DEC-018
 **Depends on:** T07, T08, T09
 **Tier:** strong — flusso durevole, riavvio, pause per i limiti, stato per utente.

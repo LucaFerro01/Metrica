@@ -37,8 +37,11 @@ internal sealed class ScriptedStravaApi(ManualTimeProvider clock) : IStravaApiCl
         }
     }
 
+    /// <summary>Elenco restituito per numero di pagina (T10); di default il client a copione non lo supporta.</summary>
+    public Func<int, IReadOnlyList<StravaActivitySummary>> ListPage { get; set; } = _ => throw new NotSupportedException();
+
     public Task<IReadOnlyList<StravaActivitySummary>> ListActivitiesAsync(Guid userId, DateTimeOffset before, int page, int perPage, CancellationToken cancellationToken = default) =>
-        throw new NotSupportedException();
+        Task.FromResult(ListPage(page));
 
     public async Task<JsonDocument?> GetActivityAsync(Guid userId, long activityId, CancellationToken cancellationToken = default)
     {
@@ -87,7 +90,12 @@ internal sealed class ImportRig : IAsyncDisposable
 
     public JobWorker Worker { get; }
 
-    public static async Task<ImportRig> CreateAsync(TimescaleFixture db, bool scripted = false, Action<IServiceCollection>? extra = null)
+    public static async Task<ImportRig> CreateAsync(
+        TimescaleFixture db,
+        bool scripted = false,
+        Action<IServiceCollection>? extra = null,
+        IReadOnlyDictionary<string, string?>? settingsOverride = null,
+        bool probeLifecycle = true)
     {
         var strava = await TestStravaServer.StartAsync();
         var identity = await TestIdentityServer.StartAsync();
@@ -105,6 +113,11 @@ internal sealed class ImportRig : IAsyncDisposable
             ["Strava:RateLimit:Per15Minutes"] = "1000",
             ["Strava:RateLimit:PerDay"] = "10000",
         };
+        foreach (var (key, value) in settingsOverride ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
+        }
+
         var logs = new LogCapture();
         var probe = new WorkerProbe();
         ScriptedStravaApi? script = null;
@@ -124,7 +137,10 @@ internal sealed class ImportRig : IAsyncDisposable
                 extra?.Invoke(services);
                 services.AddStravaImportJobs();
                 services.AddSingleton(probe);
-                services.AddScoped<IJobLifecycle, ProbeLifecycle>();
+                if (probeLifecycle)
+                {
+                    services.AddScoped<IJobLifecycle, ProbeLifecycle>();
+                }
             },
             logs);
         if (scripted)
