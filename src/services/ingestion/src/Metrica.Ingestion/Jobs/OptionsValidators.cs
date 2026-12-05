@@ -211,7 +211,7 @@ internal sealed class StravaOptionsValidator(IConfiguration configuration, IHost
 
         if (!development)
         {
-            foreach (var (key, value) in new[] { (secretKey, webhook.PathSecret), (tokenKey, webhook.VerifyToken), (subscriptionKey, webhook.SubscriptionId) })
+            foreach (var (key, value) in new[] { (secretKey, webhook.PathSecret), (tokenKey, webhook.VerifyToken) })
             {
                 if (string.IsNullOrWhiteSpace(value))
                 {

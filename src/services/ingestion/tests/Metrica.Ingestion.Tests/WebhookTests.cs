@@ -221,7 +221,7 @@ public sealed class WebhookEndpointTests(TimescaleFixture db, NatsFixture nats) 
     }
 
     [Fact]
-    public async Task WithAPartialConfiguration_InDevelopment_TheWebhookStaysOff()
+    public async Task WithoutTheSubscriptionId_TheChallengeIsAnswered_ButEventsAreNotAccepted()
     {
         var setup = WebhookSetup.New();
         var partial = new Dictionary<string, string?>
@@ -232,7 +232,8 @@ public sealed class WebhookEndpointTests(TimescaleFixture db, NatsFixture nats) 
         using var host = IngestionHost.Development(db, nats, partial);
         var client = host.Start();
 
-        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Challenge(setup))).StatusCode);
+        // Strava verifica l'indirizzo PRIMA di creare la sottoscrizione: l'id non esiste ancora.
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync(Challenge(setup))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync(setup.Path, Json(setup.Body()))).StatusCode);
     }
 
@@ -625,8 +626,8 @@ public sealed class WebhookOptionsTests
     }
 
     [Theory]
-    [InlineData("Strava:Webhook:PathSecret", "VerifyToken", "SubscriptionId")]
-    [InlineData("Strava:Webhook:VerifyToken", "PathSecret", "SubscriptionId")]
+    [InlineData("Strava:Webhook:PathSecret", "VerifyToken", "VerifyToken")]
+    [InlineData("Strava:Webhook:VerifyToken", "PathSecret", "PathSecret")]
     [InlineData("Strava:Webhook:SubscriptionId", "PathSecret", "VerifyToken")]
     public void Production_WithOnlyOneValue_FailsNamingTheMissingKeys(string present, string missingA, string missingB)
     {

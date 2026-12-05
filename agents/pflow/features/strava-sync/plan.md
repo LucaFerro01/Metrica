@@ -449,7 +449,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T13: script della sottoscrizione e guida di sviluppo
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-010, REQ-027; AC-017
 **Depends on:** T12
 **Tier:** standard — script e documentazione con prova diretta contro il finto Strava.

@@ -49,7 +49,7 @@ internal static class StravaWebhookEndpoints
     private static IResult Verify(string secret, HttpRequest request, IOptions<StravaOptions> options)
     {
         var webhook = options.Value.Webhook;
-        if (!webhook.IsActive)
+        if (!webhook.CanVerify)
         {
             return Results.NotFound();
         }

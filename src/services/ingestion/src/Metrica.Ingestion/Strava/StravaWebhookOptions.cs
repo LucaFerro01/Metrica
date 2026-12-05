@@ -36,6 +36,12 @@ public sealed class StravaWebhookOptions
     public bool IsActive =>
         !string.IsNullOrWhiteSpace(PathSecret) && !string.IsNullOrWhiteSpace(VerifyToken) && ParsedSubscriptionId is not null;
 
+    /// <summary>
+    /// La sfida GET di Strava arriva PRIMA che la sottoscrizione esista (l'id nasce dopo): basta il segreto del percorso con il token di verifica.
+    /// Gli eventi (POST) restano accettati solo con <see cref="IsActive"/>.
+    /// </summary>
+    public bool CanVerify => !string.IsNullOrWhiteSpace(PathSecret) && !string.IsNullOrWhiteSpace(VerifyToken);
+
     /// <summary>I segreti non finiscono mai in un testo di diagnostica (log, messaggi, <c>ToString</c>).</summary>
     public override string ToString() => nameof(StravaWebhookOptions);
 }
