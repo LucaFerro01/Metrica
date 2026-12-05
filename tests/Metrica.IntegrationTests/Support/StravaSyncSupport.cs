@@ -142,6 +142,17 @@ internal static class StravaSyncSupport
     /// <summary>Invia l'evento al webhook attraverso il gateway, senza sessione ne' intestazione anti-CSRF (come Strava). Restituisce lo stato.</summary>
     public static async Task<HttpStatusCode> SendWebhookAsync(this EndToEndSystem system, StravaWebhookEvent webhookEvent, string? pathSecret = null)
     {
+        // I valori portati dall'evento (titolo di un aggiornamento...) e il percorso usato (anche sbagliato: lo sceglie un estraneo) non vanno nei log.
+        foreach (var (key, value) in webhookEvent.Updates ?? new Dictionary<string, string>())
+        {
+            system.Secrets.AddSecret($"valore di '{key}' nell'evento del webhook", value);
+        }
+
+        if (pathSecret is not null)
+        {
+            system.Secrets.AddSecret("percorso del webhook scelto dal chiamante", pathSecret);
+        }
+
         using var response = await TestStravaServer.SendWebhookEventAsync(system.WebhookUrl(pathSecret), webhookEvent);
         return response.StatusCode;
     }
@@ -172,7 +183,9 @@ internal static class StravaSyncSupport
         });
         var response = await client.SendAsync(HttpMethod.Post, "/connect/token", form);
         Assert.True(response.Status == HttpStatusCode.OK, $"client_credentials: {(int)response.Status} {Expect.Safe(response.Body)}");
-        return response.Document.GetProperty("access_token").GetString()!;
+        var token = response.Document.GetProperty("access_token").GetString()!;
+        system.Secrets.AddSecret("token di servizio emesso da identity", token);
+        return token;
     }
 
     /// <summary><c>POST /internal/strava/tokens</c> direttamente su identity (non esiste attraverso il gateway).</summary>

@@ -74,6 +74,128 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
         }
     }
 
+    /// <summary>
+    /// strava-sync T15, AC-016 (REQ-025): matrice completa dei ruoli reali. <c>ingestion_svc</c> non legge ne' scrive in <c>identity</c> ne' in
+    /// <c>activities</c> (le tabelle nuove della feature comprese: token cifrati, aggiornamenti, segmenti) e <c>identity_svc</c> e
+    /// <c>activities_svc</c> non toccano lo schema <c>ingestion</c> (coda, stato, eventi del webhook); ogni ruolo opera invece sul proprio schema.
+    /// </summary>
+    [Fact]
+    [Trait("Category", StravaSyncSupport.Category)]
+    public async Task Ac016_NoRoleReadsOrWritesTheSchemaOfAnotherService_IngestionCannotReachIdentityNorActivities()
+    {
+        await using var system = await EndToEndSystem.StartAsync(db, nats, StravaSyncSupport.Options);
+        await DropProbeTablesAsync(system);
+        await system.Db.ExecuteAsync("DROP TABLE IF EXISTS identity.it_isolation_probe");
+
+        string[] services = ["identity", "ingestion", "activities"];
+        var tables = new Dictionary<string, IReadOnlyList<string>>();
+        foreach (var service in services)
+        {
+            tables[service] = await TablesOfAsync(system, service);
+        }
+
+        // Le tabelle della feature esistono davvero (altrimenti la matrice proverebbe il vuoto).
+        Assert.Superset(new HashSet<string>(["sync_jobs", "strava_sync_state", "webhook_events", "strava_activity_state", "strava_rate_usage"]), tables["ingestion"].ToHashSet());
+        Assert.Superset(new HashSet<string>(["activity_segment_efforts", "activity_source_revocations", "activity_tombstones"]), tables["activities"].ToHashSet());
+        Assert.Contains(tables["identity"], t => t.Contains("strava", StringComparison.OrdinalIgnoreCase));
+        Assert.All(services, service => Assert.Contains("__EFMigrationsHistory", tables[service]));
+
+        var denied = 0;
+        foreach (var role in services)
+        {
+            // Positivo: sullo schema proprio il ruolo legge e scrive (le stesse istruzioni del negativo), poi toglie la tabella di prova.
+            await AssertAllowedAsync(role, role, tables[role]);
+
+            foreach (var other in services.Where(s => s != role))
+            {
+                // Negativo: ogni istruzione, su ogni tabella dell'altro schema (compresa la cronologia delle migrazioni), da' 42501.
+                await AssertDeniedOnOneConnectionAsync(role, await StatementsAsync(other, tables[other]));
+                denied += tables[other].Count;
+            }
+        }
+
+        Assert.True(denied >= 6 * 5, $"la matrice ha provato troppe poche tabelle: {denied}");
+
+        // ingestion_svc non puo' nemmeno creare schemi o diventare un altro ruolo.
+        await AssertDeniedAsync("ingestion", "CREATE SCHEMA it_isolation_escape");
+        await AssertDeniedAsync("ingestion", "SET ROLE identity_svc");
+        await AssertDeniedAsync("ingestion", "SET ROLE activities_svc");
+    }
+
+    /// <summary>
+    /// strava-sync T15, AC-016: le migrazioni della feature sono esattamente le tre approvate, e nessun'altra: i file nel repository e la
+    /// cronologia applicata dai servizi veri nel database coincidono con l'elenco (le iniziali piu' le tre).
+    /// </summary>
+    [Fact]
+    [Trait("Category", StravaSyncSupport.Category)]
+    public async Task Ac016_TheFeatureMigrationsAreExactlyTheThreeApproved_NoOtherMigrationExists()
+    {
+        var expected = new Dictionary<string, string[]>
+        {
+            ["identity"] = ["20261121080721_InitialIdentitySchema", "20261201082028_AddStravaConnectionStatus"],
+            ["activities"] = ["20261115085102_InitialActivitiesSchema", "20261202134932_AddActivityUpdateAndSegments"],
+            ["ingestion"] = ["20261113123204_InitialIngestionSchema", "20261202153614_AddStravaSyncSchema"],
+        };
+
+        // File: ogni servizio ha nella sua cartella Migrations solo questi (esclusi i .Designer e lo snapshot, che non sono migrazioni).
+        var root = RepositoryRoot();
+        foreach (var (service, ids) in expected)
+        {
+            var project = $"Metrica.{char.ToUpperInvariant(service[0])}{service[1..]}";
+            var folder = Path.Combine(root, "src", "services", service, "src", project, "Migrations");
+            Assert.True(Directory.Exists(folder), $"cartella delle migrazioni non trovata: {folder}");
+            var found = Directory.GetFiles(folder, "*.cs")
+                .Select(f => Path.GetFileNameWithoutExtension(f))
+                .Where(n => !n.EndsWith(".Designer", StringComparison.Ordinal) && !n.EndsWith("ModelSnapshot", StringComparison.Ordinal))
+                .OrderBy(n => n, StringComparer.Ordinal)
+                .ToArray();
+            Assert.Equal(ids.OrderBy(n => n, StringComparer.Ordinal), found);
+        }
+
+        // Database: la cronologia applicata dai servizi, per schema, e' la stessa (nessuna migrazione applicata in piu', nessuna in meno).
+        await using var system = await EndToEndSystem.StartAsync(db, nats, StravaSyncSupport.Options);
+        foreach (var (service, ids) in expected)
+        {
+            var applied = new List<string>();
+            await using var connection = await system.Db.OpenAsync();
+            await using var command = new NpgsqlCommand($"SELECT migration_id FROM {service}.\"__EFMigrationsHistory\" ORDER BY migration_id", connection);
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                applied.Add(reader.GetString(0));
+            }
+
+            Assert.Equal(ids.OrderBy(n => n, StringComparer.Ordinal), applied.OrderBy(n => n, StringComparer.Ordinal));
+        }
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Metrica.slnx")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Metrica.slnx non trovato risalendo da " + AppContext.BaseDirectory);
+    }
+
+    // Tutte le istruzioni su UNA connessione: un errore di permesso (fuori da una transazione) non rende inutilizzabile la sessione.
+    private async Task AssertDeniedOnOneConnectionAsync(string role, IReadOnlyList<string> statements)
+    {
+        await using var connection = await OpenAsync(role);
+        foreach (var statement in statements)
+        {
+            await using var command = new NpgsqlCommand(statement, connection);
+            var error = await Assert.ThrowsAsync<PostgresException>(() => command.ExecuteNonQueryAsync());
+            Assert.True(
+                error.SqlState == InsufficientPrivilege,
+                $"{role}: «{statement}» doveva dare 42501 (permesso negato), ha dato {error.SqlState}: {error.MessageText}");
+        }
+    }
+
     private static async Task DropProbeTablesAsync(EndToEndSystem system)
     {
         await system.Db.ExecuteAsync("DROP TABLE IF EXISTS ingestion.it_isolation_probe");

@@ -583,7 +583,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     /// </summary>
     internal PrivacyProbes BuildLeakProbes()
     {
-        var all = new PrivacyProbes().AddJwtPattern().AddEmailPattern();
+        var all = new PrivacyProbes().AddJwtPattern().AddEmailPattern().AddStravaPatterns().AddWebhookBody();
         foreach (var probes in _probes)
         {
             all.Merge(probes);

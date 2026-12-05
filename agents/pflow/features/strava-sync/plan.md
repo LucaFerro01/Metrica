@@ -502,7 +502,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T15: integrazione: privacy dei log e isolamento dei ruoli
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-004, REQ-025, REQ-026; AC-015, AC-016
 **Depends on:** T14
 **Tier:** standard — estensione di strumenti di prova esistenti.

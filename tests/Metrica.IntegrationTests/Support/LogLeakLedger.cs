@@ -28,6 +28,27 @@ internal static class LogLeakLedger
     /// <summary>Problemi trovati (perdite e controlli a vuoto), ciascuno con lo scenario.</summary>
     public static IReadOnlyList<string> Found => [.. Problems];
 
+    /// <summary>
+    /// Il controllo di <see cref="Scan"/> senza effetti sul registro: i problemi (perdite e controlli a vuoto) di uno scenario, vuoto se
+    /// non ce ne sono. Separato per poterlo provare con una perdita iniettata e poi rimossa (<c>LogLeakDetectorTests</c>).
+    /// </summary>
+    internal static IReadOnlyList<string> Evaluate(string scenario, IReadOnlyList<LogEntry> entries, PrivacyProbes probes)
+    {
+        var problems = new List<string>();
+        foreach (var service in Services.Where(s => entries.All(e => e.Service != s)))
+        {
+            problems.Add($"[{scenario}] nessun log del servizio '{service}': il controllo sarebbe passato a vuoto.");
+        }
+
+        if (probes.SecretCount == 0)
+        {
+            problems.Add($"[{scenario}] nessun valore sensibile registrato dallo scenario.");
+        }
+
+        problems.AddRange(probes.Find(entries).Distinct().Take(10).Select(finding => $"[{scenario}] {finding}"));
+        return problems;
+    }
+
     public static void Scan(string scenario, EndToEndSystem system)
     {
         try
@@ -38,19 +59,9 @@ internal static class LogLeakLedger
             Interlocked.Add(ref _entries, entries.Count);
             Interlocked.Add(ref _patterns, probes.Count);
 
-            foreach (var service in Services.Where(s => entries.All(e => e.Service != s)))
+            foreach (var problem in Evaluate(scenario, entries, probes))
             {
-                Problems.Enqueue($"[{scenario}] nessun log del servizio '{service}': il controllo sarebbe passato a vuoto.");
-            }
-
-            if (probes.SecretCount == 0)
-            {
-                Problems.Enqueue($"[{scenario}] nessun valore sensibile registrato dallo scenario.");
-            }
-
-            foreach (var finding in probes.Find(entries).Distinct().Take(10))
-            {
-                Problems.Enqueue($"[{scenario}] {finding}");
+                Problems.Enqueue(problem);
             }
         }
         catch (Exception ex)
