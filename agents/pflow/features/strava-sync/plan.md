@@ -528,7 +528,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T16: web: stato della sincronizzazione, segmenti e fonte
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-013, REQ-014, REQ-023, REQ-024; AC-012, AC-013, AC-019
 **Depends on:** T06, T11, T12
 **Tier:** standard — interfaccia su API già definite, con test e traduzioni.

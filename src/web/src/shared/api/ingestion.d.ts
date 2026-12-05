@@ -4,6 +4,24 @@
  */
 
 export interface paths {
+    "/strava/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stato della sincronizzazione Strava dell'utente. */
+        get: operations["GetStravaSync"];
+        put?: never;
+        /** Avvia una risincronizzazione degli ultimi 12 mesi di Strava. */
+        post: operations["StartStravaSync"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/uploads": {
         parameters: {
             query?: never;
@@ -33,6 +51,20 @@ export interface components {
             detail?: null | string;
             instance?: null | string;
         };
+        StravaSyncResponse: {
+            status: string;
+            /** Format: int32 */
+            foundCount: number;
+            /** Format: int32 */
+            importedCount: number;
+            /** Format: int32 */
+            failedCount: number;
+            errorCode: null | string;
+            /** Format: date-time */
+            lastSyncedAt: null | string;
+            /** Format: date-time */
+            pausedUntil: null | string;
+        };
         UploadResponse: {
             /** Format: uuid */
             uploadId: string;
@@ -48,6 +80,73 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    GetStravaSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StravaSyncResponse"];
+                };
+            };
+        };
+    };
+    StartStravaSync: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StravaSyncResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     UploadActivityFile: {
         parameters: {
             query?: never;

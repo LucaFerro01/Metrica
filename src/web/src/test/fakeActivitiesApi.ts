@@ -6,6 +6,7 @@ import type { components } from '@/shared/api/activities';
 
 export type ListItem = components['schemas']['ActivityListItem'];
 export type Detail = components['schemas']['ActivityDetail'];
+export type Segment = components['schemas']['ActivitySegment'];
 
 /** UUID deterministico per numero (versione 4, variante RFC). */
 export function activityId(n: number): string {
@@ -26,6 +27,7 @@ export function makeItem(n: number, overrides: Partial<ListItem> = {}): ListItem
     distanceMeters: 12345,
     elapsedSeconds: 3725,
     elevationGainMeters: 123,
+    source: 'file',
     ...overrides,
   };
 }
@@ -36,6 +38,7 @@ export function makeDetail(n: number, overrides: Partial<Detail> = {}): Detail {
     movingSeconds: 3600,
     summary: { avgHeartRate: 151.4, maxHeartRate: 180, avgPowerWatts: 212.6, avgCadence: 84 },
     laps: [],
+    segments: [],
     stream: {
       timeOffsetSeconds: [0, 3725],
       latitude: null,

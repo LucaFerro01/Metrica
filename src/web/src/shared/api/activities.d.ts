@@ -60,6 +60,8 @@ export interface components {
             summary: components["schemas"]["ActivitySummary"];
             laps: components["schemas"]["LapData"][];
             stream: components["schemas"]["StreamColumns"];
+            source: string;
+            segments: components["schemas"]["ActivitySegment"][];
         };
         ActivityListItem: {
             /** Format: uuid */
@@ -74,6 +76,7 @@ export interface components {
             elapsedSeconds: number;
             /** Format: double */
             elevationGainMeters: null | number;
+            source: string;
         };
         ActivityListPage: {
             items: components["schemas"]["ActivityListItem"][];
@@ -83,6 +86,22 @@ export interface components {
             pageSize: number;
             /** Format: int32 */
             total: number;
+        };
+        ActivitySegment: {
+            externalSegmentId: string;
+            name: string;
+            /** Format: double */
+            distanceMeters: number;
+            /** Format: double */
+            elapsedSeconds: number;
+            /** Format: double */
+            startOffsetSeconds: number;
+            /** Format: double */
+            endOffsetSeconds: number;
+            /** Format: int32 */
+            prRank: null | number;
+            /** Format: int32 */
+            komRank: null | number;
         };
         ActivitySummary: {
             /** Format: double */
@@ -135,6 +154,7 @@ export interface operations {
         parameters: {
             query?: {
                 sport?: components["schemas"]["Sport"];
+                source?: "file" | "strava";
                 externalId?: string;
                 page?: number;
                 pageSize?: number;

@@ -159,6 +159,7 @@ export interface components {
             email: null | string;
             hasPassword: boolean;
             stravaLinked: boolean;
+            stravaStatus: string;
         };
         AddCredentialsRequest: {
             email: string;

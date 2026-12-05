@@ -33,6 +33,19 @@ describe('richieste a activities', () => {
     expect(second?.searchParams.get('page')).toBe('4');
   });
 
+  it('elenco: source solo se presente (file o strava), combinabile con sport', async () => {
+    const api = stubActivitiesApi(() => jsonResponse(listBody([makeItem(1)])));
+    await fetchActivityList({ sport: undefined, page: 1 });
+    await fetchActivityList({ sport: 'run', source: 'strava', page: 2 });
+    await fetchActivityList({ sport: undefined, source: 'file', page: 1 });
+    const [none, both, file] = api.urls();
+    expect(none?.searchParams.has('source')).toBe(false);
+    expect(both?.searchParams.get('source')).toBe('strava');
+    expect(both?.searchParams.get('sport')).toBe('run');
+    expect(file?.searchParams.get('source')).toBe('file');
+    expect(file?.searchParams.has('sport')).toBe(false);
+  });
+
   it('rilevamento: GET /activities con externalId esatto e pageSize=1, senza sport né pagina successiva', async () => {
     const api = stubActivitiesApi(() => jsonResponse(listBody([])));
     expect(await fetchActivityExists('ab'.repeat(32))).toBe(false);

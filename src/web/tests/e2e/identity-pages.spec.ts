@@ -25,6 +25,7 @@ const ACCOUNT = {
   email: 'anna@example.com',
   hasPassword: true,
   stravaLinked: false,
+  stravaStatus: 'none',
 };
 
 interface Call {
@@ -101,8 +102,10 @@ async function mockApi(page: Page, options: MockOptions = {}) {
           return route.fulfill({ status: 204 });
         case 'DELETE /api/identity/external/strava':
           if (options.unlink && options.unlink.status >= 400) return problem(route, options.unlink.status, options.unlink.code ?? 'strava-last-login');
-          account = { ...account, stravaLinked: false };
+          account = { ...account, stravaLinked: false, stravaStatus: 'none' };
           return route.fulfill({ status: 204 });
+        case 'GET /api/ingestion/strava/sync':
+          return json(route, { status: 'not_started', foundCount: 0, importedCount: 0, failedCount: 0, errorCode: null, lastSyncedAt: null, pausedUntil: null });
         case 'GET /api/activities':
           return json(route, { items: [], page: 1, pageSize: 20, total: 0 });
         default:
@@ -342,7 +345,7 @@ test.describe('Profilo', () => {
     await mockApi(page, {
       authenticated: true,
       strava: true,
-      account: { ...ACCOUNT, stravaLinked: true, hasPassword: false, email: null as unknown as string },
+      account: { ...ACCOUNT, stravaLinked: true, stravaStatus: 'active', hasPassword: false, email: null as unknown as string },
       unlink: { status: 409, code: 'strava-last-login' },
     });
     await page.goto('/profilo');

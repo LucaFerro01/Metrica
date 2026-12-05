@@ -10,6 +10,7 @@ import {
   makeDetail,
   stubActivitiesApi,
   type Detail,
+  type Segment,
 } from '@/test/fakeActivitiesApi';
 import { installFakeMatchMedia } from '@/test/matchMedia';
 import { renderApp } from '@/test/renderApp';
@@ -333,5 +334,156 @@ describe('dettaglio: lingua', () => {
     expect(stat('Distance')).toHaveTextContent(`42.20 km`);
     expect(stat('Avg heart rate')).toHaveTextContent(`151 bpm`);
     expect(screen.getByRole('link', { name: 'Back to the list' })).toBeInTheDocument();
+  });
+});
+
+describe('dettaglio: fonte e segmenti (REQ-024, AC-012)', () => {
+  const segment = (n: number, overrides: Partial<Segment> = {}): Segment => ({
+    externalSegmentId: `seg-${n}`,
+    name: `Salita ${n}`,
+    distanceMeters: 1500 + n,
+    elapsedSeconds: 305,
+    startOffsetSeconds: 60 * n,
+    endOffsetSeconds: 60 * n + 305,
+    prRank: null,
+    komRank: null,
+    ...overrides,
+  });
+
+  it('mostra la fonte nel riepilogo (File e Strava)', async () => {
+    stubActivitiesApi(() => jsonResponse(fullDetail({ source: 'strava' })));
+    await mount();
+    await screen.findByRole('heading', { level: 1, name: 'Bici' });
+    expect(stat('Fonte')).toHaveTextContent('Strava');
+  });
+
+  it('una fonte sconosciuta si mostra come «Altra fonte»', async () => {
+    stubActivitiesApi(() => jsonResponse(fullDetail({ source: 'garmin' })));
+    await mount();
+    await screen.findByRole('heading', { level: 1, name: 'Bici' });
+    expect(stat('Fonte')).toHaveTextContent('Altra fonte');
+    expect(document.body).not.toHaveTextContent('garmin');
+  });
+
+  it('elenca i segmenti con nome, distanza e tempo, in tabella con intestazioni e titolo', async () => {
+    stubActivitiesApi(() =>
+      jsonResponse(fullDetail({ source: 'strava', segments: [segment(1), segment(2, { elapsedSeconds: 3725 })] })),
+    );
+    await mount();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Segmenti' })).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Segmenti' });
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Segmento',
+      'Distanza',
+      'Tempo',
+    ]);
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByRole('rowheader')).toHaveTextContent('Salita 1');
+    expect(rows[0]).toHaveTextContent('1,50 km');
+    expect(rows[0]).toHaveTextContent('5:05');
+    expect(rows[1]).toHaveTextContent('Salita 2');
+    expect(rows[1]).toHaveTextContent('1:02:05');
+  });
+
+  it('PR e KOM sono testo con una versione estesa per gli screen reader; senza piazzamenti nessuna etichetta', async () => {
+    stubActivitiesApi(() =>
+      jsonResponse(
+        fullDetail({
+          source: 'strava',
+          segments: [
+            segment(1, { prRank: 1, komRank: 1 }),
+            segment(2, { prRank: 2, komRank: 3 }),
+            segment(3),
+            segment(4, { prRank: 0, komRank: null }),
+          ],
+        }),
+      ),
+    );
+    await mount();
+    await screen.findByRole('heading', { level: 2, name: 'Segmenti' });
+    const rows = within(screen.getByRole('table', { name: 'Segmenti' })).getAllByRole('row').slice(1);
+
+    expect(rows[0]).toHaveTextContent('PR');
+    expect(rows[0]).toHaveTextContent('KOM');
+    expect(within(rows[0]!).getByText('Record personale')).toHaveClass('sr-only');
+    expect(within(rows[0]!).getByText('Miglior tempo (KOM)')).toHaveClass('sr-only');
+
+    expect(rows[1]).toHaveTextContent('PR n. 2');
+    expect(rows[1]).toHaveTextContent('KOM n. 3');
+    expect(within(rows[1]!).getByText('Posizione 3 nella classifica KOM')).toHaveClass('sr-only');
+
+    for (const index of [2, 3]) {
+      expect(rows[index]).not.toHaveTextContent(/PR|KOM/);
+      expect(within(rows[index]!).getByText('Nessun piazzamento')).toHaveClass('sr-only');
+    }
+  });
+
+  it('il nome del segmento è testo: un nome con HTML non crea elementi', async () => {
+    stubActivitiesApi(() =>
+      jsonResponse(fullDetail({ source: 'strava', segments: [segment(1, { name: '<img src=x onerror=alert(1)>' })] })),
+    );
+    const { container } = await mount();
+    expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('un nome lunghissimo senza spazi può andare a capo (nessuno scorrimento orizzontale)', async () => {
+    const name = 'S'.repeat(300);
+    stubActivitiesApi(() => jsonResponse(fullDetail({ source: 'strava', segments: [segment(1, { name })] })));
+    await mount();
+    expect(await screen.findByText(name)).toHaveClass('break-words');
+  });
+
+  it('stato vuoto di un\'attività Strava: titolo, testo e nessuna tabella', async () => {
+    stubActivitiesApi(() => jsonResponse(fullDetail({ source: 'strava', segments: [] })));
+    await mount();
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Segmenti' });
+    const region = screen.getByRole('region', { name: 'Segmenti' });
+    expect(region).toContainElement(heading);
+    expect(within(region).getByText('Nessun segmento in questa attività.')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Segmenti' })).not.toBeInTheDocument();
+  });
+
+  it('stato vuoto di un\'attività da file: spiega che i segmenti vengono da Strava', async () => {
+    stubActivitiesApi(() => jsonResponse(fullDetail({ source: 'file', segments: [] })));
+    await mount();
+    expect(
+      await screen.findByText('I segmenti sono disponibili solo per le attività importate da Strava.'),
+    ).toBeInTheDocument();
+  });
+
+  it('una risposta senza il campo segments non provoca errori e mostra lo stato vuoto', async () => {
+    stubActivitiesApi(() => jsonResponse({ ...fullDetail({ source: 'strava' }), segments: undefined }));
+    await mount();
+    expect(await screen.findByText('Nessun segmento in questa attività.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('non mostra classifiche né dati di altri atleti: solo gli sforzi ricevuti', async () => {
+    stubActivitiesApi(() =>
+      jsonResponse(fullDetail({ source: 'strava', segments: [segment(1, { prRank: 1 })] })),
+    );
+    await mount();
+    await screen.findByRole('heading', { level: 2, name: 'Segmenti' });
+    expect(screen.queryByText(/classifica|leaderboard|atleti/i)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('row')).toHaveLength(2);
+  });
+
+  it('in inglese titolo, intestazioni, piazzamenti e stato vuoto seguono la lingua', async () => {
+    stubActivitiesApi(() =>
+      jsonResponse(fullDetail({ source: 'strava', segments: [segment(1, { prRank: 1, komRank: 2 })] })),
+    );
+    await mount();
+    await screen.findByRole('heading', { level: 2, name: 'Segmenti' });
+    await i18n.changeLanguage('en');
+    const table = await screen.findByRole('table', { name: 'Segments' });
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Segment',
+      'Distance',
+      'Time',
+    ]);
+    expect(table).toHaveTextContent('KOM #2');
+    expect(within(table).getByText('Personal record')).toBeInTheDocument();
   });
 });

@@ -35,17 +35,18 @@ const nothing = (): true => true;
 
 function parseAccount(data: unknown): Account | undefined {
   if (typeof data !== 'object' || data === null) return undefined;
-  const { id, displayName, email, hasPassword, stravaLinked } = data as Record<string, unknown>;
+  const { id, displayName, email, hasPassword, stravaLinked, stravaStatus } = data as Record<string, unknown>;
   if (
     typeof id !== 'string' ||
     typeof displayName !== 'string' ||
     !(typeof email === 'string' || email === null) ||
     typeof hasPassword !== 'boolean' ||
-    typeof stravaLinked !== 'boolean'
+    typeof stravaLinked !== 'boolean' ||
+    typeof stravaStatus !== 'string'
   ) {
     return undefined;
   }
-  return { id, displayName, email, hasPassword, stravaLinked };
+  return { id, displayName, email, hasPassword, stravaLinked, stravaStatus };
 }
 
 /** `GET /account/me`: il profilo (401 `unauthenticated` se il cookie di identity manca o è scaduto). */

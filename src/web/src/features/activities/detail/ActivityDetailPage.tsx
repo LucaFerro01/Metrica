@@ -16,8 +16,10 @@ import type { ActivitiesSearch } from '../data/activitiesSearch';
 import { ActivityValue } from '../display/ActivityValue';
 import { LoadingStatus } from '../display/LoadingStatus';
 import { RequestError } from '../display/RequestError';
+import { useSourceLabel } from '../display/useSourceLabel';
 import { useSportLabel } from '../display/useSportLabel';
 import { LapsSection } from './LapsSection';
+import { SegmentsSection } from './SegmentsSection';
 
 const linkClass = 'inline-flex min-h-11 items-center gap-2 font-medium text-accent underline';
 
@@ -28,7 +30,7 @@ interface ActivityDetailPageProps {
 }
 
 /**
- * Dettaglio di un'attività (REQ-028): riepilogo con numeri grandi e giri. «Non disponibile» per i campi
+ * Dettaglio di un'attività (REQ-028, REQ-024): riepilogo con numeri grandi, fonte, segmenti e giri. «Non disponibile» per i campi
  * assenti. Niente grafici, mappe né stream (fuori ambito): si chiedono al server solo 2 punti (`maxPoints=2`).
  * Un id che non è un UUID o che il server non conosce (404, identico per un'attività altrui) dà la stessa
  * pagina «Attività non trovata».
@@ -93,6 +95,7 @@ function DetailBody({ activity, back }: { activity: ActivityDetail; back: ReactN
   const { t } = useTranslation();
   const { distance, duration, elevation, metric, dateTime } = useFormatters();
   const sportLabel = useSportLabel();
+  const sourceLabel = useSourceLabel();
   // Il riepilogo può mancare del tutto in una risposta incompleta: ogni campo risulta «non disponibile».
   const summary = activity.summary as ActivityDetail['summary'] | undefined;
 
@@ -110,7 +113,10 @@ function DetailBody({ activity, back }: { activity: ActivityDetail; back: ReactN
         <Stat label={t('activities.detail.summary.avgHeartRate')} value={metric(summary?.avgHeartRate, 'bpm')} />
         <Stat label={t('activities.detail.summary.avgPower')} value={metric(summary?.avgPowerWatts, 'W')} />
         <Stat label={t('activities.detail.summary.avgCadence')} value={metric(summary?.avgCadence, 'rpm')} />
+        <Stat label={t('activities.detail.summary.source')} value={sourceLabel(activity.source)} />
       </dl>
+
+      <SegmentsSection segments={activity.segments} source={activity.source} />
 
       <LapsSection laps={activity.laps} activityStart={activity.startTime} />
     </section>

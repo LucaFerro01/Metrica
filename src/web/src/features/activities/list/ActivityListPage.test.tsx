@@ -133,7 +133,7 @@ describe('elenco: schede sotto 768 px e tabella da 768 px (le media query non si
     await mount();
     await screen.findByRole('table', { name: LIST_LABEL });
     const headers = within(table()).getAllByRole('columnheader').map((header) => header.textContent);
-    expect(headers).toEqual(['Data e ora', 'Sport', 'Distanza', 'Durata', 'Dislivello']);
+    expect(headers).toEqual(['Data e ora', 'Sport', 'Fonte', 'Distanza', 'Durata', 'Dislivello']);
   });
 
   it('cliccando la riga (non solo il link) si apre il dettaglio', async () => {
@@ -334,10 +334,10 @@ describe('elenco: caricamento, vuoto ed errori', () => {
     expect(screen.queryByRole('navigation', { name: 'Paginazione' })).not.toBeInTheDocument();
   });
 
-  it('con un filtro che non trova nulla il messaggio è per lo sport, senza invito a caricare', async () => {
+  it('con un filtro che non trova nulla il messaggio è per i filtri, senza invito a caricare', async () => {
     stubActivitiesApi(() => jsonResponse(listBody([])));
     await mount('/activities?sport=swim');
-    expect(await screen.findByText('Nessuna attività per questo sport.')).toBeInTheDocument();
+    expect(await screen.findByText('Nessuna attività con questi filtri.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Carica un file' })).not.toBeInTheDocument();
   });
 
@@ -397,5 +397,91 @@ describe('elenco: lingua e tema', () => {
     const html = container.innerHTML;
     expect(html).not.toMatch(/\b(?:bg|text|border)-(?:white|black|gray|zinc|slate|red|blue|green)\b/);
     expect(html).not.toMatch(/style="[^"]*#[0-9a-f]{3,6}/i);
+  });
+});
+
+describe('elenco: fonte (REQ-024, AC-019)', () => {
+  const mixed = (): ListItem[] => [
+    makeItem(1, { source: 'file' }),
+    makeItem(2, { source: 'strava', externalId: 'strava-2' }),
+  ];
+
+  it('ogni attività mostra la propria fonte, anche due dello stesso allenamento: nessuna deduplicazione', async () => {
+    // Stesso giorno, sport, distanza e durata (makeItem): una da file e una da Strava restano entrambe.
+    stubActivitiesApi(() => jsonResponse(listBody(mixed())));
+    await mount();
+    for (const container of [() => cards(), () => table()]) {
+      const view = within(await waitFor(() => container()));
+      expect(view.getAllByText('Corsa')).toHaveLength(2);
+      expect(view.getAllByText('File')).toHaveLength(1);
+      expect(view.getAllByText('Strava')).toHaveLength(1);
+    }
+    expect(within(table()).getAllByRole('row')).toHaveLength(3);
+  });
+
+  it('una fonte sconosciuta del server si mostra come «Altra fonte», mai il valore grezzo', async () => {
+    stubActivitiesApi(() => jsonResponse(listBody([makeItem(1, { source: 'garmin' })])));
+    await mount();
+    expect(await within(await waitFor(() => table())).findByText('Altra fonte')).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('garmin');
+  });
+
+  it('il filtro per fonte ha nome, 44 px e «Tutte» selezionato; scegliere Strava cambia richiesta e indirizzo', async () => {
+    const api = stubActivitiesApi(() => jsonResponse(listBody(mixed())));
+    const { router } = await mount();
+    const group = await screen.findByRole('group', { name: 'Filtra per fonte' });
+    await screen.findByRole('table', { name: LIST_LABEL });
+    for (const button of within(group).getAllByRole('button')) expect(button).toHaveClass('min-h-11', 'min-w-11');
+    expect(within(group).getByRole('button', { name: 'Tutte' })).toHaveAttribute('aria-pressed', 'true');
+    const user = userEvent.setup();
+
+    await user.click(within(group).getByRole('button', { name: 'Strava' }));
+    await waitFor(() => expect(api.listRequests().at(-1)?.searchParams.get('source')).toBe('strava'));
+    expect(api.listRequests().at(-1)?.searchParams.get('page')).toBe('1');
+    expect(router.state.location.search).toEqual({ source: 'strava' });
+    expect(within(group).getByRole('button', { name: 'Strava' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(within(group).getByRole('button', { name: 'Tutte' }));
+    await waitFor(() => expect(api.listRequests().at(-1)?.searchParams.has('source')).toBe(false));
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it("fonte e sport si combinano e ciascuno conserva l'altro; il link al dettaglio porta entrambi", async () => {
+    const api = stubActivitiesApi(() => jsonResponse(listBody(mixed())));
+    const { router } = await mount('/activities?source=file');
+    const sportGroup = await screen.findByRole('group', { name: 'Filtra per sport' });
+    await screen.findByRole('table', { name: LIST_LABEL });
+    expect(api.listRequests()[0]?.searchParams.get('source')).toBe('file');
+
+    await userEvent.setup().click(within(sportGroup).getByRole('button', { name: 'Corsa' }));
+    await waitFor(() => expect(api.listRequests().at(-1)?.searchParams.get('sport')).toBe('run'));
+    expect(api.listRequests().at(-1)?.searchParams.get('source')).toBe('file');
+    expect(router.state.location.search).toEqual({ sport: 'run', source: 'file' });
+    const link = within(table()).getAllByRole('link')[0];
+    expect(link).toHaveAttribute('href', `/activities/${activityId(1)}?sport=run&source=file`);
+  });
+
+  it('con un filtro per fonte senza risultati il messaggio è per i filtri', async () => {
+    stubActivitiesApi(() => jsonResponse(listBody([])));
+    await mount('/activities?source=strava');
+    expect(await screen.findByText('Nessuna attività con questi filtri.')).toBeInTheDocument();
+  });
+
+  it('un valore non valido di ?source= si ignora', async () => {
+    const api = stubActivitiesApi(() => jsonResponse(listBody(mixed())));
+    await mount('/activities?source=garmin');
+    await screen.findByRole('table', { name: LIST_LABEL });
+    expect(api.listRequests()[0]?.searchParams.has('source')).toBe(false);
+  });
+
+  it('in inglese fonte e filtro seguono la lingua', async () => {
+    stubActivitiesApi(() => jsonResponse(listBody(mixed())));
+    await mount();
+    await screen.findByRole('table', { name: LIST_LABEL });
+    await i18n.changeLanguage('en');
+    expect(await screen.findByRole('group', { name: 'Filter by source' })).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('table', { name: 'Activity list' })).getAllByRole('columnheader').map((header) => header.textContent),
+    ).toContain('Source');
   });
 });

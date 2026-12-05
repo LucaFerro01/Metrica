@@ -46,8 +46,8 @@ export function createActivitiesClient(apiBase: string = API_BASE, fetchImpl: ty
   return client;
 }
 
-export function createIngestionClient(apiBase: string = API_BASE) {
-  const client = createClient<IngestionPaths>({ baseUrl: ingestionBaseUrl(apiBase) });
+export function createIngestionClient(apiBase: string = API_BASE, fetchImpl: typeof fetch = globalFetch) {
+  const client = createClient<IngestionPaths>({ baseUrl: resolveApiBase(ingestionBaseUrl(apiBase)), fetch: fetchImpl });
   client.use(csrfMiddleware, unauthorizedMiddleware);
   return client;
 }
