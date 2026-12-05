@@ -47,6 +47,11 @@ public sealed class SyncStartupTests(TimescaleFixture db, NatsFixture nats)
     [InlineData("Strava:RateLimit:Per15Minutes:Extra", "1")]
     [InlineData("Strava:ApiBaseUrl:Extra", "1")]
     [InlineData("Identity:Typo", "1")]
+    [InlineData("Consumers:Typo", "1")]
+    [InlineData("Consumers:ConnectionLinked:Typo", "1")]
+    [InlineData("Consumers:ConnectionRevoked:MaxDeliver:Extra", "1")]
+    [InlineData("Consumers:ConnectionRevoked:BackoffMilliseconds:11", "1")]
+    [InlineData("Consumers:ActivityImported", "1")]
     [InlineData("Identity:ClientSecret:Extra", "1")]
     [InlineData("Identity:InternalAddress:Extra", "1")]
     public void UnknownKeys_AreRejectedAtStartup_NamingTheKey(string key, string value)
@@ -82,6 +87,10 @@ public sealed class SyncStartupTests(TimescaleFixture db, NatsFixture nats)
     [InlineData("Strava:RateLimit:PerDay", "1000001")]
     [InlineData("Strava:RateLimit:PerDay", "tanti")]
     [InlineData("Strava:ApiBaseUrl", "http://strava.example/api/v3")]
+    [InlineData("Consumers:ConnectionLinked:MaxDeliver", "0")]
+    [InlineData("Consumers:ConnectionLinked:AckWaitSeconds", "86401")]
+    [InlineData("Consumers:ConnectionRevoked:AckWaitSeconds", "abc")]
+    [InlineData("Consumers:ConnectionRevoked:BackoffMilliseconds:0", "0")]
     [InlineData("Identity:InternalAddress", "non-un-indirizzo")]
     [InlineData("Identity:ClientId", " ")]
     public void OutOfRangeOrMalformedValues_AreRejectedAtStartup_NamingTheKey(string key, string value)

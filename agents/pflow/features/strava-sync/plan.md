@@ -392,7 +392,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T11: ingestion: collegamento, scollegamento e revoca
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-011, REQ-020; AC-001, AC-011; DEC-014, DEC-018, DEC-019
 **Depends on:** T07, T08, T10
 **Tier:** strong — eventi su consumatori separati, ordine, cancellazione dei dati.

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using Metrica.Ingestion.Strava;
 
 namespace Metrica.Ingestion.Jobs;
 
@@ -64,6 +65,62 @@ internal sealed class SyncOptionsValidator(IConfiguration configuration) : IVali
         {
             errors.Add($"'{SyncOptions.SectionName}:{key}' deve essere un intero tra {min} e {max}.");
         }
+    }
+}
+
+/// <summary>
+/// Validazione di <c>Consumers:*</c> (T11, REQ-012): ammesse solo le sezioni <c>ConnectionLinked</c> e <c>ConnectionRevoked</c> con le chiavi
+/// <c>MaxDeliver</c>, <c>AckWaitSeconds</c> e l'elenco <c>BackoffMilliseconds:0..9</c>; ogni altra chiave nomina se stessa nell'errore (mai il valore).
+/// I valori fuori intervallo li rifiuta la stessa lettura che costruisce le opzioni dei consumatori. Vale anche con <c>Sync:Enabled=false</c>.
+/// Chi aggiunge un consumatore aggiunge qui la sua sezione e aggiorna il test <c>UnknownKeys_AreRejectedAtStartup</c>.
+/// </summary>
+internal sealed class ConsumersOptionsValidator(IConfiguration configuration) : IValidateOptions<ConsumersOptions>
+{
+    private static readonly string[] AllowedKeys = BuildAllowedKeys();
+
+    public ValidateOptionsResult Validate(string? name, ConsumersOptions options)
+    {
+        var errors = ConfigurationKeyCheck.Unknown(configuration.GetSection(ConnectionConsumerSettings.SectionRoot), AllowedKeys)
+            .Select(key => $"Chiave di configurazione sconosciuta '{key}': ammesse le sezioni {string.Join(", ", ConnectionConsumerSettings.SectionNames)}, "
+                + $"ciascuna con {ConnectionConsumerSettings.MaxDeliverKey}, {ConnectionConsumerSettings.AckWaitKey}, {ConnectionConsumerSettings.BackoffKey}:N.")
+            .ToList();
+
+        if (errors.Count == 0)
+        {
+            foreach (var create in new Func<IConfiguration, object>[] { ConnectionLinkedConsumer.CreateOptions, ConnectionRevokedConsumer.CreateOptions })
+            {
+                try
+                {
+                    create(configuration);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    errors.Add(ex.Message);
+                }
+            }
+        }
+
+        return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
+    }
+
+    private static string[] BuildAllowedKeys()
+    {
+        var keys = new List<string>();
+        foreach (var section in ConnectionConsumerSettings.SectionNames)
+        {
+            keys.Add(section);
+            keys.Add($"{section}:{ConnectionConsumerSettings.MaxDeliverKey}");
+            keys.Add($"{section}:{ConnectionConsumerSettings.AckWaitKey}");
+            keys.Add($"{section}:{ConnectionConsumerSettings.BackoffKey}");
+
+            // Un indice in piu' dei passi ammessi: l'eccedenza la segnala la lettura delle opzioni con un messaggio proprio.
+            for (var i = 0; i <= ConnectionConsumerSettings.MaxBackoffSteps; i++)
+            {
+                keys.Add($"{section}:{ConnectionConsumerSettings.BackoffKey}:{i}");
+            }
+        }
+
+        return [.. keys];
     }
 }
 

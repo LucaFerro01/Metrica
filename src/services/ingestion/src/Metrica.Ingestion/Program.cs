@@ -43,6 +43,10 @@ builder.Services.AddStravaClients();
 builder.Services.AddStravaImportJobs();
 builder.Services.AddStravaBackfill();
 
+// Eventi di collegamento (T11): consumatori durevoli di ConnectionLinked e ConnectionRevoked e funzione condivisa di revoca. I consumatori
+// partono (e creano il durevole su NATS) solo con Sync:Enabled=true.
+builder.Services.AddStravaConnectionEvents(builder.Configuration);
+
 // I parser non hanno stato: si condividono tra le richieste (T08).
 builder.Services.AddSingleton<IActivityFileParser, GpxParser>();
 builder.Services.AddSingleton<IActivityFileParser, FitParser>();
