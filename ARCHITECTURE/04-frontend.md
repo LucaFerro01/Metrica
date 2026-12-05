@@ -27,12 +27,12 @@ L'app dialoga solo con il gateway (`/api`, inoltrato dal dev server di Vite a `1
 | Pagina | Percorso | Contenuto |
 |---|---|---|
 | Carica | `/upload` | Un file `.gpx`/`.fit`, controllo dei 32 MiB **prima** dell'invio (il 413 di un file grande attraverso il gateway non è leggibile dal browser), avanzamento con `XMLHttpRequest`, annullamento, esiti `accepted`/`duplicate` ed errori tradotti |
-| Elenco | `/activities?sport=&page=` | Schede sotto 768 px e tabella da 768 px, filtro per sport, paginazione (20 per pagina), stati di caricamento, vuoto ed errore, righe «in elaborazione» per i file appena caricati |
-| Dettaglio | `/activities/$activityId` | Riepilogo, valori di base e giri; «non disponibile» per i campi assenti, 404 per un id inesistente o di un altro utente |
+| Elenco | `/activities?sport=&source=&page=` | Schede sotto 768 px e tabella da 768 px, fonte di ogni attività (file o Strava) e filtro per sport e per fonte, paginazione (20 per pagina), stati di caricamento, vuoto ed errore, righe «in elaborazione» per i file appena caricati |
+| Dettaglio | `/activities/$activityId` | Riepilogo, valori di base, fonte, giri e segmenti (nome, distanza, tempo, PR e KOM dello sforzo dell'atleta; stato vuoto accessibile); «non disponibile» per i campi assenti, 404 per un id inesistente o di un altro utente |
 
 | Accedi | `/accedi` | Email e password, «Continua con Strava» (solo se `GET /api/identity/external/providers` risponde `strava: true`), messaggi per i parametri fissi `notice` ed `error` |
 | Registrati | `/registrati` | Nome visualizzato, email e password (12–128 caratteri) |
-| Profilo | `/profilo` | Nome, email, cambio password, «Aggiungi email e password» per gli account nati da Strava, collegamento e scollegamento di Strava |
+| Profilo | `/profilo` | Nome, email, cambio password, «Aggiungi email e password» per gli account nati da Strava, collegamento e scollegamento di Strava e, con Strava collegato, lo **stato della sincronizzazione** (non avviata, in corso con avanzamento, in pausa per i limiti, completata con l'eventuale numero di errori, errore con il rimedio: ricollegare Strava, permesso `activity:read_all` mancante, recupero non riuscito) con «Sincronizza ora»; polling ogni 5 s in corso e 30 s in pausa; solo codici dal server, mai testo del server |
 
 `/` riporta all'elenco. `/accedi` e `/registrati` sono pubbliche (guscio `PublicShell`); tutte le altre rotte, compresi i percorsi sconosciuti, stanno dietro la guardia della sessione. **Righe «in elaborazione»:** gli upload accettati (202) si ricordano **in memoria** (`pendingUploads`, mai in `localStorage`); per ciascuno una query `GET /activities?externalId=<id>&pageSize=1` ogni 2 secondi, sospesa a scheda nascosta, con timeout di 60 secondi dall'accettazione e un ultimo controllo alla scadenza (DEC-008, DEC-017). Le righe si mostrano **solo a pagina 1 e senza filtro per sport** (il rilevamento prosegue comunque). Vale solo per i file caricati nella sessione del browser: dopo un ricaricamento o da un altro dispositivo l'elenco non si aggiorna da solo.
 

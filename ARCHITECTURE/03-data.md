@@ -13,26 +13,54 @@
 | Servizio | Schema | Tipo di dati principali |
 |---|---|---|
 | `identity` | `identity` | Utenti, autorizzazioni e token OIDC (`oidc_*`), collegamenti Strava con token cifrati, `outbox` (*realizzato*; le sessioni del browser stanno in memoria nel gateway, non nel database) |
-| `ingestion` | `ingestion` | Stato di sincronizzazione, deduplicazione, coda di lavoro, file grezzi |
-| `activities` | `activities` | Attività (relazionale), **stream (hypertable Timescale)**, giri |
+| `ingestion` | `ingestion` | Registro dei caricamenti, stato di sincronizzazione Strava, coda di lavoro, eventi del webhook, `outbox` e `inbox` (*realizzati*); file grezzi (previsti, non conservati) |
+| `activities` | `activities` | Attività (relazionale), **stream (hypertable Timescale)**, giri, segmenti (sforzi dell'atleta), lapidi e marcatori di revoca |
 | `analytics` | `analytics` | Profilo atleta con storico, metriche per attività, carico giornaliero, riepiloghi |
 | `training-plan` | `training_plan` | Template, allenamenti, step, calendario, piani, esiti del matching |
 
-Il servizio che **pubblica** eventi ha la tabella `outbox` e quello che **consuma** ha la tabella `inbox` (id dei messaggi già elaborati) per l'affidabilità descritta in [02-communication.md](02-communication.md): oggi `ingestion` e `identity` hanno `outbox` e `activities` ha `inbox`. Lo schema reale dello scheletro (tabelle, indici, ruoli, permessi per le hypertable) è nell'[ADR 0004](adr/0004-database-postgres-timescale.md).
+Il servizio che **pubblica** eventi ha la tabella `outbox` e quello che **consuma** ha la tabella `inbox` (id dei messaggi già elaborati) per l'affidabilità descritta in [02-communication.md](02-communication.md): oggi `ingestion` e `identity` hanno `outbox`, `activities` e `ingestion` hanno `inbox` (quella di `ingestion` serve ai consumatori degli eventi di collegamento). Lo schema reale dello scheletro (tabelle, indici, ruoli, permessi per le hypertable) è nell'[ADR 0004](adr/0004-database-postgres-timescale.md).
 
 ### Schema `identity`
 
-Ruolo `identity_svc`, migrazione `InitialIdentitySchema` (EF Core, `snake_case`, tabella di cronologia nello schema `identity`; si applica solo all'avvio in `Development` e nei test). Dettagli e colonne nel [README di `identity`](../src/services/identity/README.md) e in [ADR 0009](adr/0009-autenticazione-identity-openiddict.md) (DEC-013).
+Ruolo `identity_svc`, migrazioni `InitialIdentitySchema` e `AddStravaConnectionStatus` (EF Core, `snake_case`, tabella di cronologia nello schema `identity`; si applica solo all'avvio in `Development` e nei test). Dettagli e colonne nel [README di `identity`](../src/services/identity/README.md) e in [ADR 0009](adr/0009-autenticazione-identity-openiddict.md) (DEC-013).
 
 | Tabella | Contenuto |
 |---|---|
 | `users` | ASP.NET Core Identity (`IdentityUserContext<AppUser, Guid>`, **senza ruoli**) con `display_name` e `created_at`; `user_name` = id utente in formato "D" (mai l'email); email e password facoltative (un account nato da Strava non ha né l'una né l'altra: indice univoco su email normalizzata che ammette più nulli); `RequireUniqueEmail` falso, unicità garantita dal controllo applicativo e dall'indice |
 | `user_claims`, `user_logins`, `user_tokens` | Identity; il collegamento Strava vive in `user_logins` (provider `Strava`, chiave = id atleta) |
 | `oidc_applications`, `oidc_authorizations`, `oidc_scopes`, `oidc_tokens` | OpenIddict.EntityFrameworkCore, chiave `Guid`, nessuna colonna aggiunta; chiavi estere `NO ACTION` (la revoca è un `UPDATE`, un'eventuale potatura deve cancellare prima i token); crescono senza potatura |
-| `strava_connections` | `user_id` (chiave ed estera → `users`, cascata), `athlete_id` univoco, `access_token_enc` e `refresh_token_enc` (AES-256-GCM), `key_id`, `expires_at`, `scope`, `linked_at`; tutte `NOT NULL` |
+| `strava_connections` | `user_id` (chiave ed estera → `users`, cascata), `athlete_id` univoco, `access_token_enc` e `refresh_token_enc` (AES-256-GCM), `key_id`, `expires_at`, `scope`, `linked_at`, `status` (`active` \| `reauth_required`, predefinito `active`, migrazione `AddStravaConnectionStatus`); tutte `NOT NULL`. Il rifiuto definitivo del rinnovo, o `POST /internal/strava/deauthorized`, porta a `reauth_required` (con quest'ultimo i token cifrati si cancellano) |
 | `outbox` | Come in `ingestion`, con indice parziale |
 
 Le tabelle hanno `ToTable` espliciti perché la convenzione `snake_case` darebbe nomi diversi (`open_iddict_*`). Il segreto del client `metrica-gateway` si conserva solo come hash. Le chiavi di cifratura dei token **non** stanno nel database: configurazione o, in sviluppo, file fuori dal repository.
+
+### Schema `ingestion` (sincronizzazione Strava)
+
+Ruolo `ingestion_svc`, migrazioni `InitialIngestionSchema` e `AddStravaSyncSchema` (sei tabelle nuove, nessun `DROP` in `Up`; `MigrateUnderLock` in Development). Dettagli e comportamento nel [README di `ingestion`](../src/services/ingestion/README.md) e in [ADR 0010](adr/0010-sincronizzazione-strava.md). Nessuna tabella di `ingestion` contiene token Strava, corpi di webhook, nomi di attività o coordinate.
+
+| Tabella | Contenuto |
+|---|---|
+| `sync_jobs` | Coda durevole dei lavori (`backfill_page`, `activity_fetch`, `activity_delete`, `webhook_event`): `kind`, `payload` (solo identificativi), `priority` (webhook sopra il recupero storico), `state` (`queued`, `running`, `succeeded`, `failed`, `cancelled`), `attempts`, `next_attempt_at`, `locked_until` (lease; prenotazione con `FOR UPDATE SKIP LOCKED`), `dedup_key` (indice univoco parziale tra i soli lavori `queued`), `sync_id`, `user_id` (nullo per i lavori del webhook), `last_error_code` (solo un codice o il tipo dell'eccezione) |
+| `strava_sync_state` | Una riga per utente: `status` (`not_started`, `running`, `completed`, `error`, `revoked`), `error_code` (`reauth-required`, `missing-scope`, `backfill-failed`), `sync_id`, finestra (`window_start`, `window_end`), `next_page`, `found_count`, `imported_count`, `failed_count`, `last_connection_event_at` (ordina `ConnectionLinked` e `ConnectionRevoked`), `last_synced_at`, `updated_at`. Su questa riga si prende il lock prima di toccare `sync_jobs` |
+| `strava_activity_state` | `(user_id, external_id)`: hash SHA-256 dell'ultimo contenuto pubblicato e `published_at`; cancellata alla revoca e alla cancellazione dell'attività |
+| `strava_rate_usage` | Riga unica (limiti **per applicazione**, non per utente): utilizzo e limite delle finestre di 15 minuti e giornaliera, `paused_until`; alimentata dalle intestazioni `X-RateLimit-*` di Strava |
+| `webhook_events` | Un evento ricevuto: `dedup_key` univoca (`object_type:object_id:aspect_type:event_time`, con suffisso `:deauthorized` per la revoca), `owner_id`, `object_type`, `object_id`, `aspect_type`, `event_time`, `received_at`, `processed_at`; mai il corpo né i campi di `updates`. Nessuna retention |
+| `inbox` | `(consumer, message_id)` per i consumatori `ingestion-connection-linked` e `ingestion-connection-revoked`; senza pulizia |
+
+L'isolamento è imposto dal database: `ingestion_svc` non legge né scrive gli schemi `identity` e `activities` (errore `42501`, matrice 3×3 provata anche per le tabelle nuove). Le migrazioni di tutta la feature sono esattamente tre (`identity`, `activities`, `ingestion`), ciascuna approvata dall'utente prima di essere scritta, e un test lo verifica.
+
+### Schema `activities`: aggiornamento, segmenti, lapidi
+
+Migrazione `AddActivityUpdateAndSegments` (compatibile all'indietro: una colonna nullable e tre tabelle).
+
+| Elemento | Contenuto |
+|---|---|
+| `activities.source_updated_at` | Versione dell'attività nella fonte (nulla per i file); per Strava è l'istante UTC in cui `ingestion` ha iniziato il recupero. Un messaggio è «più recente» solo se maggiore (confronto al microsecondo) |
+| `activity_segment_efforts` | Sforzi dell'atleta sui segmenti: `activity_id` (chiave estera, `ON DELETE CASCADE`), `external_segment_id`, `name`, `distance_meters`, `elapsed_seconds`, `start_offset_seconds`, `end_offset_seconds`, `pr_rank`, `kom_rank`. Nessuna classifica né dato di altri atleti |
+| `activity_tombstones` | `(user_id, source, external_id, deleted_at)`: un import con `SourceUpdatedAt` uguale o anteriore a `deleted_at` è ignorato (cancellazione prima della creazione) |
+| `activity_source_revocations` | `(user_id, source, revoked_at)`: monotono; la purga cancella le attività della fonte con `source_updated_at` nullo o ≤ `revoked_at` e ogni import non successivo è ignorato |
+
+La cancellazione degli stream (hypertable senza chiave esterna) visita tutti i chunk dell'utente: è il limite noto della purga per fonte.
 
 ## Serie temporali
 

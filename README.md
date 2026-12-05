@@ -2,7 +2,7 @@
 
 Piattaforma web (desktop e mobile) che unisce gli allenamenti di **corsa, bici e nuoto** in un unico posto. Affianca le statistiche di Strava e aiuta ad analizzare, programmare e pianificare l'allenamento, sia per l'atleta amatore sia per quello evoluto o élite.
 
-> **Stato:** scheletro del sistema funzionante. Dal web si carica un file **GPX o FIT**; `ingestion` lo traduce nel modello comune e pubblica `ActivityImported` su NATS; `activities` lo salva (attività, giri e stream in TimescaleDB) e lo espone via API; il `gateway` (YARP) instrada le richieste; il web mostra elenco e dettaglio delle attività. L'**accesso è reale**: ci si registra e si accede dal web con email e password o con Strava (`identity`, ASP.NET Core Identity + OpenIddict); il `gateway` tiene la sessione (BFF) e i servizi validano i token ([ADR 0009](ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md)). Limiti: sessioni in memoria nel gateway, nessun ruolo allenatore, nessuna verifica dell'email né reset della password, Strava solo per l'accesso (nessuna sincronizzazione delle attività). **Non esistono** ancora: sincronizzazione e webhook Strava, Zepp, `analytics`, `training-plan`, grafici e mappe, PWA, calendario e programmazione; i servizi nel contenitore e la pipeline di integrazione continua sono previsti. Il resto del documento descrive il disegno previsto, salvo dove indicato. Come avviarlo: [Avvio](#avvio).
+> **Stato:** scheletro del sistema funzionante. Dal web si carica un file **GPX o FIT**; `ingestion` lo traduce nel modello comune e pubblica `ActivityImported` su NATS; `activities` lo salva (attività, giri e stream in TimescaleDB) e lo espone via API; il `gateway` (YARP) instrada le richieste; il web mostra elenco e dettaglio delle attività. L'**accesso è reale**: ci si registra e si accede dal web con email e password o con Strava (`identity`, ASP.NET Core Identity + OpenIddict); il `gateway` tiene la sessione (BFF) e i servizi validano i token ([ADR 0009](ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md)). La **sincronizzazione Strava** è realizzata ([ADR 0010](ARCHITECTURE/adr/0010-sincronizzazione-strava.md)): dopo il collegamento arrivano le attività degli ultimi 12 mesi (dalla più recente, nel rispetto dei limiti di richieste di Strava) e, via webhook, quelle create, modificate o cancellate, con stream e segmenti; scollegare Strava cancella le attività con fonte Strava; il Profilo mostra lo stato e «Sincronizza ora», lista e dettaglio mostrano la fonte e i segmenti. È **spenta di default** (`Sync__Enabled=true` per accenderla) e **non provata con Strava vera**: il formato reale delle risposte e i limiti reali sono assunti dalla documentazione e dal finto Strava dei test (prova manuale da eseguire: `agents/pflow/features/strava-sync/coverage.md`). Limiti: sessioni in memoria nel gateway, nessun ruolo allenatore, nessuna verifica dell'email né reset della password, coda dei lavori senza reinvio dei lavori falliti, app Strava non approvata utilizzabile da un solo atleta, nessuna deduplicazione tra file e Strava. **Non esistono** ancora: Zepp, `analytics`, `training-plan`, grafici e mappe, PWA, calendario e programmazione; i servizi nel contenitore sono previsti e la pipeline di integrazione continua è minima (`.github/workflows/ci.yml`: build, test .NET e controlli del web). Il resto del documento descrive il disegno previsto, salvo dove indicato. Come avviarlo: [Avvio](#avvio).
 > Il punto di partenza funzionale è il PoC [LucaFerro01/TriMetric](https://github.com/LucaFerro01/TriMetric); lo stack viene invece riprogettato da zero.
 
 ---
@@ -31,8 +31,8 @@ Derivate dal PoC e organizzate per area. La priorità è indicativa.
 
 | Funzione | Note dal PoC | Priorità |
 |---|---|---|
-| Login e collegamento con **Strava** (OAuth 2.0) | Flusso `/auth/strava` e callback. *Realizzato* in `identity` (accesso, registrazione, collegamento e scollegamento); la sincronizzazione delle attività no | MVP |
-| Ingestione attività in tempo reale via **webhook Strava** | Webhook, coda e worker asincrono | MVP |
+| Login e collegamento con **Strava** (OAuth 2.0) | Flusso `/auth/strava` e callback. *Realizzato* in `identity` (accesso, registrazione, collegamento e scollegamento, rinnovo dei token) | MVP |
+| Ingestione attività in tempo reale via **webhook Strava** | Webhook, coda e worker asincrono. *Realizzato* in `ingestion` (webhook, coda in tabella, recupero storico di 12 mesi, stream e segmenti, stato nel Profilo); spento di default, non provato con Strava vera | MVP |
 | Import manuale di file **FIT** e **GPX** | Parsing lato server | MVP |
 | Sincronizzazione **Zepp/Amazfit** | API non ufficiale, può cambiare senza preavviso | Dopo MVP |
 | **Bryton** | Arriva indirettamente tramite Strava | MVP (gratis con Strava) |
@@ -87,13 +87,13 @@ Da aggiungere:
 
 Dashboard · Attività · Dettaglio attività · Analisi · Calendario e programmazione · Libreria allenamenti · Upload · Profilo · Collegamenti
 
-Oggi esistono solo **Attività** (elenco), **Dettaglio attività** e **Upload** (pagina «Carica»); le altre sono previste.
+Oggi esistono **Attività** (elenco, con fonte e filtro per fonte), **Dettaglio attività** (con fonte e segmenti), **Upload** (pagina «Carica») e, per l'accesso, **Profilo** (con lo stato della sincronizzazione Strava); le altre sono previste.
 
 ---
 
 ## Architettura in breve
 
-Dettagli e motivazioni in [`ARCHITECTURE/`](ARCHITECTURE/README.md). Il diagramma e la tabella dei servizi mostrano il **disegno completo**: oggi sono implementati `gateway` (rotte verso `identity`, `ingestion` e `activities`, sessione BFF e CSRF), `identity` (email e password, Strava, server OAuth/OIDC), `ingestion` (solo file GPX/FIT) e `activities`; `analytics` e `training-plan` hanno solo la cartella con il README.
+Dettagli e motivazioni in [`ARCHITECTURE/`](ARCHITECTURE/README.md). Il diagramma e la tabella dei servizi mostrano il **disegno completo**: oggi sono implementati `gateway` (rotte verso `identity`, `ingestion` e `activities`, sessione BFF e CSRF, rotta pubblica del webhook di Strava), `identity` (email e password, Strava con rinnovo dei token e canale interno, server OAuth/OIDC), `ingestion` (file GPX/FIT e connettore Strava) e `activities` (con aggiornamento, cancellazione, segmenti); `analytics` e `training-plan` hanno solo la cartella con il README.
 
 ```mermaid
 flowchart LR
@@ -122,10 +122,10 @@ flowchart LR
 
 | Servizio | Responsabilità |
 |---|---|
-| `gateway` | Punto d'ingresso unico, routing, sessione BFF (token solo sul server), intestazione anti-CSRF (YARP); rate limiting previsto. |
-| `identity` | Utenti, accesso con email e password e con Strava, server OAuth/OIDC (token), collegamenti OAuth con i servizi esterni (token Strava cifrati). |
-| `ingestion` | Connettori Strava/Zepp, webhook, parsing FIT/GPX, normalizzazione in un modello comune. |
-| `activities` | Archivio delle attività e delle serie temporali (stream) di ciascuna. |
+| `gateway` | Punto d'ingresso unico, routing, sessione BFF (token solo sul server), intestazione anti-CSRF (YARP), rotta pubblica del webhook di Strava, blocco dei percorsi interni di `identity`; rate limiting generale previsto. |
+| `identity` | Utenti, accesso con email e password e con Strava, server OAuth/OIDC (token), collegamenti OAuth con i servizi esterni (token Strava cifrati, rinnovati e consegnati a `ingestion` sul canale interno). |
+| `ingestion` | Connettori Strava (webhook, recupero storico, coda) e Zepp (previsto), parsing FIT/GPX, normalizzazione in un modello comune. |
+| `activities` | Archivio delle attività, delle serie temporali (stream) e dei segmenti di ciascuna; aggiornamento, cancellazione e purga per fonte. |
 | `analytics` | Calcolo di metriche, carico, zone, stime (VO2max, FTP, TDEE) e riepiloghi. |
 | `training-plan` | Template, allenamenti a step, calendario, piani e matching pianificato/svolto. |
 
@@ -168,11 +168,12 @@ I punti ancora aperti (ad esempio micro-frontend sì/no, libreria di grafici e m
 │   └── getting-started.md   Guida iniziale: avvio, prova a mano, test, problemi comuni
 ├── scripts/
 │   ├── dev.ps1              Avvio locale su Windows (infrastruttura, servizi, web)
-│   └── dev.sh               Avvio locale su Linux, macOS, Git Bash
+│   ├── dev.sh               Avvio locale su Linux, macOS, Git Bash
+│   └── strava-webhook.ps1 / .sh   Sottoscrizione webhook di Strava (create, list, delete)
 ├── src/
 │   ├── services/            Microservizi C# (un progetto e una cartella di test ciascuno)
 │   │   ├── gateway/         Implementato
-│   │   ├── ingestion/       Implementato (file GPX/FIT)
+│   │   ├── ingestion/       Implementato (file GPX/FIT, connettore Strava)
 │   │   ├── activities/      Implementato
 │   │   ├── identity/        Implementato (email e password, Strava, OAuth/OIDC)
 │   │   ├── analytics/       Previsto (solo README)
@@ -192,7 +193,7 @@ I punti ancora aperti (ad esempio micro-frontend sì/no, libreria di grafici e m
 │   ├── nats/                Configurazione del server NATS (JetStream, max_payload 8 MiB)
 │   └── postgres/init/       Schemi e utenti per servizio (primo avvio)
 ├── agents/                  Registro di sviluppo (contesto, requisiti, decisioni e piano delle feature)
-└── .gitignore, .gitattributes, .editorconfig, nuget.config
+└── .github/workflows/ci.yml, .gitignore, .gitattributes, .editorconfig, nuget.config
 ```
 
 Regole di base:
@@ -217,7 +218,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\dev.ps1
 bash scripts/dev.sh
 ```
 
-Poi apri **http://localhost:5173** (sempre questo indirizzo), registrati dalla pagina di accesso, carica un file GPX o FIT e guarda l'elenco e il dettaglio delle attività. L'accesso con Strava è opzionale e richiede una tua applicazione Strava (vedi la guida). Ctrl+C ferma servizi e web; `scripts\dev.ps1 -Stop` (o `bash scripts/dev.sh --stop`) li ferma da un altro terminale; con `-StopInfra` (`--stop-infra`) si fermano anche i contenitori, senza cancellare i dati. Per avviare solo l'infrastruttura (con Docker o Podman):
+Poi apri **http://localhost:5173** (sempre questo indirizzo), registrati dalla pagina di accesso, carica un file GPX o FIT e guarda l'elenco e il dettaglio delle attività. L'accesso con Strava è opzionale e richiede una tua applicazione Strava (vedi la guida); la sincronizzazione delle attività da Strava richiede in più `Sync__Enabled=true`, e per il webhook un tunnel verso il gateway e la sottoscrizione con `scripts/strava-webhook.*` (vedi la guida). Ctrl+C ferma servizi e web; `scripts\dev.ps1 -Stop` (o `bash scripts/dev.sh --stop`) li ferma da un altro terminale; con `-StopInfra` (`--stop-infra`) si fermano anche i contenitori, senza cancellare i dati. Per avviare solo l'infrastruttura (con Docker o Podman):
 
 ```bash
 docker compose -f deploy/compose.yaml up -d
@@ -231,7 +232,7 @@ Gli script sono provati solo su Windows (`dev.ps1` con Windows PowerShell 5.1, `
 
 ## Rischi e punti di attenzione
 
-- **Termini e limiti dell'API Strava:** limiti di richieste e regole sull'uso e sulla conservazione dei dati vanno verificati prima di aprire il servizio ad altri utenti; un'applicazione Strava non approvata è, di norma, utilizzabile solo dal suo proprietario.
+- **Termini e limiti dell'API Strava:** limiti di richieste e regole sull'uso e sulla conservazione dei dati vanno verificati prima di aprire il servizio ad altri utenti; un'applicazione Strava non approvata è, di norma, utilizzabile solo dal suo proprietario e ammette una sola sottoscrizione webhook; i limiti reali e il formato delle risposte sono da confermare con la prova manuale.
 - **API Zepp non ufficiale:** può rompersi o essere bloccata; va isolata dietro un connettore sostituibile.
 - **Dati personali e sanitari:** frequenza cardiaca, peso e posizione GPS sono dati sensibili; servono cifratura dei token (fatta per Strava), minimizzazione e cancellazione su richiesta (GDPR; la cancellazione dell'account non esiste ancora).
 - **Complessità dei microservizi:** per un solo sviluppatore il costo operativo è alto. È una scelta consapevole di apprendimento; vedi [`adr/0002`](ARCHITECTURE/adr/0002-microservizi.md) per come limitarlo.
@@ -240,8 +241,8 @@ Gli script sono provati solo su Windows (`dev.ps1` con Windows PowerShell 5.1, `
 
 ## Roadmap
 
-1. **Fondamenta:** scheletro dei servizi, gateway, identity, infrastruttura locale, CI. *In gran parte fatto:* scheletro dei servizi, gateway, infrastruttura locale, script di avvio e test di integrazione; `identity` è fatto (registrazione, accesso, token, Strava come accesso); **manca** la CI.
-2. **Ingestione:** collegamento Strava, webhook, import FIT/GPX, archivio attività. *Parziale:* fatti import FIT/GPX e archivio attività; mancano Strava e webhook.
+1. **Fondamenta:** scheletro dei servizi, gateway, identity, infrastruttura locale, CI. *In gran parte fatto:* scheletro dei servizi, gateway, infrastruttura locale, script di avvio e test di integrazione; `identity` è fatto (registrazione, accesso, token, Strava come accesso e rinnovo dei token); la CI è **minima** (build, test e controlli del web in GitHub Actions: nessuna pipeline per servizio né immagini).
+2. **Ingestione:** collegamento Strava, webhook, import FIT/GPX, archivio attività. *Fatta per Strava e file:* import FIT/GPX, archivio attività, collegamento Strava, webhook, recupero storico di 12 mesi, stream e segmenti, aggiornamento e cancellazione ([ADR 0010](ARCHITECTURE/adr/0010-sincronizzazione-strava.md)); **resta** la prova con Strava vera (azione dell'utente), il reinvio dei lavori falliti, la retention degli eventi del webhook e Zepp.
 3. **Analisi:** metriche base, zone, riepiloghi, CTL/ATL/TSB.
 4. **Programmazione:** template, allenamenti a step, calendario, matching.
 5. **Frontend completo:** dashboard, dettaglio attività, pianificazione, PWA offline.

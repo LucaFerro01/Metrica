@@ -31,7 +31,7 @@ In ordine di importanza:
 
 ## Vista d'insieme
 
-Il disegno è quello **completo**. Oggi è realizzato il percorso dell'import di file GPX/FIT: web (senza PWA) → `gateway` → `ingestion` → NATS → `activities` → PostgreSQL/TimescaleDB, con accesso reale: registrazione e login con email e password o con Strava in `identity` ([ADR 0009](adr/0009-autenticazione-identity-openiddict.md)), sessione BFF nel gateway e token JWT validati da `ingestion` e `activities`. `analytics`, `training-plan`, la sincronizzazione con Strava e Zepp non esistono ancora (stato per servizio in [01-services.md](01-services.md)).
+Il disegno è quello **completo**. Oggi sono realizzati il percorso dell'import di file GPX/FIT e la sincronizzazione con Strava ([ADR 0010](adr/0010-sincronizzazione-strava.md): webhook, recupero storico di 12 mesi, stream e segmenti; spenta di default): web (senza PWA) → `gateway` → `ingestion` → NATS → `activities` → PostgreSQL/TimescaleDB, con accesso reale: registrazione e login con email e password o con Strava in `identity` ([ADR 0009](adr/0009-autenticazione-identity-openiddict.md)), sessione BFF nel gateway e token JWT validati da `ingestion` e `activities`. `analytics`, `training-plan` e Zepp non esistono ancora (stato per servizio in [01-services.md](01-services.md)).
 
 ```mermaid
 flowchart TB
@@ -92,7 +92,7 @@ sequenceDiagram
 
 Il webhook risponde subito; il resto è asincrono. Strava richiede una risposta rapida e riprova in caso di errore, quindi l'elaborazione deve essere idempotente.
 
-Questo flusso è **previsto**. Realizzato nello scheletro è il tratto da `ingestion` in poi con un file GPX/FIT al posto di Strava: `POST /uploads` risponde subito (202), l'evento `ActivityImported` passa dall'outbox a NATS e `activities` lo salva in modo idempotente; `ActivityStored`, `analytics` e `training-plan` non esistono ancora.
+Questo flusso è **realizzato fino ad `activities`** ([ADR 0010](adr/0010-sincronizzazione-strava.md)): il webhook arriva al gateway da un tunnel (in sviluppo) e risponde 200 subito; `ingestion` salva l'evento e il lavoro nella stessa transazione, poi risolve l'atleta con `identity`, scarica dettaglio, stream e segmenti con il token dell'utente (chiesto a `identity`), pubblica `ActivityImported` dall'outbox e `activities` lo salva o lo aggiorna in modo idempotente. Lo stesso tratto da `ingestion` in poi vale per un file GPX/FIT (`POST /uploads` risponde 202). `ActivityStored`, `analytics` e `training-plan` non esistono ancora, e la sincronizzazione resta spenta finché non si imposta `Sync__Enabled=true`.
 
 ## Principi guida
 

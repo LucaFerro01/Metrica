@@ -6,7 +6,7 @@ Punto d'ingresso unico verso i servizi (YARP). **Non contiene logica di business
 - **Dati posseduti:** nessuno.
 - **Eventi:** nessuno (nessuna dipendenza da NATS né da `Metrica.Messaging`).
 - **Dipendenze:** solo `Yarp.ReverseProxy`, `Microsoft.AspNetCore.Authentication.OpenIdConnect` (client OIDC del BFF, T08) e `Metrica.ServiceDefaults` (correlationId, `/health/live`, telemetria, log JSON).
-- **Stato:** walking skeleton implementato (T14) e, con la feature `identity`, BFF, rotte protette dalla sessione e CSRF (T08, T09); decisione in [ADR 0009](../../../ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md).
+- **Stato:** walking skeleton implementato (T14) e, con la feature `identity`, BFF, rotte protette dalla sessione e CSRF (T08, T09); decisione in [ADR 0009](../../../ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md). Con la feature `strava-sync` (T04): rotta pubblica del webhook di Strava e blocco dei percorsi interni di `identity`, decisioni DEC-003 e DEC-016 di [ADR 0010](../../../ARCHITECTURE/adr/0010-sincronizzazione-strava.md). In sviluppo il tunnel per il webhook punta a questo gateway (porta 5080), non a Vite (`docs/getting-started.md`).
 
 Vedi [`ARCHITECTURE/01-services.md`](../../../ARCHITECTURE/01-services.md).
 

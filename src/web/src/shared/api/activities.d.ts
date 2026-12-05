@@ -154,8 +154,8 @@ export interface operations {
         parameters: {
             query?: {
                 sport?: components["schemas"]["Sport"];
-                source?: "file" | "strava";
                 externalId?: string;
+                source?: "file" | "strava";
                 page?: number;
                 pageSize?: number;
             };

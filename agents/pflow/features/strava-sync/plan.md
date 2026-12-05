@@ -556,7 +556,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T17: verifica finale, documentazione e prova con Strava vera
 
-**Status:** pending
+**Status:** done (prova con Strava vera da eseguire)
 **Covers:** REQ-004, REQ-010, REQ-027, REQ-029; AC-017, AC-020
 **Depends on:** T13, T14, T15, T16
 **Tier:** standard — verifica complessiva e allineamento documentale.

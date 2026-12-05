@@ -26,7 +26,7 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
   - **Previsto**: fa parte del disegno ma non è stato realizzato (non c'è codice).
   - **[Ipotesi]**: scelta non ancora verificata né decisa, da confermare con un prototipo o con l'uso.
   - Ciò che è una scelta già presa è scritto al presente.
-- Prefissi nei documenti: **DEC-nnn** (decisione tecnica), **REQ-nnn** (requisito), **AC-nnn** (scenario di accettazione) e **Tnn** (task del piano) vengono dai registri di sviluppo in `agents/pflow/features/` (`decisions.md`, `requirements.md`, `plan.md`, `context.md`): quello dello scheletro in `walking-skeleton-import/` e quello dell'autenticazione in `identity/` (DEC-001…DEC-022, REQ-001…031, AC-001…016, T01…T15).
+- Prefissi nei documenti: **DEC-nnn** (decisione tecnica), **REQ-nnn** (requisito), **AC-nnn** (scenario di accettazione) e **Tnn** (task del piano) vengono dai registri di sviluppo in `agents/pflow/features/` (`decisions.md`, `requirements.md`, `plan.md`, `context.md`): quello dello scheletro in `walking-skeleton-import/`, quello dell'autenticazione in `identity/` (DEC-001…DEC-022, REQ-001…031, AC-001…016, T01…T15) e quello della sincronizzazione Strava in `strava-sync/` (DEC-001…DEC-019, REQ-001…029, AC-001…020, T01…T17; la copertura requisito per requisito è in `strava-sync/coverage.md`). Le numerazioni si ripetono da una feature all'altra: il prefisso da solo non basta, serve dire di quale feature si parla.
 
 ## Decisioni prese
 
@@ -41,6 +41,7 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
 | [0007](adr/0007-micro-frontend.md) | Micro-frontend: non adottati all'inizio | Proposta |
 | [0008](adr/0008-frontend-responsivo-con-guscio-nativo.md) | Front-end responsivo con due layout, predisposto per un guscio nativo | Accettata |
 | [0009](adr/0009-autenticazione-identity-openiddict.md) | Autenticazione con `identity` (ASP.NET Core Identity + OpenIddict) e sessione BFF nel gateway | Accettata (2026-11-30) |
+| [0010](adr/0010-sincronizzazione-strava.md) | Sincronizzazione Strava: webhook, recupero storico, stream e segmenti (connettore in `ingestion`, token da `identity` sul canale interno, upsert e purga per fonte in `activities`) | Accettata (2026-12-05) |
 
 ## Decisioni aperte
 
@@ -82,5 +83,21 @@ Limiti e scelte rimandate dell'autenticazione, tutti veri nel codice al 2026-11-
 - **Sessioni in memoria nel gateway:** un riavvio disconnette gli utenti; con più istanze serve uno store condiviso.
 - **Access token non revocabili fino alla scadenza** (10 minuti predefiniti, massimo configurabile 15, più 30 s di tolleranza).
 - **Ruolo allenatore, verifica dell'email, reset della password, cancellazione dell'account (`UserDeleted`) e 2FA** non esistono.
-- **Strava:** token salvati cifrati ma non rinnovati né usati (nessun connettore); lo scope concesso non è verificato; risposta del token assunta dalla documentazione; applicazione limitata al proprietario finché Strava non la approva.
+- **Strava:** i token, salvati cifrati, sono ora rinnovati e consegnati al connettore di `ingestion` dal canale interno ([ADR 0010](adr/0010-sincronizzazione-strava.md)); restano aperti: lo scollegamento non chiama la revoca presso Strava, lo scope concesso non è verificato, la risposta del token è assunta dalla documentazione finché non c'è la prova con Strava vera, applicazione limitata al proprietario finché Strava non la approva.
 - **Tabelle `oidc_*`** senza potatura; `/connect/token` e `/connect/revocation` senza limite di richieste proprio; `AllowedHosts` ancora `*`; canale interno http solo su loopback (con `identity` su un'altra macchina serve TLS).
+
+### Chiusa dalla feature `strava-sync` (2026-12-05)
+
+- **Connettore Strava:** webhook, recupero storico di 12 mesi, stream e segmenti, aggiornamento e cancellazione in `activities`, revoca per fonte ([ADR 0010](adr/0010-sincronizzazione-strava.md)). Resta da eseguire dall'utente la prova con Strava vera (AC-020, vedi `agents/pflow/features/strava-sync/coverage.md`).
+
+### Emerse da `strava-sync` (aperte)
+
+Limiti e scelte rimandate, veri nel codice al 2026-12-05 (dettagli in [ADR 0010](adr/0010-sincronizzazione-strava.md) e nei README di `ingestion`, `activities`, `identity` e `gateway`):
+
+- **Sincronizzazione spenta di default:** `Sync:Enabled=false` (mai acceso da `appsettings` né dagli script di avvio); per usarla serve `Sync__Enabled=true`.
+- **Coda in tabella senza reinvio** dei lavori `failed`; nessuna retention di `webhook_events`, dei lavori chiusi e dell'`inbox` di `ingestion`.
+- **Limiti di richieste di Strava** per applicazione, valori di ripiego (100/15 minuti, 1000/giorno) da confermare; recupero storico lento per costruzione; conteggio approssimato con più istanze.
+- **App Strava non approvata:** un solo atleta e una sola sottoscrizione webhook per applicazione.
+- **Cancellazione per fonte** che visita tutti i chunk della hypertable degli stream; `strava_activity_state` non si riallinea se `activities` scarta un evento pubblicato.
+- **Access token Strava in chiaro sul canale interno** (emendamento a REQ-012 di `identity`); `UserDeleted` e deduplicazione tra fonti non esistono.
+- **Identificativi di atleta e attività** nei percorsi degli span HTTP in uscita; `Microsoft.AspNetCore.Hosting.Diagnostics` a `None` in tutti i servizi; limite di frequenza del webhook per indirizzo (globale dietro un tunnel).
