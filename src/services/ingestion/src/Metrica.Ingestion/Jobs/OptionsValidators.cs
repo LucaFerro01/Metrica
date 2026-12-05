@@ -125,19 +125,31 @@ internal sealed class ConsumersOptionsValidator(IConfiguration configuration) : 
 }
 
 /// <summary>
-/// Validazione di <c>Strava:*</c>: chiavi sconosciute e valori fuori intervallo (REQ-012). T12 aggiunge qui le sue chiavi
-/// <c>Strava:*</c> (webhook) a <c>AllowedKeys</c> e aggiorna il test <c>UnknownKeys_AreRejectedAtStartup</c>: senza, l'host
-/// rifiuta all'avvio la configurazione che le usa. T08 ha aggiunto <c>ApiBaseUrl</c>: https, oppure http solo su loopback (il finto Strava
-/// dei test), senza credenziali, query o frammento.
+/// Validazione di <c>Strava:*</c>: chiavi sconosciute e valori fuori intervallo (REQ-012). Chi aggiunge una chiave <c>Strava:*</c> la aggiunge a
+/// <c>AllowedKeys</c> e aggiorna il test <c>UnknownKeys_AreRejectedAtStartup</c>. T08 ha aggiunto <c>ApiBaseUrl</c>: https, oppure http solo su loopback
+/// (il finto Strava dei test), senza credenziali, query o frammento.
 /// </summary>
-internal sealed class StravaOptionsValidator(IConfiguration configuration) : IValidateOptions<StravaOptions>
+/// <remarks>
+/// <para><b>Webhook (T12, REQ-027, DEC-012).</b> <c>Strava:Webhook:{PathSecret, VerifyToken, SubscriptionId}</c>. Senza nessun valore il webhook e' spento e
+/// l'avvio riesce in ogni ambiente. Con almeno un valore: <c>PathSecret</c> (se presente) di almeno 32 caratteri e solo caratteri non riservati degli URL
+/// (<c>A-Z a-z 0-9 - _ . ~</c>), <c>SubscriptionId</c> (se presente) intero positivo; fuori da Development la configurazione deve essere COMPLETA e
+/// <c>PathSecret</c> e <c>VerifyToken</c> non possono essere valori <c>dev_only_*</c>. In Development una configurazione parziale lascia il webhook spento.
+/// I messaggi nominano la chiave, MAI il valore.</para>
+/// </remarks>
+internal sealed class StravaOptionsValidator(IConfiguration configuration, IHostEnvironment? environment = null) : IValidateOptions<StravaOptions>
 {
-    private static readonly string[] AllowedKeys = ["ApiBaseUrl", "RateLimit", "RateLimit:Per15Minutes", "RateLimit:PerDay"];
+    private static readonly string[] AllowedKeys =
+    [
+        "ApiBaseUrl", "RateLimit", "RateLimit:Per15Minutes", "RateLimit:PerDay",
+        "Webhook", "Webhook:PathSecret", "Webhook:VerifyToken", "Webhook:SubscriptionId",
+    ];
+
+    private static readonly string[] SectionKeys = ["RateLimit", "Webhook"];
 
     public ValidateOptionsResult Validate(string? name, StravaOptions options)
     {
         var errors = ConfigurationKeyCheck.Unknown(configuration.GetSection(StravaOptions.SectionName), AllowedKeys)
-            .Select(key => $"Chiave di configurazione sconosciuta '{key}': ammesse {string.Join(", ", AllowedKeys.Where(k => k != "RateLimit"))}.")
+            .Select(key => $"Chiave di configurazione sconosciuta '{key}': ammesse {string.Join(", ", AllowedKeys.Where(k => !SectionKeys.Contains(k)))}.")
             .ToList();
 
         if (!Uri.TryCreate(options.ApiBaseUrl?.Trim(), UriKind.Absolute, out var api)
@@ -151,9 +163,65 @@ internal sealed class StravaOptionsValidator(IConfiguration configuration) : IVa
 
         Range(errors, "RateLimit:Per15Minutes", options.RateLimit.Per15Minutes);
         Range(errors, "RateLimit:PerDay", options.RateLimit.PerDay);
+        Webhook(errors, options.Webhook, environment?.IsDevelopment() ?? false);
 
         return errors.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(errors);
     }
+
+    private static void Webhook(List<string> errors, StravaWebhookOptions webhook, bool development)
+    {
+        if (!webhook.AnyValue)
+        {
+            return;
+        }
+
+        var secretKey = $"{StravaWebhookOptions.SectionName}:{nameof(webhook.PathSecret)}";
+        var tokenKey = $"{StravaWebhookOptions.SectionName}:{nameof(webhook.VerifyToken)}";
+        var subscriptionKey = $"{StravaWebhookOptions.SectionName}:{nameof(webhook.SubscriptionId)}";
+
+        if (!string.IsNullOrWhiteSpace(webhook.PathSecret))
+        {
+            var secret = webhook.PathSecret;
+            if (secret.Length < StravaWebhookOptions.MinPathSecretLength)
+            {
+                errors.Add($"'{secretKey}' deve avere almeno {StravaWebhookOptions.MinPathSecretLength} caratteri.");
+            }
+            else if (!secret.All(IsUnreserved))
+            {
+                errors.Add($"'{secretKey}' puo' contenere solo lettere, cifre e i caratteri - _ . ~ (finisce in un percorso).");
+            }
+
+            if (!development && secret.StartsWith(StravaWebhookOptions.DevelopmentPrefix, StringComparison.OrdinalIgnoreCase))
+            {
+                errors.Add($"'{secretKey}' fuori da Development non puo' essere un valore dev_only_*.");
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(webhook.VerifyToken)
+            && !development
+            && webhook.VerifyToken.TrimStart().StartsWith(StravaWebhookOptions.DevelopmentPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add($"'{tokenKey}' fuori da Development non puo' essere un valore dev_only_*.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(webhook.SubscriptionId) && webhook.ParsedSubscriptionId is null)
+        {
+            errors.Add($"'{subscriptionKey}' deve essere un intero positivo (l'id assegnato da Strava alla sottoscrizione).");
+        }
+
+        if (!development)
+        {
+            foreach (var (key, value) in new[] { (secretKey, webhook.PathSecret), (tokenKey, webhook.VerifyToken), (subscriptionKey, webhook.SubscriptionId) })
+            {
+                if (string.IsNullOrWhiteSpace(value))
+                {
+                    errors.Add($"'{key}' manca: il webhook e' abilitato e fuori da Development la configurazione deve essere completa (solo da user-secrets o variabili d'ambiente).");
+                }
+            }
+        }
+    }
+
+    private static bool IsUnreserved(char c) => c is (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or (>= '0' and <= '9') or '-' or '_' or '.' or '~';
 
     private static void Range(List<string> errors, string key, int value)
     {

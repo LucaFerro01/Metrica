@@ -47,6 +47,9 @@ builder.Services.AddStravaBackfill();
 // partono (e creano il durevole su NATS) solo con Sync:Enabled=true.
 builder.Services.AddStravaConnectionEvents(builder.Configuration);
 
+// Webhook di Strava (T12): ricezione, deduplica e lavoro `webhook_event`. Spento (404) finche' Strava:Webhook non e' configurato.
+builder.Services.AddStravaWebhook();
+
 // I parser non hanno stato: si condividono tra le richieste (T08).
 builder.Services.AddSingleton<IActivityFileParser, GpxParser>();
 builder.Services.AddSingleton<IActivityFileParser, FitParser>();
@@ -80,6 +83,7 @@ if (app.Environment.IsDevelopment())
 app.MapServiceDefaults();
 app.MapUploadEndpoint();
 app.MapStravaSyncEndpoints();
+app.MapStravaWebhookEndpoints();
 
 app.Run();
 

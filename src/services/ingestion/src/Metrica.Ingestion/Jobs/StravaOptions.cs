@@ -1,3 +1,5 @@
+using Metrica.Ingestion.Strava;
+
 namespace Metrica.Ingestion.Jobs;
 
 /// <summary>
@@ -18,6 +20,9 @@ public sealed class StravaOptions
 
     /// <summary>Indirizzo base dell'API di Strava (<c>Strava:ApiBaseUrl</c>): https, oppure http solo su loopback (prove con il finto Strava).</summary>
     public string ApiBaseUrl { get; set; } = DefaultApiBaseUrl;
+
+    /// <summary>Webhook (<c>Strava:Webhook:*</c>, T12): segreto del percorso, token di verifica, id della sottoscrizione. Assente: webhook spento (404).</summary>
+    public StravaWebhookOptions Webhook { get; set; } = new();
 }
 
 /// <summary>Valori di ripiego dei limiti di richieste (DEC-008: da verificare con l'app reale).</summary>

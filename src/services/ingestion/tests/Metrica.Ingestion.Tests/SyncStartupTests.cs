@@ -46,6 +46,7 @@ public sealed class SyncStartupTests(TimescaleFixture db, NatsFixture nats)
     [InlineData("Strava:RateLimit:Typo", "1")]
     [InlineData("Strava:RateLimit:Per15Minutes:Extra", "1")]
     [InlineData("Strava:ApiBaseUrl:Extra", "1")]
+    [InlineData("Strava:Webhook:Typo", "1")]
     [InlineData("Identity:Typo", "1")]
     [InlineData("Consumers:Typo", "1")]
     [InlineData("Consumers:ConnectionLinked:Typo", "1")]
@@ -61,6 +62,20 @@ public sealed class SyncStartupTests(TimescaleFixture db, NatsFixture nats)
         var error = Assert.ThrowsAny<Exception>(() => host.Start());
 
         Assert.Contains(key, AllMessages(error), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("Strava:Webhook:PathSecret:Extra")]
+    [InlineData("Strava:Webhook:VerifyToken:Extra")]
+    [InlineData("Strava:Webhook:SubscriptionId:Extra")]
+    public void AWebhookValueWithNestedKeys_FailsAtStartup_WithoutRevealingTheValue(string key)
+    {
+        // Il binder rifiuta una sezione al posto di un valore (messaggio sul tipo, non sul valore): l'avvio fallisce comunque.
+        using var host = HostWith((key, "valore-segreto-1234567890"));
+
+        var error = Assert.ThrowsAny<Exception>(() => host.Start());
+
+        Assert.DoesNotContain("valore-segreto-1234567890", AllMessages(error), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -91,6 +106,8 @@ public sealed class SyncStartupTests(TimescaleFixture db, NatsFixture nats)
     [InlineData("Consumers:ConnectionLinked:AckWaitSeconds", "86401")]
     [InlineData("Consumers:ConnectionRevoked:AckWaitSeconds", "abc")]
     [InlineData("Consumers:ConnectionRevoked:BackoffMilliseconds:0", "0")]
+    [InlineData("Strava:Webhook:PathSecret", "corto")]
+    [InlineData("Strava:Webhook:SubscriptionId", "non-un-numero")]
     [InlineData("Identity:InternalAddress", "non-un-indirizzo")]
     [InlineData("Identity:ClientId", " ")]
     public void OutOfRangeOrMalformedValues_AreRejectedAtStartup_NamingTheKey(string key, string value)
