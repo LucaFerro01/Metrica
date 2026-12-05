@@ -102,6 +102,7 @@ public sealed partial class TestStravaServer
     private int _usage15;
     private int _usageDay;
     private int _sendRateHeaders = 1;
+    private long _apiDelayMs;
 
     /// <summary>Indirizzo base dell'API (valore di <c>Strava:ApiBaseUrl</c> nei test): <c>http://127.0.0.1:porta/api/v3</c>.</summary>
     public string ApiBaseUrl => BaseAddress + ApiBasePath;
@@ -171,6 +172,13 @@ public sealed partial class TestStravaServer
     {
         Volatile.Write(ref _usage15, per15Minutes);
         Volatile.Write(ref _usageDay, perDay);
+    }
+
+    /// <summary>Attesa prima di rispondere a OGNI richiesta all'API (per tenere un recupero a meta' abbastanza a lungo da osservarlo).</summary>
+    public TimeSpan ApiDelay
+    {
+        get => TimeSpan.FromMilliseconds(Interlocked.Read(ref _apiDelayMs));
+        set => Interlocked.Exchange(ref _apiDelayMs, (long)value.TotalMilliseconds);
     }
 
     /// <summary>Se falso l'API non invia le intestazioni di utilizzo (il client ripiega sul conteggio).</summary>
@@ -245,6 +253,16 @@ public sealed partial class TestStravaServer
 
     private void MapApi(WebApplication app)
     {
+        app.Use(async (context, next) =>
+        {
+            var delay = ApiDelay;
+            if (delay > TimeSpan.Zero && context.Request.Path.StartsWithSegments(ApiBasePath))
+            {
+                await Task.Delay(delay, context.RequestAborted);
+            }
+
+            await next();
+        });
         app.MapGet(ApiBasePath + "/athlete/activities", ListActivities);
         app.MapGet(ApiBasePath + "/activities/{id:long}", ActivityDetail);
         app.MapGet(ApiBasePath + "/activities/{id:long}/streams", ActivityStreams);

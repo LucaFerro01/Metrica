@@ -7,7 +7,7 @@ using Metrica.IntegrationTests.Files;
 namespace Metrica.IntegrationTests.Support;
 
 // DTO delle risposte dichiarati qui (non quelli dei servizi): il test legge il contratto HTTP come lo leggerebbe il web.
-internal sealed record ListItem(Guid Id, string ExternalId, string Sport, DateTimeOffset StartTime, double DistanceMeters, double ElapsedSeconds, double? ElevationGainMeters);
+internal sealed record ListItem(Guid Id, string ExternalId, string Sport, DateTimeOffset StartTime, double DistanceMeters, double ElapsedSeconds, double? ElevationGainMeters, string? Source = null);
 
 internal sealed record ListPage(IReadOnlyList<ListItem> Items, int Page, int PageSize, int Total);
 
@@ -25,9 +25,13 @@ internal sealed record StreamDto(
     IReadOnlyList<double?>? Cadence,
     IReadOnlyList<double?>? SpeedMetersPerSecond);
 
+internal sealed record SegmentDto(
+    string ExternalSegmentId, string Name, double DistanceMeters, double ElapsedSeconds, double StartOffsetSeconds, double EndOffsetSeconds, int? PrRank, int? KomRank);
+
 internal sealed record DetailDto(
     Guid Id, string ExternalId, string Sport, DateTimeOffset StartTime, double DistanceMeters, double ElapsedSeconds,
-    double? ElevationGainMeters, double MovingSeconds, SummaryDto Summary, IReadOnlyList<LapDto> Laps, StreamDto Stream);
+    double? ElevationGainMeters, double MovingSeconds, SummaryDto Summary, IReadOnlyList<LapDto> Laps, StreamDto Stream,
+    string? Source = null, IReadOnlyList<SegmentDto>? Segments = null);
 
 /// <summary>Risposta HTTP gia' letta.</summary>
 internal sealed record ApiResponse(HttpStatusCode Status, string Body, string? MediaType)

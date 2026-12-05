@@ -352,6 +352,7 @@ public sealed partial class TestStravaServer : IAsyncDisposable
             }
 
             _refreshTokens[athlete.RefreshToken] = athlete;   // da ora vale per i rinnovi
+            AcceptAccessToken(athlete.AccessToken);   // e il suo access token vale per l'API (come per l'atleta iniziale)
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(BuildTokenJson(athlete, includeAthlete: TokenBehavior != StravaTokenBehavior.MissingAthlete));
         });
@@ -417,6 +418,7 @@ public sealed partial class TestStravaServer : IAsyncDisposable
         var refresh = "ref-" + Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N");
         var expiresAt = DateTimeOffset.UtcNow.Add(RefreshedTokenLifetime).ToUnixTimeSeconds();
         _refreshTokens[refresh] = athlete with { AccessToken = access, RefreshToken = refresh, ExpiresAt = expiresAt };
+        AcceptAccessToken(access);   // il token emesso da un rinnovo vale per l'API
         _refreshGrants.Enqueue(new StravaRefreshGrant(presented, access, refresh, expiresAt));
 
         // Come Strava: nessun `athlete` e, di norma, nessun `scope` nella risposta di un rinnovo.

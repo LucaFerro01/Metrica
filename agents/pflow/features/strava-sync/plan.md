@@ -475,7 +475,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T14: integrazione: sincronizzazione Strava con i servizi veri
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-028; AC-001, AC-002, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-010, AC-011, AC-014, AC-018, AC-019; DEC-001…DEC-019
 **Depends on:** T04, T06, T11, T12
 **Tier:** strong — quattro servizi veri, coda, webhook pubblico, revoca, riavvio.
