@@ -410,11 +410,12 @@ describe('elenco: fonte (REQ-024, AC-019)', () => {
     // Stesso giorno, sport, distanza e durata (makeItem): una da file e una da Strava restano entrambe.
     stubActivitiesApi(() => jsonResponse(listBody(mixed())));
     await mount();
-    for (const container of [() => cards(), () => table()]) {
+    // Nella tabella il badge compare due volte per riga: sotto lo sport (sotto 1024 px) e nella colonna «Fonte» (da 1024 px); le classi nascondono l'uno o l'altro.
+    for (const [container, perRow] of [[() => cards(), 1], [() => table(), 2]] as const) {
       const view = within(await waitFor(() => container()));
       expect(view.getAllByText('Corsa')).toHaveLength(2);
-      expect(view.getAllByText('File')).toHaveLength(1);
-      expect(view.getAllByText('Strava')).toHaveLength(1);
+      expect(view.getAllByText('File')).toHaveLength(perRow);
+      expect(view.getAllByText('Strava')).toHaveLength(perRow);
     }
     expect(within(table()).getAllByRole('row')).toHaveLength(3);
   });
@@ -422,7 +423,7 @@ describe('elenco: fonte (REQ-024, AC-019)', () => {
   it('una fonte sconosciuta del server si mostra come «Altra fonte», mai il valore grezzo', async () => {
     stubActivitiesApi(() => jsonResponse(listBody([makeItem(1, { source: 'garmin' })])));
     await mount();
-    expect(await within(await waitFor(() => table())).findByText('Altra fonte')).toBeInTheDocument();
+    expect((await within(await waitFor(() => table())).findAllByText('Altra fonte')).length).toBeGreaterThan(0);
     expect(document.body).not.toHaveTextContent('garmin');
   });
 

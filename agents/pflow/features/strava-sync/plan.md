@@ -421,7 +421,7 @@ Registrate in `decisions.md` (DEC-001…DEC-019); i task citano gli identificati
 
 ### T12: ingestion: endpoint del webhook di Strava
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-005, REQ-006, REQ-007, REQ-008, REQ-009, REQ-020, REQ-026, REQ-027; AC-002, AC-005, AC-006, AC-011; DEC-004, DEC-012, DEC-019
 **Depends on:** T04, T09, T11
 **Tier:** strong — endpoint pubblico non autenticato, segreti, abuso e idempotenza.

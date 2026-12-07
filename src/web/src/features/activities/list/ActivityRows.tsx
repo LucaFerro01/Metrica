@@ -116,7 +116,7 @@ export function ActivityTable({ items, pending, search }: RowsProps) {
             <th scope="col" className={header}>
               {t('activities.list.columns.sport')}
             </th>
-            <th scope="col" className={header}>
+            <th scope="col" className={`${header} hidden lg:table-cell`}>
               {t('activities.list.columns.source')}
             </th>
             <th scope="col" className={headerNumber}>
@@ -156,8 +156,14 @@ export function ActivityTable({ items, pending, search }: RowsProps) {
                     <ActivityValue value={row.date} />
                   </Link>
                 </td>
-                <td className="px-3 py-1 break-words">{row.sport}</td>
                 <td className="px-3 py-1 break-words">
+                  {row.sport}
+                  {/* Sotto 1024 px la colonna «Fonte» non c'è (la tabella non ci sta): il badge sta sotto lo sport. */}
+                  <span className="mt-1 block lg:hidden">
+                    <SourceBadge source={item.source} />
+                  </span>
+                </td>
+                <td className="hidden px-3 py-1 break-words lg:table-cell">
                   <SourceBadge source={item.source} />
                 </td>
                 <td className="px-3 py-1 text-right break-words">

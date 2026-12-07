@@ -158,7 +158,7 @@ function Stop-Http([string]$Action, $Result) {
     if ($b) { if ($b.Length -gt 600) { $b = $b.Substring(0, 600) }; [Console]::Error.WriteLine("Risposta (segreti mascherati): $b") }
     switch ($Result.Code) {
         400 { [Console]::Error.WriteLine("Suggerimento: Strava verifica l'indirizzo con una GET prima di creare. Il tunnel deve puntare al gateway (porta 5080), ingestion deve essere avviato con Strava:Webhook:{PathSecret,VerifyToken} e 'create' non deve essere gia' stata eseguita (una sola sottoscrizione per app).") }
-        { $_ -in 401, 403 } { [Console]::Error.WriteLine('Suggerimento: controlla Strava:ClientId e Strava:ClientSecret (i valori non vengono mostrati).') }
+        { $_ -in 401, 403 } { [Console]::Error.WriteLine('Suggerimento: controlla Strava:ClientId e Strava:ClientSecret (i valori non vengono mostrati). Con 403 e errore Application/Status/Inactive l'app risulta inattiva: l'accesso alle API di Strava puo' essere riservato agli abbonati (verifica la pagina strava.com/settings/api).') }
         429 { [Console]::Error.WriteLine('Suggerimento: limite di richieste di Strava raggiunto, riprova piu'' tardi.') }
     }
     exit 1

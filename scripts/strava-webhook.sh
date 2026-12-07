@@ -168,7 +168,7 @@ fail_http() { # fail_http <azione>
   [ -z "$b" ] || echo "Risposta (segreti mascherati): ${b:0:600}" >&2
   case "$HTTP_CODE" in
     400) echo "Suggerimento: Strava verifica l'indirizzo con una GET prima di creare. Il tunnel deve puntare al gateway (porta 5080), ingestion deve essere avviato con Strava:Webhook:{PathSecret,VerifyToken} e 'create' non deve essere gia' stata eseguita (una sola sottoscrizione per app)." >&2 ;;
-    401|403) echo "Suggerimento: controlla Strava:ClientId e Strava:ClientSecret (i valori non vengono mostrati)." >&2 ;;
+    401|403) echo "Suggerimento: controlla Strava:ClientId e Strava:ClientSecret (i valori non vengono mostrati). Con 403 e errore Application/Status/Inactive l'app risulta inattiva: l'accesso alle API di Strava puo' essere riservato agli abbonati (verifica la pagina strava.com/settings/api)." >&2 ;;
     429) echo "Suggerimento: limite di richieste di Strava raggiunto, riprova piu' tardi." >&2 ;;
   esac
   exit 1

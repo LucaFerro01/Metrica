@@ -7,7 +7,11 @@ branch: "feature/strava-sync"
 integration_branch: null
 base_commit: null
 workspace_mode: primary
-status: implementation
+status: closed
+closed_at: 2026-12-07T12:00:00Z
+closure_result: known-gaps
+integration: pull-request
+integration_ref: null
 created_at: 2026-11-30
 ---
 
@@ -60,8 +64,57 @@ Un utente con Strava collegato vede nel modello comune di activities le sue atti
 
 - 2026-12-07 - Prova con Strava vera (AC-017 reale e AC-020) **non eseguita, rinviata dall'utente**. Tentata la creazione della sottoscrizione con `scripts/strava-webhook.ps1 create` (tunnel ngrok verso il gateway 5080, segreti del webhook impostati, ClientId/ClientSecret impostati in identity): Strava ha risposto HTTP 403 con errore `Application / Status / Inactive`. Causa: la pagina delle API di Strava avvisa che l'accesso alle API diventa riservato agli abbonati e l'account dell'utente e' gratuito. Lo script ha funzionato come previsto (errore chiaro, segreti mascherati). **Stato:** i formati delle risposte di Strava, i limiti reali di richieste, il comportamento di `before`/`page`, i campi degli eventi `update` e i segmenti restano **assunti dal finto** e vanno confermati alla prima occasione seguendo i passi di `coverage.md` (sezione «Prova con Strava vera»). **Azione di sicurezza:** il Client Secret e' stato incollato in chat: va rigenerato su strava.com/settings/api e aggiornato nei user-secrets di `Metrica.Identity`. **Stato dei user-secrets locali:** `Strava:Webhook:{PathSecret,VerifyToken}` e `Sync:Enabled=true` in `Metrica.Ingestion`; `Strava:ClientId`/`Strava:ClientSecret` in `Metrica.Identity` (da rimuovere o aggiornare).
 
+- 2026-12-07 - chiusura: verifica finale con revisione indipendente (nessun bloccante), known gap accettati dall'utente, integrazione scelta: pull request da `feature/strava-sync` verso `master` (branch gia' pushato dall'utente; PR da aprire).
+
+- 2026-12-07 - Correzione dopo la CI della PR: il test e2e `activities.spec.ts` «la tabella con dati realistici sta nel suo contenitore a 768 e a 1280 px» falliva su Linux (stessa tabella, font piu' larghi). Misura locale a 768 px: contenitore 478 px e tabella a filo (scrollWidth = clientWidth), cioe' nessun margine dopo l'aggiunta della colonna «Fonte» di T16; localmente passava per i font di Windows. **Correzione:** sotto 1024 px la colonna «Fonte» e' nascosta (`hidden lg:table-cell`) e il badge sta sotto lo sport (`lg:hidden`); test Vitest e e2e adeguati (due badge nella tabella, uno visibile alla volta). Verifica locale: lint 0, Vitest 782/782, build, Playwright 140 passati + 16 saltati. **Lezione:** i test di layout con tabelle a filo vanno provati con font piu' larghi; non verificabile da qui il rendering Linux, la conferma e' la CI.
+
 ## Requirements
 - `requirements.md` — 29 REQ e 20 AC; ambito: endpoint interno token in `identity`, connettore Strava in `ingestion` (webhook, backfill 12 mesi, coda, limiti, stato), aggiornamento/cancellazione e segmenti in `activities`, rotta pubblica del webhook, stato e segmenti nel web; fuori ambito: dedup cross-fonte, classifiche, scrittura su Strava, altre fonti, `UserDeleted`. `baseline.md`: stato del sistema.
 
 ## Plans
 - `plan.md` — pronto: 17 task (T01–T17) sequenziali, 13 `strong` con revisione indipendente per task; decisioni in `decisions.md` (DEC-001…DEC-019). Tre migrazioni (identity T02, activities T05, ingestion T07), ognuna con approvazione dell'utente. Azioni umane: approvare le migrazioni; tunnel e sottoscrizione per la prova con Strava vera (T17).
+
+## Closure
+
+**Result:** Closed with known gaps
+**Integration:** pull request da `feature/strava-sync` verso `master` (da aprire dall'utente; `integration_ref` va aggiornato con l'URL della PR)
+**Reference:** HEAD del branch al momento della chiusura (vedi `git log`); testo della PR fornito in chat
+**Verified at:** 2026-12-05 (verifica finale) e 2026-12-07 (revisione indipendente di chiusura)
+
+### Requirements outcome
+
+Tutti i REQ-001..029 e AC-001..020 hanno implementazione e verifica in `coverage.md`, tranne i known gap sotto (non marcati `verified`).
+
+### Verification
+
+- `dotnet build Metrica.slnx -warnaserror` — PASS (0/0)
+- `dotnet test Metrica.slnx` — PASS (Contracts 75, ServiceDefaults 250, TestInfrastructure 43, Gateway 487, Messaging 105, Activities 520, Ingestion 792, Identity 624, IntegrationTests 89)
+- `pnpm -C src/web lint`, `test` (782/782), `build`, `test:e2e` (140 passati, 16 saltati) — PASS
+- `scripts/dev.ps1` con quattro servizi `live`, `-Stop -StopInfra` pulito; `gen:api` rigenerato e adottato — PASS
+- `E2E_REAL=1 ... real-stack` — SKIPPED: non eseguito
+- CI di GitHub Actions — SKIPPED: non vista (si vedra' sulla PR)
+- Revisione finale indipendente — Requirements compliance Approved, Code quality Approved, Integration readiness Issues found (prerequisiti: CI, prova reale; nessun difetto di codice), nessun bloccante
+
+### Known gaps (accettati dall'utente il 2026-12-07)
+
+| REQ/AC | Evidenza | Impatto | Rimedio |
+|---|---|---|---|
+| AC-020, AC-017 (parte reale) | `create` reale: Strava 403 `Application/Status/Inactive`, account gratuito, accesso API per abbonati | formati, limiti reali, `before`/`page`, campi degli eventi `update` assunti dal finto | prova con Strava vera con i passi di `coverage.md` |
+| REQ-010, REQ-029 | script provati col finto; esito della prova vuoto | documentazione dell'esito reale mancante | idem |
+| REQ-028 | CI non vista; `real-stack` non eseguito | verde solo in locale | vedere la CI sulla PR; eseguire `real-stack` |
+| REQ-012, AC-009, REQ-017, AC-012, REQ-015 | limiti 100/1000 e campi `segment_efforts`/`pr_rank`/`kom_rank` dal finto | possibili aggiustamenti del mapper e del limitatore | prova con Strava vera |
+| REQ-011 (e AC-001/AC-010/AC-011 fuori dai test) | `Sync:Enabled=false` di default | senza `Sync__Enabled=true` nulla parte automaticamente | accendere la sincronizzazione in configurazione; aggiungere un DEC che motivi il default |
+| AC-010 | provato solo il riavvio ordinato | kill brusco e due istanze non provati in e2e | test dedicato |
+| REQ-005 | nessun test dedicato al ricollegamento a un altro atleta | live per costruzione (DEC-004) | test dedicato |
+| AC-013 | Playwright con API simulate | nessuno scenario browser contro i servizi veri | scenario `real-stack` per Strava |
+
+Warning della revisione non bloccanti, da valutare come follow-up: limite di frequenza del gateway prima della verifica del segreto (W4), `Hosting.Diagnostics=None` globale (W5), 404 del dettaglio letto come cancellazione se manca lo scope (W6), 400/401 del rinnovo letti sempre come «da ricollegare» (W7).
+
+### Deviations
+
+- Nessuna deviazione dalle DEC. Differenze dichiarate: suffisso `:deauthorized` nella chiave di dedup (scarto da DEC-012), `revoked_at` = orologio di ingestion (DEC-014), la sfida GET non richiede `SubscriptionId`.
+
+### Resources
+
+- Removed: nessuna.
+- Preserved: branch `feature/strava-sync` (gia' pushato), nessun worktree collegato.

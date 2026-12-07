@@ -303,14 +303,14 @@ test.describe('Attività: fonte e segmenti', () => {
     await page.goto('/activities');
     const phone = (page.viewportSize()?.width ?? 0) < 768;
     const container = phone ? page.getByRole('list', { name: 'Elenco delle attività' }) : page.getByRole('table', { name: 'Elenco delle attività' });
-    await expect(container.getByText('File', { exact: true })).toBeVisible();
-    await expect(container.getByText('Strava', { exact: true })).toBeVisible();
+    await expect(container.getByText('File', { exact: true }).filter({ visible: true })).toHaveCount(1);
+    await expect(container.getByText('Strava', { exact: true }).filter({ visible: true })).toHaveCount(1);
     await noOverflow(page);
 
     await page.getByRole('group', { name: 'Filtra per fonte' }).getByRole('button', { name: 'Strava' }).click();
     await expect(page).toHaveURL(/\/activities\?source=strava$/);
     await expect(container.getByText('File', { exact: true })).toHaveCount(0);
-    await expect(container.getByText('Strava', { exact: true })).toBeVisible();
+    await expect(container.getByText('Strava', { exact: true }).filter({ visible: true })).toHaveCount(1);
     expect(urls.some((url) => url.pathname === '/api/activities' && url.searchParams.get('source') === 'strava')).toBe(true);
     await noOverflow(page);
   });
