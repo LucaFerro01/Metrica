@@ -11,7 +11,7 @@ status: closed
 closed_at: 2026-12-07T12:00:00Z
 closure_result: known-gaps
 integration: pull-request
-integration_ref: null
+integration_ref: https://github.com/LucaFerro01/Metrica/pull/4
 created_at: 2026-11-30
 ---
 
@@ -77,8 +77,8 @@ Un utente con Strava collegato vede nel modello comune di activities le sue atti
 ## Closure
 
 **Result:** Closed with known gaps
-**Integration:** pull request da `feature/strava-sync` verso `master` (da aprire dall'utente; `integration_ref` va aggiornato con l'URL della PR)
-**Reference:** HEAD del branch al momento della chiusura (vedi `git log`); testo della PR fornito in chat
+**Integration:** pull request da `feature/strava-sync` verso `master`, con CI di GitHub Actions verde, unita a `master` dall'utente (merge commit `91a7c86`)
+**Reference:** https://github.com/LucaFerro01/Metrica/pull/4 (ultimo commit del branch `58fa71f`)
 **Verified at:** 2026-12-05 (verifica finale) e 2026-12-07 (revisione indipendente di chiusura)
 
 ### Requirements outcome
@@ -92,7 +92,7 @@ Tutti i REQ-001..029 e AC-001..020 hanno implementazione e verifica in `coverage
 - `pnpm -C src/web lint`, `test` (782/782), `build`, `test:e2e` (140 passati, 16 saltati) — PASS
 - `scripts/dev.ps1` con quattro servizi `live`, `-Stop -StopInfra` pulito; `gen:api` rigenerato e adottato — PASS
 - `E2E_REAL=1 ... real-stack` — SKIPPED: non eseguito
-- CI di GitHub Actions — SKIPPED: non vista (si vedra' sulla PR)
+- CI di GitHub Actions sulla PR — PASS (dopo la correzione della colonna «Fonte» sotto 1024 px, `58fa71f`); `REQ-028` e' quindi verde anche in CI
 - Revisione finale indipendente — Requirements compliance Approved, Code quality Approved, Integration readiness Issues found (prerequisiti: CI, prova reale; nessun difetto di codice), nessun bloccante
 
 ### Known gaps (accettati dall'utente il 2026-12-07)
@@ -101,7 +101,7 @@ Tutti i REQ-001..029 e AC-001..020 hanno implementazione e verifica in `coverage
 |---|---|---|---|
 | AC-020, AC-017 (parte reale) | `create` reale: Strava 403 `Application/Status/Inactive`, account gratuito, accesso API per abbonati | formati, limiti reali, `before`/`page`, campi degli eventi `update` assunti dal finto | prova con Strava vera con i passi di `coverage.md` |
 | REQ-010, REQ-029 | script provati col finto; esito della prova vuoto | documentazione dell'esito reale mancante | idem |
-| REQ-028 | CI non vista; `real-stack` non eseguito | verde solo in locale | vedere la CI sulla PR; eseguire `real-stack` |
+| REQ-028 | `real-stack` non eseguito (la CI della PR e' verde) | nessuno scenario browser reale contro i servizi veri | eseguire `E2E_REAL=1 ... real-stack` |
 | REQ-012, AC-009, REQ-017, AC-012, REQ-015 | limiti 100/1000 e campi `segment_efforts`/`pr_rank`/`kom_rank` dal finto | possibili aggiustamenti del mapper e del limitatore | prova con Strava vera |
 | REQ-011 (e AC-001/AC-010/AC-011 fuori dai test) | `Sync:Enabled=false` di default | senza `Sync__Enabled=true` nulla parte automaticamente | accendere la sincronizzazione in configurazione; aggiungere un DEC che motivi il default |
 | AC-010 | provato solo il riavvio ordinato | kill brusco e due istanze non provati in e2e | test dedicato |
@@ -118,3 +118,7 @@ Warning della revisione non bloccanti, da valutare come follow-up: limite di fre
 
 - Removed: nessuna.
 - Preserved: branch `feature/strava-sync` (gia' pushato), nessun worktree collegato.
+
+### Post-merge
+
+- 2026-12-07: PR #4 unita a `master` (`91a7c86`) con CI verde; `master` locale aggiornato. Restano i known gap sopra, in particolare la prova con Strava vera.
