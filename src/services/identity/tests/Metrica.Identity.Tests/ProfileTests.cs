@@ -56,13 +56,14 @@ public sealed class ProfileTests(TimescaleFixture db, NatsFixture nats)
         Assert.Equal(200, reply.Code);
         var body = reply.Json();
         Assert.Equal(
-            ["displayName", "email", "hasPassword", "id", "stravaLinked"],
+            ["displayName", "email", "hasPassword", "id", "stravaLinked", "stravaStatus"],
             body.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.Equal(account.Id, body.GetProperty("id").GetGuid());
         Assert.Equal("Grace Hopper", body.GetProperty("displayName").GetString());
         Assert.Equal(account.Email.ToLowerInvariant(), body.GetProperty("email").GetString());
         Assert.True(body.GetProperty("hasPassword").GetBoolean());
         Assert.False(body.GetProperty("stravaLinked").GetBoolean());
+        Assert.Equal("none", body.GetProperty("stravaStatus").GetString());
         var row = await system.UserAsync(account.Id);
         Assert.DoesNotContain(row.PasswordHash!, reply.Body, StringComparison.Ordinal);
         Assert.DoesNotContain(row.SecurityStamp, reply.Body, StringComparison.Ordinal);
@@ -96,6 +97,7 @@ public sealed class ProfileTests(TimescaleFixture db, NatsFixture nats)
         var body = (await system.Client.GetAsync("/account/me")).Json();
 
         Assert.True(body.GetProperty("stravaLinked").GetBoolean());
+        Assert.Equal("active", body.GetProperty("stravaStatus").GetString());   // la riga senza `status` prende il valore predefinito
     }
 
     [Fact]

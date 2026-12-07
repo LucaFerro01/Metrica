@@ -1,5 +1,8 @@
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Metrica.Ingestion.Jobs;
+using Metrica.Ingestion.Strava;
 
 namespace Metrica.Ingestion.Tests;
 
@@ -153,6 +156,61 @@ public sealed class ConfigurationFileTests
         Assert.NotNull(auth);
         Assert.Equal(development.String("Auth", "Issuer"), auth.Issuer);
         Assert.Equal(development.String("Auth", "BackchannelAddress"), auth.BackchannelAddress);
+    }
+
+    [Fact]
+    public void IdentityClientSettings_AreInternalAndDevOnly_TheSecretMatchesIdentitysDevelopmentValue()
+    {
+        // T08, REQ-027: il segreto del client di servizio non e' in nessun file tranne il valore `dev_only_*` di Development, che e' quello
+        // con cui `identity` registra `metrica-ingestion`; l'indirizzo e' quello INTERNO di identity (5083), non il gateway.
+        foreach (var file in ServicePaths.AppSettingsFiles())
+        {
+            var name = Path.GetFileName(file);
+            var settings = AppSettings.Read(name);
+            if (name == "appsettings.Development.json")
+            {
+                continue;
+            }
+
+            Assert.False(settings.TryGet(out _, "Identity", "ClientSecret"), $"{name}: Identity:ClientSecret sta solo in user-secrets, nell'ambiente o nel valore dev_only_* di Development.");
+            Assert.False(settings.TryGet(out _, "Identity"), $"{name}: la sezione Identity e' solo di Development.");
+        }
+
+        var development = AppSettings.Read("appsettings.Development.json");
+        Assert.Equal("http://127.0.0.1:5083", development.String("Identity", "InternalAddress"));
+        var secret = development.String("Identity", "ClientSecret");
+        Assert.StartsWith("dev_only_", secret, StringComparison.Ordinal);
+
+        using var identity = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            Metrica.TestInfrastructure.RepositoryRoot.Path, "src", "services", "identity", "src", "Metrica.Identity", "appsettings.Development.json")));
+        Assert.Equal(secret, identity.RootElement.GetProperty("Identity").GetProperty("Clients").GetProperty("Ingestion").GetProperty("ClientSecret").GetString());
+    }
+
+    [Fact]
+    public void TheProjectHasAUserSecretsId_SoTheSecretCanLiveInUserSecrets()
+    {
+        var csproj = File.ReadAllText(Path.Combine(ServicePaths.ProjectDirectory, "Metrica.Ingestion.csproj"));
+
+        Assert.Matches("<UserSecretsId>[^<]+</UserSecretsId>", csproj);
+    }
+
+    [Fact]
+    public void DevelopmentFile_IdentityAndStravaSections_AreAcceptedByTheRealValidation()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(Path.Combine(ServicePaths.ProjectDirectory, "appsettings.Development.json"))
+            .Build();
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(new TestHostEnvironment("Development"));
+        services.AddSyncJobs();
+        services.AddStravaClients();
+        using var provider = services.BuildServiceProvider();
+
+        var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<IdentityClientOptions>>().Value;
+
+        Assert.Equal("http://127.0.0.1:5083", options.InternalAddress);
+        Assert.Equal("metrica-ingestion", options.ClientId);
     }
 
     [Fact]

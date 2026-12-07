@@ -38,6 +38,8 @@ internal static class StravaServiceCollectionExtensions
         services.AddSingleton<IValidateOptions<StravaOptions>, StravaOptionsValidator>();
 
         services.AddScoped<StravaAccounts>();
+        services.AddSingleton<StravaRefreshClient>();   // un solo HttpClient per il rinnovo dei token (T02)
+        services.AddScoped<StravaTokenService>();
         services.AddScoped<StravaOAuthEvents>();
         services.AddHostedService<StravaStartupLog>();
 

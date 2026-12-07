@@ -56,12 +56,13 @@
         "sport": "Sport",
         "distance": "Distanza",
         "duration": "Durata",
-        "elevation": "Dislivello"
+        "elevation": "Dislivello",
+        "source": "Fonte"
       },
       "loading": "Caricamento delle attività…",
       "empty": "Nessuna attività: carica un file per iniziare.",
       "emptyAction": "Carica un file",
-      "emptyFiltered": "Nessuna attività per questo sport.",
+      "emptyFiltered": "Nessuna attività con questi filtri.",
       "pageMissing": "Questa pagina non esiste.",
       "lastPage": "Vai all'ultima pagina",
       "pagination": {
@@ -79,7 +80,8 @@
         "checking": "Controllo in corso…",
         "announceImported": "Attività importata.",
         "announceTimedOut": "Un caricamento è ancora in elaborazione. Puoi riprovare."
-      }
+      },
+      "sourceFilterLabel": "Filtra per fonte"
     },
     "detail": {
       "title": "Dettaglio attività",
@@ -97,7 +99,8 @@
         "elevation": "Dislivello",
         "avgHeartRate": "FC media",
         "avgPower": "Potenza media",
-        "avgCadence": "Cadenza media"
+        "avgCadence": "Cadenza media",
+        "source": "Fonte"
       },
       "laps": {
         "title": "Giri",
@@ -108,6 +111,25 @@
           "duration": "Durata",
           "distance": "Distanza"
         }
+      },
+      "segments": {
+        "title": "Segmenti",
+        "columns": {
+          "segment": "Segmento",
+          "distance": "Distanza",
+          "time": "Tempo"
+        },
+        "emptyStrava": "Nessun segmento in questa attività.",
+        "emptyFile": "I segmenti sono disponibili solo per le attività importate da Strava.",
+        "noPlacement": "Nessun piazzamento",
+        "pr": "PR",
+        "prLong": "Record personale",
+        "prRank": "PR n. {{rank}}",
+        "prRankLong": "Tempo personale numero {{rank}}",
+        "kom": "KOM",
+        "komLong": "Miglior tempo (KOM)",
+        "komRank": "KOM n. {{rank}}",
+        "komRankLong": "Posizione {{rank}} nella classifica KOM"
       }
     },
     "upload": {
@@ -153,6 +175,12 @@
           "interruptedLarge": "Connessione interrotta durante l'invio. Con file grandi riprova con una rete più stabile; il limite è {{max}}."
         }
       }
+    },
+    "source": {
+      "all": "Tutte",
+      "file": "File",
+      "strava": "Strava",
+      "unknown": "Altra fonte"
     }
   },
   "auth": {
@@ -247,7 +275,36 @@
         "link": "Collega Strava",
         "unlink": "Scollega Strava",
         "lastLogin": "Strava è il tuo unico modo di accedere: aggiungi prima email e password.",
-        "failed": "Non è stato possibile scollegare Strava. Riprova."
+        "failed": "Non è stato possibile scollegare Strava. Riprova.",
+        "relink": "Ricollega Strava",
+        "reauthRequired": "Strava non accetta più il collegamento (revocato o scaduto). Ricollegalo per riprendere la sincronizzazione.",
+        "sync": {
+          "title": "Sincronizzazione delle attività",
+          "loading": "Controllo dello stato della sincronizzazione…",
+          "loadError": "Non è stato possibile leggere lo stato della sincronizzazione.",
+          "retry": "Riprova",
+          "notStarted": "La sincronizzazione non è ancora iniziata.",
+          "running": "Sincronizzazione in corso…",
+          "paused": "In pausa per i limiti di richieste di Strava. Riprende intorno a {{date}}.",
+          "progress": "Attività trovate: {{found}}. Importate o aggiornate: {{imported}}.",
+          "progressNote": "Le attività già presenti e invariate non sono contate tra quelle importate.",
+          "completed": "Sincronizzazione completata il {{date}}.",
+          "completedNoDate": "Sincronizzazione completata.",
+          "lastCompleted": "Ultima sincronizzazione completata il {{date}}.",
+          "failedCount": "Attività non importate a causa di errori: {{count}}.",
+          "missingScope": "Manca il permesso di leggere tutte le attività (activity:read_all). Scollega Strava, poi ricollegalo e lascia attivo il permesso di lettura delle attività, comprese quelle private.",
+          "backfillFailed": "Non è stato possibile scaricare le attività da Strava. Riprova con «Sincronizza ora».",
+          "genericError": "La sincronizzazione si è interrotta per un errore. Riprova con «Sincronizza ora».",
+          "now": "Sincronizza ora",
+          "starting": "Avvio…",
+          "hint": "Importa le attività degli ultimi 12 mesi: quelle già importate non vengono duplicate.",
+          "action": {
+            "alreadyRunning": "Una sincronizzazione è già in corso.",
+            "notLinked": "Strava non risulta collegato. Collegalo di nuovo dal Profilo.",
+            "unavailable": "Il collegamento con Strava non è verificabile al momento. Riprova più tardi.",
+            "failed": "Non è stato possibile avviare la sincronizzazione. Riprova."
+          }
+        }
       }
     },
     "user": "Utente collegato:",

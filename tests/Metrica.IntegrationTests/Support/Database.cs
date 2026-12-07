@@ -47,10 +47,16 @@ internal sealed class Database(TimescaleFixture fixture)
             IF to_regclass('ingestion.outbox') IS NOT NULL THEN
                 TRUNCATE ingestion.outbox, ingestion.uploads;
             END IF;
+            -- Tabelle della sincronizzazione Strava (migrazione AddStravaSyncSchema): esistono solo dopo la seconda migrazione.
+            IF to_regclass('ingestion.sync_jobs') IS NOT NULL THEN
+                TRUNCATE ingestion.sync_jobs, ingestion.strava_sync_state, ingestion.webhook_events, ingestion.strava_activity_state,
+                    ingestion.strava_rate_usage, ingestion.inbox;
+            END IF;
             IF to_regclass('activities.activities') IS NOT NULL THEN
                 -- Vincolo aggiunto da un test sulla DLQ: non deve sopravvivere a un test fallito.
                 ALTER TABLE activities.activity_laps DROP CONSTRAINT IF EXISTS it_forbidden_lap;
-                TRUNCATE activities.activity_stream, activities.activity_laps, activities.inbox, activities.activities;
+                TRUNCATE activities.activity_stream, activities.activity_laps, activities.activity_segment_efforts, activities.activity_tombstones,
+                    activities.activity_source_revocations, activities.inbox, activities.activities;
             END IF;
         END
         $$;
@@ -155,6 +161,101 @@ internal sealed class Database(TimescaleFixture fixture)
 
         return rows;
     }
+
+    // ---- Sincronizzazione Strava (strava-sync): coda, webhook e stato di ingestion; lapidi e revoche di activities ----------------
+
+    /// <summary>Lavori della coda di ingestion, con i filtri indicati (tipo, stato, chiave di deduplica).</summary>
+    public Task<long> SyncJobCountAsync(string? kind = null, string? state = null, string? dedupKey = null) =>
+        ScalarAsync<long>(
+            "SELECT count(*) FROM ingestion.sync_jobs WHERE (@k::text IS NULL OR kind = @k) AND (@s::text IS NULL OR state = @s) AND (@d::text IS NULL OR dedup_key = @d)",
+            ("k", (object?)kind ?? DBNull.Value), ("s", (object?)state ?? DBNull.Value), ("d", (object?)dedupKey ?? DBNull.Value));
+
+    /// <summary>Eventi del webhook salvati (<c>webhook_events</c>), con i filtri indicati.</summary>
+    public Task<long> WebhookEventCountAsync(long? objectId = null, string? aspect = null) =>
+        ScalarAsync<long>(
+            "SELECT count(*) FROM ingestion.webhook_events WHERE (@o::bigint IS NULL OR object_id = @o) AND (@a::text IS NULL OR aspect_type = @a)",
+            ("o", (object?)objectId ?? DBNull.Value), ("a", (object?)aspect ?? DBNull.Value));
+
+    public Task<long> UnprocessedWebhookEventCountAsync() =>
+        ScalarAsync<long>("SELECT count(*) FROM ingestion.webhook_events WHERE processed_at IS NULL");
+
+    /// <summary>Quante attivita' Strava ingestion ricorda come pubblicate per l'utente (<c>strava_activity_state</c>).</summary>
+    public Task<long> StravaActivityStateCountAsync(Guid userId) =>
+        ScalarAsync<long>("SELECT count(*) FROM ingestion.strava_activity_state WHERE user_id = @u", ("u", userId));
+
+    /// <summary>Messaggi dell'outbox di ingestion con quel tipo (<c>ActivityImported</c>, <c>ActivityDeleted</c>, <c>ActivitySourceRevoked</c>).</summary>
+    public Task<long> OutboxTypeCountAsync(string type) =>
+        ScalarAsync<long>("SELECT count(*) FROM ingestion.outbox WHERE type = @t", ("t", type));
+
+    /// <summary>Fino a quando il limitatore tiene ferme le richieste a Strava (<c>strava_rate_usage.paused_until</c>), o <c>null</c>.</summary>
+    public async Task<DateTimeOffset?> RatePausedUntilAsync()
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand("SELECT paused_until FROM ingestion.strava_rate_usage LIMIT 1", connection);
+        var value = await command.ExecuteScalarAsync();
+        return value is null or DBNull ? null : new DateTimeOffset(DateTime.SpecifyKind((DateTime)value, DateTimeKind.Utc));
+    }
+
+    /// <summary>
+    /// Simula il reset della finestra di Strava (il tempo vero sarebbe fino a un quarto d'ora): toglie la pausa, azzera i contatori e rende
+    /// subito eseguibili i lavori in coda.
+    /// </summary>
+    public Task ResetRateWindowAsync() =>
+        ExecuteAsync(
+            """
+            UPDATE ingestion.strava_rate_usage SET paused_until = NULL, usage_15min = 0, usage_day = 0;
+            UPDATE ingestion.sync_jobs SET next_attempt_at = now() WHERE state = 'queued';
+            """);
+
+    /// <summary>Segmenti conservati per l'attivita' (<c>activity_segment_efforts</c>).</summary>
+    public Task<long> SegmentCountAsync(Guid activityId) =>
+        ScalarAsync<long>("SELECT count(*) FROM activities.activity_segment_efforts WHERE activity_id = @a", ("a", activityId));
+
+    public Task<long> LapCountAsync(Guid activityId) =>
+        ScalarAsync<long>("SELECT count(*) FROM activities.activity_laps WHERE activity_id = @a", ("a", activityId));
+
+    /// <summary>Punti di stream rimasti nell'ipertabella (nessuna chiave esterna: la cancellazione li purga a parte) per tutte le attivita'.</summary>
+    public Task<long> StreamPointTotalAsync() => ScalarAsync<long>("SELECT count(*) FROM activities.activity_stream");
+
+    public Task<long> SegmentTotalAsync() => ScalarAsync<long>("SELECT count(*) FROM activities.activity_segment_efforts");
+
+    /// <summary>L'istante <c>deleted_at</c> della lapide (<c>activity_tombstones</c>), o <c>null</c> se non c'e'.</summary>
+    public async Task<DateTimeOffset?> TombstoneAsync(Guid userId, string source, string externalId)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT deleted_at FROM activities.activity_tombstones WHERE user_id = @u AND source = @s AND external_id = @e", connection);
+        command.Parameters.AddWithValue("u", userId);
+        command.Parameters.AddWithValue("s", source);
+        command.Parameters.AddWithValue("e", externalId);
+        var value = await command.ExecuteScalarAsync();
+        return value is null or DBNull ? null : new DateTimeOffset(DateTime.SpecifyKind((DateTime)value, DateTimeKind.Utc));
+    }
+
+    /// <summary>L'istante <c>revoked_at</c> del marcatore di revoca della fonte (<c>activity_source_revocations</c>), o <c>null</c>.</summary>
+    public async Task<DateTimeOffset?> SourceRevocationAsync(Guid userId, string source)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT revoked_at FROM activities.activity_source_revocations WHERE user_id = @u AND source = @s", connection);
+        command.Parameters.AddWithValue("u", userId);
+        command.Parameters.AddWithValue("s", source);
+        var value = await command.ExecuteScalarAsync();
+        return value is null or DBNull ? null : new DateTimeOffset(DateTime.SpecifyKind((DateTime)value, DateTimeKind.Utc));
+    }
+
+    /// <summary>Stato salvato del collegamento Strava dell'utente (<c>active</c>, <c>reauth_required</c>), o <c>null</c> se non c'e'.</summary>
+    public async Task<string?> StravaConnectionStatusOfAsync(Guid userId)
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand("SELECT status FROM identity.strava_connections WHERE user_id = @u", connection);
+        command.Parameters.AddWithValue("u", userId);
+        return await command.ExecuteScalarAsync() as string;
+    }
+
+    /// <summary>Simula il passare del tempo: l'access token Strava dell'utente risulta scaduto da un minuto (il rinnovo e' dovuto).</summary>
+    public Task ExpireStravaAccessTokenAsync(Guid userId) =>
+        ExecuteAsync("UPDATE identity.strava_connections SET expires_at = now() - interval '1 minute' WHERE user_id = @u", ("u", userId));
 
     // ---- identity (sola lettura e un'unica scrittura per simulare il passare del tempo) --------------------------------------
 

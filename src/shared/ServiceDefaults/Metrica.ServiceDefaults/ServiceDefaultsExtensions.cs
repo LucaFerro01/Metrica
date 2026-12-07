@@ -20,12 +20,16 @@ public static class ServiceDefaultsExtensions
     /// <summary>Tag dei controlli eseguiti da <c>/health/ready</c>.</summary>
     public const string ReadyTag = "ready";
 
-    /// <summary>Categorie di log (e relativi prefissi) tenute a Warning: server OAuth/OIDC, gestori di autenticazione e IdentityModel.</summary>
+    /// <summary>Categorie di log (e relativi prefissi) tenute a Warning: server OAuth/OIDC, gestori di autenticazione, IdentityModel e routing (percorsi).</summary>
     internal static readonly string[] AuthenticationLogCategories =
     [
         "OpenIddict",
         "Microsoft.AspNetCore.Authentication",
         "Microsoft.IdentityModel",
+
+        // Non e' autenticazione, ma stesso trattamento: a Debug il routing (DfaMatcher) registra il PERCORSO della richiesta, che per il
+        // webhook di Strava contiene il segreto (strava-sync REQ-026, DEC-012).
+        "Microsoft.AspNetCore.Routing",
     ];
 
     private const string OtlpEndpointEnvironmentKey = "OTEL_EXPORTER_OTLP_ENDPOINT";
@@ -71,7 +75,10 @@ public static class ServiceDefaultsExtensions
 
         // REQ-034: a livello Information il framework logga path e query string di ogni richiesta, che possono
         // contenere dati personali. Nessun logging di corpo o intestazioni (niente HttpLogging).
-        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+        // Il livello e' None (non Warning) perche' il livello Critical abilitato fa creare a ASP.NET Core uno scope di richiesta con
+        // RequestPath, che con IncludeScopes finirebbe in OGNI riga di log emessa durante la richiesta: il webhook di Strava ha il
+        // segreto nel percorso (REQ-026, DEC-012). Si perdono i campi dello scope di hosting (RequestId, RequestPath, TraceId...): il correlationId resta (e' il filo dei log).
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.None);
 
         // REQ-026: a Information e Debug i componenti di autenticazione registrano richieste con `state`, `code` e
         // frammenti di token. Il livello Warning per queste categorie vale anche se la configurazione (appsettings,
@@ -130,8 +137,9 @@ public static class ServiceDefaultsExtensions
         var telemetry = builder.Services.AddOpenTelemetry()
             .ConfigureResource(resource => resource.AddService(builder.Environment.ApplicationName))
             .WithTracing(tracing => tracing
-                .AddAspNetCoreInstrumentation()
-                .AddHttpClientInstrumentation())
+                // REQ-026, DEC-012: il segreto del webhook di Strava sta nel percorso; lo span non deve portarlo (ne' la query).
+                .AddAspNetCoreInstrumentation(options => options.EnrichWithHttpRequest = TelemetryRedaction.RedactServer)
+                .AddHttpClientInstrumentation(options => options.EnrichWithHttpRequestMessage = TelemetryRedaction.RedactClient))
             .WithMetrics(metrics => metrics
                 .AddAspNetCoreInstrumentation()
                 .AddHttpClientInstrumentation()

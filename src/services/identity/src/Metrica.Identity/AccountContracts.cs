@@ -36,6 +36,8 @@ public sealed record AddCredentialsRequest(
 
 /// <summary>
 /// L'account della sessione (REQ-007): mai l'hash, lo <c>security_stamp</c> o altri segreti. <c>Email</c> e' <c>null</c> per
-/// gli account nati da Strava che non hanno ancora aggiunto le credenziali.
+/// gli account nati da Strava che non hanno ancora aggiunto le credenziali. <c>StravaStatus</c> e' <c>none</c> (nessun collegamento),
+/// <c>active</c> o <c>reauth_required</c> (Strava non rinnova piu' i token: va ricollegato); <c>StravaLinked</c> e' vero se esiste un
+/// collegamento, in qualunque stato. Nessun altro dato di Strava.
 /// </summary>
-public sealed record AccountResponse(Guid Id, string DisplayName, string? Email, bool HasPassword, bool StravaLinked);
+public sealed record AccountResponse(Guid Id, string DisplayName, string? Email, bool HasPassword, bool StravaLinked, string StravaStatus);

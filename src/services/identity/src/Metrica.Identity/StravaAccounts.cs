@@ -78,7 +78,9 @@ internal sealed class StravaAccounts(
                 return null;
             }
 
-            await UpsertConnectionAsync(existing.Id, grant, now, ct);
+            // Dopo l'atleta (ordine fisso): un rinnovo in corso dei token di questo utente finisce prima che li si riscriva.
+            await AccountLocks.AcquireAsync(db, AccountLocks.ForStravaTokens(existing.Id), ct);
+            await UpsertConnectionAsync(existing.Id, grant, now, correlationId, ct);
             await db.SaveChangesAsync(CancellationToken.None);
             await transaction.CommitAsync(CancellationToken.None);
             return existing;
@@ -123,6 +125,7 @@ internal sealed class StravaAccounts(
         // Prima l'utente, poi l'atleta (ordine fisso, nessuna attesa circolare con scollegamento e accesso).
         await AccountLocks.AcquireAsync(db, AccountLocks.ForUser(userId), ct);
         await AccountLocks.AcquireAsync(db, AccountLocks.ForStravaAthlete(grant.AthleteId), ct);
+        await AccountLocks.AcquireAsync(db, AccountLocks.ForStravaTokens(userId), ct);   // ultimo: aspetta un rinnovo in corso
 
         if (!await db.Users.AsNoTracking().AnyAsync(u => u.Id == userId, ct))
         {
@@ -157,7 +160,7 @@ internal sealed class StravaAccounts(
         }
         else
         {
-            ApplyTokens(connection, grant);
+            Relink(connection, grant, now, correlationId);
         }
 
         await db.SaveChangesAsync(CancellationToken.None);
@@ -201,6 +204,7 @@ internal sealed class StravaAccounts(
         if (connection is not null)
         {
             await AccountLocks.AcquireAsync(db, AccountLocks.ForStravaAthlete(connection.AthleteId), ct);
+            await AccountLocks.AcquireAsync(db, AccountLocks.ForStravaTokens(userId), ct);   // un rinnovo in corso finisce prima
         }
 
         db.UserLogins.RemoveRange(logins);
@@ -224,16 +228,35 @@ internal sealed class StravaAccounts(
             : throw new InvalidOperationException("correlationId assente: manca il middleware di ServiceDefaults.");
 
     /// <summary>Aggiorna i token della connessione dell'utente, o la crea se per qualche ragione mancava (mai solo il login).</summary>
-    private async Task UpsertConnectionAsync(Guid userId, StravaGrant grant, DateTimeOffset now, CancellationToken ct)
+    private async Task UpsertConnectionAsync(Guid userId, StravaGrant grant, DateTimeOffset now, Guid correlationId, CancellationToken ct)
     {
         var connection = await db.StravaConnections.SingleOrDefaultAsync(c => c.UserId == userId, ct);
         if (connection is null)
         {
+            // Riga mancante (login senza token, stato anomalo): e' un collegamento NUOVO a tutti gli effetti, quindi l'evento che
+            // riavvia la sincronizzazione (come in LinkAsync).
             db.StravaConnections.Add(NewConnection(userId, grant, now));
+            AddEvent(EventNames.ConnectionLinkedSubject, EventNames.ConnectionLinked, now, userId, correlationId, new ConnectionLinked(ConnectionProviders.Strava));
         }
         else
         {
-            ApplyTokens(connection, grant);
+            Relink(connection, grant, now, correlationId);
+        }
+    }
+
+    /// <summary>
+    /// Nuovi token su un collegamento esistente: lo riporta <c>active</c> e, se era <c>reauth_required</c>, pubblica
+    /// <c>ConnectionLinked</c> nella stessa transazione (DEC-007: serve a riavviare la sincronizzazione; un collegamento che era gia'
+    /// attivo non produce un secondo evento). Vale per i DUE percorsi che riscrivono i token: collegamento e accesso con Strava.
+    /// </summary>
+    private void Relink(StravaConnection connection, StravaGrant grant, DateTimeOffset now, Guid correlationId)
+    {
+        var wasBroken = connection.Status == StravaConnectionStatus.ReauthRequired;
+        ApplyTokens(connection, grant);
+        connection.Status = StravaConnectionStatus.Active;
+        if (wasBroken)
+        {
+            AddEvent(EventNames.ConnectionLinkedSubject, EventNames.ConnectionLinked, now, connection.UserId, correlationId, new ConnectionLinked(ConnectionProviders.Strava));
         }
     }
 
@@ -247,20 +270,33 @@ internal sealed class StravaAccounts(
     /// <summary>Cifra i due token con la chiave in uso (contesto = utente e colonna) e li scrive con scadenza e scope.</summary>
     private void ApplyTokens(StravaConnection connection, StravaGrant grant)
     {
-        var (access, accessKeyId) = protector.Protect(grant.AccessToken, $"strava:{connection.UserId:D}:access");
-        var (refresh, refreshKeyId) = protector.Protect(grant.RefreshToken, $"strava:{connection.UserId:D}:refresh");
+        connection.AthleteId = grant.AthleteId;
+        ApplyTokens(protector, connection, grant.AccessToken, grant.RefreshToken, grant.ExpiresAt, grant.Scope);
+    }
+
+    /// <summary>
+    /// Cifra i due token con la chiave in uso e li scrive nella riga con la scadenza e, se dato, lo scope (<c>null</c> = invariato).
+    /// Usato dall'accesso e dal collegamento e dal rinnovo (<see cref="StravaTokenService"/>): un solo modo di cifrare e salvare.
+    /// </summary>
+    internal static void ApplyTokens(
+        TokenProtector protector, StravaConnection connection, string accessToken, string refreshToken, DateTimeOffset expiresAt, string? scope)
+    {
+        var (access, accessKeyId) = protector.Protect(accessToken, $"strava:{connection.UserId:D}:access");
+        var (refresh, refreshKeyId) = protector.Protect(refreshToken, $"strava:{connection.UserId:D}:refresh");
         if (accessKeyId != refreshKeyId)
         {
             // Un solo key_id per riga: i due valori devono essere cifrati con la stessa chiave.
             throw new InvalidOperationException("La chiave di cifratura dei token e' cambiata durante l'operazione.");
         }
 
-        connection.AthleteId = grant.AthleteId;
         connection.AccessTokenEnc = access;
         connection.RefreshTokenEnc = refresh;
         connection.KeyId = accessKeyId;
-        connection.ExpiresAt = grant.ExpiresAt;
-        connection.Scope = grant.Scope;
+        connection.ExpiresAt = expiresAt;
+        if (scope is not null)
+        {
+            connection.Scope = scope;
+        }
     }
 
     private static IdentityUserLogin<Guid> NewLogin(Guid userId, string key) =>

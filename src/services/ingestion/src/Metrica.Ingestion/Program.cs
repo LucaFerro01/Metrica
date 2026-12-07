@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Metrica.Contracts;
 using Metrica.Ingestion;
+using Metrica.Ingestion.Jobs;
 using Metrica.Ingestion.Parsing;
+using Metrica.Ingestion.Strava;
 using Metrica.Messaging;
 using Metrica.ServiceDefaults;
 
@@ -29,6 +31,25 @@ builder.Services.AddDbContext<IngestionDbContext>((services, options) =>
 builder.Services.AddOutbox<IngestionDbContext>();        // senza questa IOutbox non e' registrato (T10)
 builder.Services.AddOutboxRelay<IngestionDbContext>();
 
+// Coda dei lavori di sincronizzazione, limitatore e worker: il worker parte solo con Sync:Enabled=true (predefinito false).
+builder.Services.AddSyncJobs();
+
+// Client di identity (token di servizio, endpoint interni) e di Strava (T08): registrati ma pigri, nessuna configurazione obbligatoria
+// finche' la sincronizzazione e' spenta.
+builder.Services.AddStravaClients();
+
+// Gestori dei lavori di importazione (T09: activity_fetch e activity_delete). Nessuno li accoda finche' T10 e T12 non sono pronti e
+// Sync:Enabled resta falso di default.
+builder.Services.AddStravaImportJobs();
+builder.Services.AddStravaBackfill();
+
+// Eventi di collegamento (T11): consumatori durevoli di ConnectionLinked e ConnectionRevoked e funzione condivisa di revoca. I consumatori
+// partono (e creano il durevole su NATS) solo con Sync:Enabled=true.
+builder.Services.AddStravaConnectionEvents(builder.Configuration);
+
+// Webhook di Strava (T12): ricezione, deduplica e lavoro `webhook_event`. Spento (404) finche' Strava:Webhook non e' configurato.
+builder.Services.AddStravaWebhook();
+
 // I parser non hanno stato: si condividono tra le richieste (T08).
 builder.Services.AddSingleton<IActivityFileParser, GpxParser>();
 builder.Services.AddSingleton<IActivityFileParser, FitParser>();
@@ -54,13 +75,15 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();
-    scope.ServiceProvider.GetRequiredService<IngestionDbContext>().Database.Migrate();
+    scope.ServiceProvider.GetRequiredService<IngestionDbContext>().MigrateUnderLock();   // con un blocco consultivo (due o piu migrazioni): vedi il metodo
 
     app.MapOpenApi();   // /openapi/v1.json: documento dell'API, solo in sviluppo
 }
 
 app.MapServiceDefaults();
 app.MapUploadEndpoint();
+app.MapStravaSyncEndpoints();
+app.MapStravaWebhookEndpoints();
 
 app.Run();
 

@@ -31,6 +31,8 @@ export function account(overrides: Partial<Account> = {}): Account {
     email: 'anna@example.com',
     hasPassword: true,
     stravaLinked: false,
+    // Coerente con `stravaLinked` salvo che il test lo indichi (`none`, `active` o `reauth_required`).
+    stravaStatus: overrides.stravaLinked ? 'active' : 'none',
     ...overrides,
   };
 }

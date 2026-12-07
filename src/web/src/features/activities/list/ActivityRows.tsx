@@ -5,6 +5,7 @@ import { useFormatters } from '@/shared/i18n/useFormatters';
 import type { ActivitiesSearch } from '../data/activitiesSearch';
 import type { ActivityListItem } from '../data/activitiesApi';
 import { ActivityValue } from '../display/ActivityValue';
+import { SourceBadge } from '../display/SourceBadge';
 import { useSportLabel } from '../display/useSportLabel';
 import { PendingRowContent } from './PendingRow';
 import type { TrackedUpload } from './usePendingTracking';
@@ -54,7 +55,10 @@ export function ActivityCards({ items, pending, search }: RowsProps) {
               className="block min-w-0 rounded-xl border border-border bg-surface p-4 hover:bg-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                <span className="min-w-0 font-semibold">{row.sport}</span>
+                <span className="flex min-w-0 flex-wrap items-center gap-2 font-semibold">
+                  {row.sport}
+                  <SourceBadge source={item.source} />
+                </span>
                 <span className="min-w-0 text-sm text-muted">
                   <ActivityValue value={row.date} />
                 </span>
@@ -99,8 +103,8 @@ export function ActivityTable({ items, pending, search }: RowsProps) {
     void navigate({ to: '/activities/$activityId', params: { activityId }, search });
   }
 
-  const header = 'px-4 py-3 text-left font-medium';
-  const headerNumber = 'px-4 py-3 text-right font-medium';
+  const header = 'px-3 py-3 text-left font-medium';
+  const headerNumber = 'px-3 py-3 text-right font-medium';
   return (
     <div className="hidden min-w-0 overflow-x-auto rounded-xl border border-border bg-surface md:block">
       <table aria-label={t('activities.list.listLabel')} className="w-full text-sm">
@@ -111,6 +115,9 @@ export function ActivityTable({ items, pending, search }: RowsProps) {
             </th>
             <th scope="col" className={header}>
               {t('activities.list.columns.sport')}
+            </th>
+            <th scope="col" className={`${header} hidden lg:table-cell`}>
+              {t('activities.list.columns.source')}
             </th>
             <th scope="col" className={headerNumber}>
               {t('activities.list.columns.distance')}
@@ -126,7 +133,7 @@ export function ActivityTable({ items, pending, search }: RowsProps) {
         <tbody className="divide-y divide-border">
           {pending.map((upload) => (
             <tr key={upload.externalId}>
-              <td colSpan={5} className="px-4 py-3">
+              <td colSpan={6} className="px-3 py-3">
                 <PendingRowContent upload={upload} />
               </td>
             </tr>
@@ -139,7 +146,7 @@ export function ActivityTable({ items, pending, search }: RowsProps) {
                 onClick={(event) => openRow(event, item.id)}
                 className="cursor-pointer hover:bg-background"
               >
-                <td className="min-w-0 px-4 py-1 break-words">
+                <td className="min-w-0 px-3 py-1 break-words">
                   <Link
                     to="/activities/$activityId"
                     params={{ activityId: item.id }}
@@ -149,14 +156,23 @@ export function ActivityTable({ items, pending, search }: RowsProps) {
                     <ActivityValue value={row.date} />
                   </Link>
                 </td>
-                <td className="px-4 py-1 break-words">{row.sport}</td>
-                <td className="px-4 py-1 text-right break-words">
+                <td className="px-3 py-1 break-words">
+                  {row.sport}
+                  {/* Sotto 1024 px la colonna «Fonte» non c'è (la tabella non ci sta): il badge sta sotto lo sport. */}
+                  <span className="mt-1 block lg:hidden">
+                    <SourceBadge source={item.source} />
+                  </span>
+                </td>
+                <td className="hidden px-3 py-1 break-words lg:table-cell">
+                  <SourceBadge source={item.source} />
+                </td>
+                <td className="px-3 py-1 text-right break-words">
                   <ActivityValue value={row.distance} />
                 </td>
-                <td className="px-4 py-1 text-right break-words">
+                <td className="px-3 py-1 text-right break-words">
                   <ActivityValue value={row.duration} />
                 </td>
-                <td className="px-4 py-1 text-right break-words">
+                <td className="px-3 py-1 text-right break-words">
                   <ActivityValue value={row.elevation} />
                 </td>
               </tr>

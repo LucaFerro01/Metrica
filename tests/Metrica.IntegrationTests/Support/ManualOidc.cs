@@ -10,7 +10,9 @@ internal sealed record OidcTokens(string AccessToken, string RefreshToken);
 /// <summary>
 /// Il client OIDC del gateway fatto a mano dal test (stesso <c>client_id</c>, segreto e <c>redirect_uri</c> registrati da identity),
 /// per ottenere un refresh token vero e poterlo riusare: il gateway tiene i suoi sul server e non li mostra mai. Tutto passa dal
-/// gateway (<c>/api/identity/connect/*</c>) con la sessione di identity di un <see cref="BrowserSession"/>.
+/// gateway (<c>/api/identity/connect/authorize</c>, con la sessione di identity di un <see cref="BrowserSession"/>); lo scambio e il rinnovo
+/// del token vanno invece all'indirizzo INTERNO di identity: il gateway blocca <c>/connect/token</c> (strava-sync T04, DEC-016), come il
+/// back-channel del gateway che non passa dal gateway.
 /// </summary>
 internal sealed class ManualOidc(EndToEndSystem system, BrowserSession browser)
 {
@@ -74,13 +76,17 @@ internal sealed class ManualOidc(EndToEndSystem system, BrowserSession browser)
     public static OidcTokens Read(ApiResponse tokenResponse) =>
         new(tokenResponse.Document.GetProperty("access_token").GetString()!, tokenResponse.Document.GetProperty("refresh_token").GetString()!);
 
-    private Task<ApiResponse> TokenAsync(params (string Name, string Value)[] fields) =>
-        browser.Client.SendAsync(
+    private async Task<ApiResponse> TokenAsync(params (string Name, string Value)[] fields)
+    {
+        // Indirizzo interno di identity, senza cookie ne' intestazione CSRF (non passa dal gateway).
+        using var internalClient = new ServiceClient(system.Identity.Address);
+        return await internalClient.SendAsync(
             HttpMethod.Post,
-            "/api/identity/connect/token",
+            "/connect/token",
             new FormUrlEncodedContent(fields.Concat([("client_id", ClientId), ("client_secret", ClientSecret)])
                 .Select(f => KeyValuePair.Create(f.Item1, f.Item2))),
-            (BrowserSession.CsrfHeader, "1"));
+            ("X-Forwarded-Proto", "https")); // come il canale interno del gateway (DEC-022): identity esige il trasporto sicuro
+    }
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 }

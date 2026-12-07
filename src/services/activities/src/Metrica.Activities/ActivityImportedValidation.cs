@@ -4,7 +4,8 @@ using Metrica.Messaging;
 namespace Metrica.Activities;
 
 /// <summary>
-/// Validazione esplicita di <c>ActivityImported</c> PRIMA di toccare il database (REQ-014, REQ-017, REQ-034; DEC-005).
+/// Validazione esplicita di <c>ActivityImported</c> PRIMA di toccare il database (REQ-014, REQ-017, REQ-034; DEC-005), compresi
+/// <c>SourceUpdatedAt</c> e i segmenti (T05).
 /// Un evento non valido lancia <see cref="EventValidationException"/>: il consumatore lo manda in DLQ al primo tentativo,
 /// senza ritentativi. Si intercetta TUTTO cio' che il database o <see cref="StreamWriter"/> rifiuterebbero in modo
 /// deterministico: sarebbe altrimenti un errore generico ritentato fino a <c>MaxDeliver</c> prima della DLQ.
@@ -111,6 +112,91 @@ public static class ActivityImportedValidation
         }
 
         ValidateStream(data);
+        ValidateVersionAndSegments(data);
+    }
+
+    /// <summary>
+    /// <c>SourceUpdatedAt</c> e segmenti (REQ-017; DEC-005): istante rappresentabile, al massimo
+    /// <see cref="SegmentEffortData.MaxSegmentsPerActivity"/> sforzi, id esterno e nome entro i limiti del contratto e senza caratteri
+    /// di controllo, numeri finiti, piazzamenti nell'intervallo di <c>smallint</c> (1-32767). I messaggi riportano solo nomi di campo
+    /// e indici, mai valori (REQ-034).
+    /// </summary>
+    private static void ValidateVersionAndSegments(ActivityImported data)
+    {
+        if (data.SourceUpdatedAt is { } version)
+        {
+            RequireInstant(version, nameof(ActivityImported.SourceUpdatedAt));
+        }
+
+        if (data.Segments is not { } segments)
+        {
+            return;
+        }
+
+        if (segments.Count > SegmentEffortData.MaxSegmentsPerActivity)
+        {
+            throw Invalid($"Segments ha {segments.Count} elementi: il massimo e' {SegmentEffortData.MaxSegmentsPerActivity}.");
+        }
+
+        for (var i = 0; i < segments.Count; i++)
+        {
+            if (segments[i] is not { } segment)
+            {
+                throw Invalid($"Lo sforzo sul segmento {i} e' nullo.");
+            }
+
+            var prefix = $"Segments[{i}].";
+            RequireKey(segment.ExternalSegmentId, prefix + nameof(SegmentEffortData.ExternalSegmentId), SegmentEffortData.MaxExternalSegmentIdLength);
+            RequireNoControlCharacters(segment.ExternalSegmentId, prefix + nameof(SegmentEffortData.ExternalSegmentId));
+            RequireName(segment.Name, prefix + nameof(SegmentEffortData.Name));
+            RequireFinite(segment.DistanceMeters, prefix + nameof(SegmentEffortData.DistanceMeters));
+            RequireFinite(segment.ElapsedSeconds, prefix + nameof(SegmentEffortData.ElapsedSeconds));
+            RequireFinite(segment.StartOffsetSeconds, prefix + nameof(SegmentEffortData.StartOffsetSeconds));
+            RequireFinite(segment.EndOffsetSeconds, prefix + nameof(SegmentEffortData.EndOffsetSeconds));
+            RequireRank(segment.PrRank, prefix + nameof(SegmentEffortData.PrRank));
+            RequireRank(segment.KomRank, prefix + nameof(SegmentEffortData.KomRank));
+        }
+    }
+
+    /// <summary>Il nome puo' essere vuoto (la colonna e' NOT NULL, non "non vuota") ma non nullo, non lungo e senza caratteri di controllo.</summary>
+    private static void RequireName(string? value, string field)
+    {
+        if (value is null)
+        {
+            throw Invalid($"{field} e' nullo.");
+        }
+
+        if (value.Length > SegmentEffortData.MaxNameLength)
+        {
+            throw Invalid($"{field} supera {SegmentEffortData.MaxNameLength} caratteri.");
+        }
+
+        if (!IsStorableText(value))
+        {
+            throw Invalid($"{field} contiene caratteri che il database non memorizza (NUL o surrogati isolati).");
+        }
+
+        RequireNoControlCharacters(value, field);
+    }
+
+    /// <summary>Rifiuta i caratteri di controllo (a capo, tabulazioni, NUL...): un testo mostrato all'utente non li ha.</summary>
+    private static void RequireNoControlCharacters(string value, string field)
+    {
+        foreach (var c in value)
+        {
+            if (char.IsControl(c))
+            {
+                throw Invalid($"{field} contiene caratteri di controllo.");
+            }
+        }
+    }
+
+    private static void RequireRank(int? value, string field)
+    {
+        if (value is { } rank && (rank < 1 || rank > short.MaxValue))
+        {
+            throw Invalid($"{field} non e' un piazzamento valido (da 1 a {short.MaxValue}).");
+        }
     }
 
     private static void ValidateStream(ActivityImported data)
@@ -149,16 +235,16 @@ public static class ActivityImportedValidation
         RequireFiniteValues(stream.SpeedMetersPerSecond, nameof(StreamColumns.SpeedMetersPerSecond));
     }
 
-    private static void RequireKey(string? value, string field)
+    internal static void RequireKey(string? value, string field, int maxLength = MaxKeyLength)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
             throw Invalid($"{field} e' nullo, vuoto o fatto di soli spazi.");
         }
 
-        if (value.Length > MaxKeyLength)
+        if (value.Length > maxLength)
         {
-            throw Invalid($"{field} supera {MaxKeyLength} caratteri.");
+            throw Invalid($"{field} supera {maxLength} caratteri.");
         }
 
         if (!IsStorableText(value))
@@ -168,7 +254,7 @@ public static class ActivityImportedValidation
     }
 
     /// <summary>PostgreSQL rifiuta NUL nel testo e Npgsql rifiuta i surrogati UTF-16 isolati: ritentare non servirebbe.</summary>
-    private static bool IsStorableText(string value)
+    internal static bool IsStorableText(string value)
     {
         for (var i = 0; i < value.Length; i++)
         {
@@ -193,7 +279,7 @@ public static class ActivityImportedValidation
     }
 
     /// <summary>Npgsql scrive gli istanti minimo e massimo di <c>DateTime</c> come -infinity/infinity: non sono istanti reali (e il predefinito di un campo mancante e' il minimo).</summary>
-    private static void RequireInstant(DateTimeOffset value, string field)
+    internal static void RequireInstant(DateTimeOffset value, string field)
     {
         if (value.UtcTicks <= DateTime.MinValue.Ticks || value.UtcTicks >= DateTime.MaxValue.Ticks)
         {
@@ -201,7 +287,7 @@ public static class ActivityImportedValidation
         }
     }
 
-    private static void RequireFinite(double value, string field)
+    internal static void RequireFinite(double value, string field)
     {
         if (!double.IsFinite(value))
         {
@@ -233,5 +319,5 @@ public static class ActivityImportedValidation
         }
     }
 
-    private static EventValidationException Invalid(string message) => new(message);
+    internal static EventValidationException Invalid(string message) => new(message);
 }

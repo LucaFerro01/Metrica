@@ -127,18 +127,28 @@ public sealed class ConfigurationFileTests
     }
 
     [Fact]
-    public void Routes_AreExactlyTheThreeDeclaredOnes_WithTheirPolicies_WithoutHostRestrictionsOrTotalTimeout()
+    public void Routes_AreExactlyTheFourDeclaredOnes_WithTheirPolicies_WithoutHostRestrictionsOrTotalTimeout()
     {
         var settings = AppSettings.Read("appsettings.json");
 
         Assert.True(settings.TryGet(out var routes, "ReverseProxy", "Routes"));
-        Assert.Equal(["activities", "identity", "ingestion"], routes.EnumerateObject().Select(r => r.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["activities", "identity", "ingestion", "strava-webhook"], routes.EnumerateObject().Select(r => r.Name).Order(StringComparer.Ordinal));
         Assert.Equal("ingestion", settings.String("ReverseProxy", "Routes", "ingestion", "ClusterId"));
         Assert.Equal("/api/ingestion/{**remainder}", settings.String("ReverseProxy", "Routes", "ingestion", "Match", "Path"));
         Assert.Equal("activities", settings.String("ReverseProxy", "Routes", "activities", "ClusterId"));
         Assert.Equal("/api/activities/{**remainder}", settings.String("ReverseProxy", "Routes", "activities", "Match", "Path"));
         Assert.Equal("identity", settings.String("ReverseProxy", "Routes", "identity", "ClusterId"));
         Assert.Equal("/api/identity/{**remainder}", settings.String("ReverseProxy", "Routes", "identity", "Match", "Path"));
+
+        // Webhook di Strava (DEC-003): rotta pubblica verso ingestion, con lo stesso percorso (nessun prefisso tolto).
+        Assert.Equal("ingestion", settings.String("ReverseProxy", "Routes", "strava-webhook", "ClusterId"));
+        Assert.Equal("/webhooks/strava/{**remainder}", settings.String("ReverseProxy", "Routes", "strava-webhook", "Match", "Path"));
+        Assert.Equal("anonymous", settings.String("ReverseProxy", "Routes", "strava-webhook", "AuthorizationPolicy"));
+        Assert.False(
+            settings.TryGet(out var webhookTransforms, "ReverseProxy", "Routes", "strava-webhook", "Transforms")
+            && webhookTransforms.EnumerateArray().Any(t => t.TryGetProperty("PathRemovePrefix", out _) || t.TryGetProperty("PathPrefix", out _)),
+            "strava-webhook: il percorso arriva a ingestion intatto.");
 
         // Politiche (DEC-012): le rotte dei servizi richiedono la sessione, identity e' raggiungibile senza.
         Assert.Equal("session", settings.String("ReverseProxy", "Routes", "ingestion", "AuthorizationPolicy"));

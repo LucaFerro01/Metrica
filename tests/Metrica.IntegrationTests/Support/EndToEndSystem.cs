@@ -39,6 +39,15 @@ internal sealed record SystemOptions
     /// non e' disponibile, come in uno sviluppo senza segreti (REQ-013).
     /// </summary>
     public bool Strava { get; init; }
+
+    /// <summary>
+    /// Se vero (strava-sync T14) il sistema e' configurato per la sincronizzazione Strava con i servizi veri: finto Strava
+    /// (implica <see cref="Strava"/>), client di servizio <c>metrica-ingestion</c> di identity con un segreto di prova e ingestion che lo
+    /// usa (<c>Identity:*</c>), <c>Strava:ApiBaseUrl</c> verso il finto, <c>Strava:Webhook:{PathSecret,VerifyToken,SubscriptionId}</c> di
+    /// prova (valori casuali, registrati tra quelli che i log non devono contenere), <c>Sync:Enabled=true</c> con tempi brevi. La rotta
+    /// pubblica del webhook e' quella reale del gateway (<c>/webhooks/strava/{segreto}</c>, <see cref="EndToEndSystem.Webhook"/>).
+    /// </summary>
+    public bool StravaSync { get; init; }
 }
 
 /// <summary>
@@ -76,14 +85,19 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     private readonly List<BrowserSession> _browsers = [];
     private readonly List<StravaAthleteScript> _athletes = [];
     private readonly NatsConnection _connection;
+    private readonly Dictionary<string, string> _ingestionSettings;
     private readonly int _gatewayPort;
     private readonly string _scenario;
 
     private EndToEndSystem(
         TimescaleFixture db, NatsFixture nats, LogSink logs, NatsConnection connection, TestTokenIssuer tokens, int gatewayPort,
         IdentityService identity, IngestionService ingestion, ActivitiesService activities, GatewayService gateway,
-        TestStravaServer? strava, PrivacyProbes secrets, string scenario)
+        TestStravaServer? strava, PrivacyProbes secrets, string scenario,
+        Dictionary<string, string> ingestionSettings, StravaWebhookSettings? webhook, string ingestionClientSecret)
     {
+        _ingestionSettings = ingestionSettings;
+        Webhook = webhook;
+        IngestionClientSecret = ingestionClientSecret;
         Strava = strava;
         Secrets = secrets;
         _scenario = scenario;
@@ -128,7 +142,16 @@ internal sealed class EndToEndSystem : IAsyncDisposable
 
     public IdentityService Identity { get; }
 
-    public IngestionService Ingestion { get; }
+    public IngestionService Ingestion { get; private set; }
+
+    /// <summary>
+    /// Valori del webhook di Strava configurati in ingestion con <see cref="SystemOptions.StravaSync"/> (<c>null</c> altrimenti): il
+    /// webhook si raggiunge dal GATEWAY, <c>/webhooks/strava/{PathSecret}</c>.
+    /// </summary>
+    public StravaWebhookSettings? Webhook { get; }
+
+    /// <summary>Segreto del client di servizio <c>metrica-ingestion</c> (identity e ingestion lo condividono): vuoto senza <see cref="SystemOptions.StravaSync"/>.</summary>
+    public string IngestionClientSecret { get; }
 
     public ActivitiesService Activities { get; }
 
@@ -206,6 +229,8 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         var logs = new LogSink();
         var secrets = new PrivacyProbes();
         TestStravaServer? strava = null;
+        StravaWebhookSettings? webhook = null;
+        var ingestionClientSecret = string.Empty;
 
         // La porta del gateway si sceglie PRIMA di tutto: issuer e origine pubblica la contengono e identity registra i
         // redirect URI con essa.
@@ -230,10 +255,23 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             await new NatsStreamsInitializer(js, NullLogger<NatsStreamsInitializer>.Instance).EnsureStreamsAsync(CancellationToken.None);
             await new NatsProbe(js).ResetAsync();
             await new Database(db).ResetAsync();
-            if (options.Strava)
+            if (options.Strava || options.StravaSync)
             {
                 strava = await TestStravaServer.StartAsync();
                 secrets.AddSecret("client secret di Strava", StravaClientSecret);
+            }
+
+            if (options.StravaSync)
+            {
+                // Valori casuali e di sola prova (percorso: solo caratteri ammessi, almeno 32): non devono comparire in nessun log.
+                webhook = new StravaWebhookSettings(
+                    PathSecret: "wh-" + Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+                    VerifyToken: "vt-" + Guid.NewGuid().ToString("N"),
+                    SubscriptionId: Random.Shared.NextInt64(100_000, 9_000_000));
+                ingestionClientSecret = "dev_only_it_" + Guid.NewGuid().ToString("N");
+                secrets.AddSecret("segreto del webhook di Strava (percorso)", webhook.PathSecret);
+                secrets.AddSecret("token di verifica del webhook di Strava", webhook.VerifyToken);
+                secrets.AddSecret("segreto del client di servizio di ingestion", ingestionClientSecret);
             }
 
             // 2. I quattro servizi, uno alla volta (l'avvio concorrente di piu' WebApplicationFactory nello stesso processo non e'
@@ -272,6 +310,12 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 });
             }
 
+            if (options.StravaSync)
+            {
+                // Il client di servizio `metrica-ingestion` esiste solo con un segreto configurato (DEC-001): quello di prova.
+                identitySettings["Identity:Clients:Ingestion:ClientSecret"] = ingestionClientSecret;
+            }
+
             // Segreti propri dello scenario (chiavi di firma e di cifratura, secret del client del gateway): non devono comparire nei log.
             secrets.AddSecret("secret del client del gateway", identitySettings["Identity:Gateway:ClientSecret"]);
             secrets.AddSecret("chiave di cifratura dei token di terzi", identitySettings["Identity:TokenEncryption:Keys:test"]);
@@ -299,6 +343,27 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 ["Auth:BackchannelAddress"] = identity.Address,
                 ["Auth:ClockSkewSeconds"] = "0",
             });
+            if (options.StravaSync)
+            {
+                Apply(ingestionSettings, new Dictionary<string, string>
+                {
+                    ["Identity:InternalAddress"] = identity.Address,
+                    ["Identity:ClientId"] = "metrica-ingestion",
+                    ["Identity:ClientSecret"] = ingestionClientSecret,
+                    ["Strava:ApiBaseUrl"] = strava!.ApiBaseUrl,
+                    ["Strava:Webhook:PathSecret"] = webhook!.PathSecret,
+                    ["Strava:Webhook:VerifyToken"] = webhook.VerifyToken,
+                    ["Strava:Webhook:SubscriptionId"] = webhook.SubscriptionId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["Sync:Enabled"] = "true",
+                    // Tempi brevi: il worker guarda la coda spesso e un lavoro fallito riparte in pochi secondi; il lease breve
+                    // fa riprendere in fretta un lavoro rimasto a meta' (il rinnovo avviene ogni terzo del lease).
+                    ["Sync:PollIntervalMs"] = "50",
+                    ["Sync:BackoffBaseSeconds"] = "1",
+                    ["Sync:BackoffMaxSeconds"] = "2",
+                    ["Sync:LeaseSeconds"] = "6",
+                });
+            }
+
             Apply(ingestionSettings, options.Ingestion);
             ingestion = new IngestionService(ingestionSettings, logs.ProviderFor("ingestion"));
             ingestion.Launch();
@@ -339,8 +404,15 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             gateway = new GatewayService(gatewaySettings, logs.ProviderFor("gateway"));
             gateway.Launch();
 
-            system = new EndToEndSystem(db, nats, logs, connection, tokens, gatewayPort, identity, ingestion, activities, gateway, strava, secrets, scenario);
+            system = new EndToEndSystem(
+                db, nats, logs, connection, tokens, gatewayPort, identity, ingestion, activities, gateway, strava, secrets, scenario,
+                ingestionSettings, webhook, ingestionClientSecret);
             await system.WaitUntilReadyAsync();
+            if (options.StravaSync)
+            {
+                await system.WaitUntilStravaSyncReadyAsync();
+            }
+
             if (options.SignInDefaultUser)
             {
                 await system.Session.RegisterAndSignInAsync();
@@ -426,6 +498,48 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Con la sincronizzazione accesa i consumatori durevoli di ingestion (<c>ConnectionLinked</c>, <c>ConnectionRevoked</c>) nascono
+    /// all'avvio dell'host: finche' non esistono un collegamento appena fatto non avrebbe a chi arrivare.
+    /// </summary>
+    private async Task WaitUntilStravaSyncReadyAsync()
+    {
+        foreach (var durable in NatsProbe.IngestionDurables)
+        {
+            await Eventually.AssertAsync(
+                () => NatsProbe.ConsumerExistsAsync(durable),
+                Eventually.Normal,
+                $"il consumatore durevole {durable} di ingestion esiste");
+        }
+    }
+
+    /// <summary>
+    /// Riavvia ingestion (arresto ordinato e nuovo avvio) sullo STESSO indirizzo, con la stessa configurazione, gli stessi database e lo
+    /// stesso NATS: il gateway continua a raggiungerlo. Serve a provare la ripresa dei lavori durevoli (AC-010).
+    /// </summary>
+    public async Task RestartIngestionAsync()
+    {
+        var address = Ingestion.Address;
+        await Ingestion.DisposeAsync();
+        var settings = new Dictionary<string, string>(_ingestionSettings, StringComparer.OrdinalIgnoreCase)
+        {
+            ["Kestrel:Endpoints:Http:Url"] = address,
+        };
+        var next = new IngestionService(settings, Logs.ProviderFor("ingestion"));
+        next.Launch();
+        Ingestion = next;
+        await next.Services.GetRequiredService<INatsStreamsReadiness>().WhenReadyAsync(new CancellationTokenSource(Eventually.Normal).Token);
+        var relay = next.Services.GetRequiredService<OutboxRelayStats>();
+        await Eventually.AssertAsync(
+            () => Task.FromResult(relay.Cycles > 0), Eventually.Normal, "il relay dell'outbox di ingestion riavviato ha completato un ciclo");
+        using var client = new ServiceClient(next.Address);
+        await Eventually.ValueAsync(
+            () => client.GetAsync("/health/ready"),
+            r => r.Status == System.Net.HttpStatusCode.OK,
+            Eventually.Normal,
+            "ingestion riavviato risponde 200 su /health/ready");
+    }
+
     // ---- Operazioni ricorrenti ----------------------------------------------------------------------------------------------
 
     /// <summary>Contatori del consumatore di activities (da quando l'host e' partito).</summary>
@@ -469,7 +583,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     /// </summary>
     internal PrivacyProbes BuildLeakProbes()
     {
-        var all = new PrivacyProbes().AddJwtPattern().AddEmailPattern();
+        var all = new PrivacyProbes().AddJwtPattern().AddEmailPattern().AddStravaPatterns().AddWebhookBody();
         foreach (var probes in _probes)
         {
             all.Merge(probes);
@@ -506,6 +620,13 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             {
                 all.AddSecret("access token di Strava", athlete.AccessToken);
                 all.AddSecret("refresh token di Strava", athlete.RefreshToken);
+            }
+
+            // I token emessi dai rinnovi (rotazione del refresh token): anch'essi non devono comparire nei log.
+            foreach (var grant in strava.RefreshGrants)
+            {
+                all.AddSecret("access token di Strava rinnovato", grant.AccessToken);
+                all.AddSecret("refresh token di Strava ruotato", grant.RefreshToken);
             }
         }
 

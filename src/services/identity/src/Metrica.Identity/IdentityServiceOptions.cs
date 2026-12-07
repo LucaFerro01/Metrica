@@ -34,6 +34,9 @@ public sealed class IdentityServiceOptions
     /// <summary>Client riservato del gateway (T06).</summary>
     public GatewayClientOptions Gateway { get; set; } = new();
 
+    /// <summary>Client di servizio (strava-sync T03): oggi solo <c>metrica-ingestion</c>, facoltativo.</summary>
+    public ClientsOptions Clients { get; set; } = new();
+
     /// <summary>Durate dei token e tolleranza di riuso (T06).</summary>
     public TokenLifetimeOptions Tokens { get; set; } = new();
 
@@ -100,6 +103,8 @@ public sealed class IdentityServiceOptions
         CheckRange(errors, $"{nameof(Tokens)}:{nameof(Tokens.RefreshTokenDays)}", Tokens.RefreshTokenDays, 1, TokenLifetimeOptions.MaxRefreshTokenDays);
         CheckRange(errors, $"{nameof(Tokens)}:{nameof(Tokens.ReuseLeewaySeconds)}", Tokens.ReuseLeewaySeconds, 0, TokenLifetimeOptions.MaxReuseLeewaySeconds);
         CheckRange(errors, $"{nameof(RateLimit)}:{nameof(RateLimit.PermitPerMinute)}", RateLimit.PermitPerMinute, 1, RateLimitOptions.MaxPermitPerMinute);
+        CheckRange(errors, $"{nameof(RateLimit)}:{nameof(RateLimit.TokenPermitPerMinute)}", RateLimit.TokenPermitPerMinute, 1, RateLimitOptions.MaxPermitPerMinute);
+        CheckRange(errors, $"{nameof(RateLimit)}:{nameof(RateLimit.InternalPermitPerMinute)}", RateLimit.InternalPermitPerMinute, 1, RateLimitOptions.MaxPermitPerMinute);
         CheckRange(errors, $"{nameof(Lockout)}:{nameof(Lockout.MaxFailedAttempts)}", Lockout.MaxFailedAttempts, 1, LockoutOptions.MaxFailedAttemptsCeiling);
         CheckRange(errors, $"{nameof(Lockout)}:{nameof(Lockout.Minutes)}", Lockout.Minutes, 1, LockoutOptions.MinutesCeiling);
 
@@ -135,6 +140,19 @@ public sealed class GatewayClientOptions
     public string[] PostLogoutRedirectUris { get; set; } = [];
 }
 
+/// <summary><c>Identity:Clients</c>: client riservati di servizio (strava-sync T03).</summary>
+public sealed class ClientsOptions
+{
+    /// <summary>Client <c>metrica-ingestion</c> (<c>client_credentials</c>): esiste solo se ha un segreto configurato.</summary>
+    public ServiceClientOptions Ingestion { get; set; } = new();
+}
+
+/// <summary>Segreto di un client di servizio (<c>Identity:Clients:&lt;nome&gt;:ClientSecret</c>); assente = il client non esiste.</summary>
+public sealed class ServiceClientOptions
+{
+    public string? ClientSecret { get; set; }
+}
+
 /// <summary><c>Identity:Tokens</c>: durate e tolleranza di riuso (DEC-010, T06).</summary>
 public sealed class TokenLifetimeOptions
 {
@@ -155,13 +173,23 @@ public sealed class TokenLifetimeOptions
     public int ReuseLeewaySeconds { get; set; } = DefaultReuseLeewaySeconds;
 }
 
-/// <summary><c>Identity:RateLimit</c>: richieste al minuto per indirizzo e per endpoint (DEC-015, T05).</summary>
+/// <summary><c>Identity:RateLimit</c>: richieste al minuto per indirizzo e per endpoint (DEC-015, T05) e per i canali di servizio (strava-sync T03).</summary>
 public sealed class RateLimitOptions
 {
     public const int DefaultPermitPerMinute = 10;
     public const int MaxPermitPerMinute = 10_000;
 
+    /// <summary>Richieste di <c>client_credentials</c> a <c>/connect/token</c> al minuto per client e indirizzo (strava-sync T03).</summary>
+    public const int DefaultTokenPermitPerMinute = 30;
+
+    /// <summary>Chiamate agli endpoint interni <c>/internal/*</c> al minuto per chiamante autenticato (strava-sync T03).</summary>
+    public const int DefaultInternalPermitPerMinute = 600;
+
     public int PermitPerMinute { get; set; } = DefaultPermitPerMinute;
+
+    public int TokenPermitPerMinute { get; set; } = DefaultTokenPermitPerMinute;
+
+    public int InternalPermitPerMinute { get; set; } = DefaultInternalPermitPerMinute;
 }
 
 /// <summary><c>Identity:Lockout</c>: blocco dell'account dopo tentativi falliti (DEC-010, T05).</summary>

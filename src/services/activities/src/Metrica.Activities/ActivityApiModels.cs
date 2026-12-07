@@ -5,7 +5,7 @@ namespace Metrica.Activities;
 /// <summary>
 /// Voce di <c>GET /activities</c> (schema OpenAPI <c>ActivityListItem</c>, nome stabile usato dal client generato). Unita' SI;
 /// <see cref="StartTime"/> e' l'istante UTC di inizio (ISO 8601 con offset <c>+00:00</c>); <see cref="Sport"/> e' una stringa
-/// minuscola (<c>run|ride|swim|other</c>). Non espone ne' il proprietario ne' la fonte interna.
+/// minuscola (<c>run|ride|swim|other</c>). Non espone il proprietario; espone la fonte (<c>file|strava</c>, REQ-022).
 /// </summary>
 /// <param name="Id">Identificativo dell'attivita'.</param>
 /// <param name="ExternalId">Identificativo nella fonte (per i file, lo SHA-256 esadecimale del contenuto).</param>
@@ -14,6 +14,7 @@ namespace Metrica.Activities;
 /// <param name="DistanceMeters">Distanza in metri.</param>
 /// <param name="ElapsedSeconds">Durata totale in secondi.</param>
 /// <param name="ElevationGainMeters">Dislivello positivo in metri, <c>null</c> se non noto.</param>
+/// <param name="Source">Fonte dell'attivita' (<c>file</c> o <c>strava</c>), mai <c>null</c>.</param>
 public sealed record ActivityListItem(
     Guid Id,
     string ExternalId,
@@ -21,7 +22,8 @@ public sealed record ActivityListItem(
     DateTimeOffset StartTime,
     double DistanceMeters,
     double ElapsedSeconds,
-    double? ElevationGainMeters);
+    double? ElevationGainMeters,
+    string Source);
 
 /// <summary>
 /// Risposta di <c>GET /activities</c> (schema OpenAPI <c>ActivityListPage</c>): una pagina dell'elenco dell'utente, dalla piu'
@@ -54,6 +56,8 @@ public sealed record ActivityListPage(
 /// <param name="Summary">Valori di sintesi (campi <c>null</c> se non disponibili).</param>
 /// <param name="Laps">Giri, ordinati per istante di inizio.</param>
 /// <param name="Stream">Stream ridotto in formato a colonne; <c>TimeOffsetSeconds</c> sono i secondi dall'inizio.</param>
+/// <param name="Source">Fonte dell'attivita' (<c>file</c> o <c>strava</c>), mai <c>null</c>.</param>
+/// <param name="Segments">Sforzi sui segmenti dell'atleta, ordinati per posizione nell'attivita' (vuoto se non ce ne sono, mai <c>null</c>).</param>
 public sealed record ActivityDetail(
     Guid Id,
     string ExternalId,
@@ -65,4 +69,28 @@ public sealed record ActivityDetail(
     double MovingSeconds,
     ActivitySummary Summary,
     IReadOnlyList<LapData> Laps,
-    StreamColumns Stream);
+    StreamColumns Stream,
+    string Source,
+    IReadOnlyList<ActivitySegment> Segments);
+
+/// <summary>
+/// Sforzo dell'atleta su un segmento (schema OpenAPI <c>ActivitySegment</c>, REQ-022): solo i dati dell'atleta, nessuna
+/// classifica ne' dato di altri atleti. Unita' SI; gli intervalli sono secondi dall'inizio dell'attivita'.
+/// </summary>
+/// <param name="ExternalSegmentId">Identificativo del segmento nella fonte.</param>
+/// <param name="Name">Nome del segmento.</param>
+/// <param name="DistanceMeters">Distanza del segmento in metri.</param>
+/// <param name="ElapsedSeconds">Tempo dello sforzo in secondi.</param>
+/// <param name="StartOffsetSeconds">Secondi dall'inizio dell'attivita' all'inizio dello sforzo.</param>
+/// <param name="EndOffsetSeconds">Secondi dall'inizio dell'attivita' alla fine dello sforzo.</param>
+/// <param name="PrRank">Posizione nei record personali (1 = record personale), <c>null</c> se non nota.</param>
+/// <param name="KomRank">Posizione nella classifica KOM/QOM dello sforzo, <c>null</c> se non nota.</param>
+public sealed record ActivitySegment(
+    string ExternalSegmentId,
+    string Name,
+    double DistanceMeters,
+    double ElapsedSeconds,
+    double StartOffsetSeconds,
+    double EndOffsetSeconds,
+    int? PrRank,
+    int? KomRank);

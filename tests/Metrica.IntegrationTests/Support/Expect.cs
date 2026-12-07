@@ -5,7 +5,14 @@ internal static class Expect
 {
     /// <summary>Verifica lo stato HTTP e, se diverso, mostra il corpo della risposta (il motivo dell'errore).</summary>
     public static void Status(System.Net.HttpStatusCode expected, ApiResponse response) =>
-        Assert.True(response.Status == expected, $"atteso {(int)expected} {expected}, ricevuto {(int)response.Status} {response.Status}: {response.Body}");
+        Assert.True(response.Status == expected, $"atteso {(int)expected} {expected}, ricevuto {(int)response.Status} {response.Status}: {Safe(response.Body)}");
+
+    /// <summary>Il corpo per un messaggio di errore, senza stamparlo se porta token (risposte dell'endpoint interno, di <c>/connect/token</c>).</summary>
+    public static string Safe(string body) =>
+        body.Contains("accessToken", StringComparison.OrdinalIgnoreCase) || body.Contains("access_token", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("refresh_token", StringComparison.OrdinalIgnoreCase)
+            ? "[corpo omesso: contiene token]"
+            : body;
 
     public static void Close(double expected, double? actual, double absoluteTolerance, string what)
     {

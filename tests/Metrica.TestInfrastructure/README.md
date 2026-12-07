@@ -80,6 +80,11 @@ genera una chiave RSA effimera, oppure usa una chiave PEM scelta dal test (`new 
   duplicato, assente o vuoto, `typ` `JWT` invece di `at+jwt` (`WrongType`), senza `typ` (`MissingType`), altra chiave con il `kid`
   vero (`ForgedKeyId`)). `audienceAsArray` mette `aud` come array con un'altra audience e quella richiesta (token valido);
   `omitKeyId` toglie `kid` dall'intestazione. `JwksJson` e `JwksJsonFor(...)` danno il documento delle chiavi pubbliche.
+- `TestTokenIssuer.CreateService(clientId, audience, lifetime, defect, now, subject, audienceAsArray, omitKeyId)` (strava-sync T03):
+  token di **servizio** (`client_credentials`) come quelli di OpenIddict: `sub` e `client_id` = `clientId` (con `subject` il `sub`
+  è un altro valore, per esempio l'id di un utente), nessun `name`; stessi difetti di `Create` tranne quelli del `sub` utente
+  (ignorati). Attenzione: IdentityModel mette in cache i provider di firma per `kid`: due `TestTokenIssuer` con la stessa chiave
+  PEM e uno già eliminato fanno trovare al secondo la chiave RSA eliminata; con una chiave PEM fissa usare un solo emittente per processo.
 - `TestJwksServer.StartAsync(keys)`: serve `/.well-known/jwks` su una porta fissa (`BaseAddress` = `Auth:BackchannelAddress`);
   `RequestCount`, `UseKeys(...)` (rotazione), `UseRawJson(...)`, `Behavior` (500, JSON non valido, insieme vuoto, nessuna
   risposta, `Redirect` = 302 verso `/redirected` che serve un documento valido, `Oversized` = documento valido seguito da oltre
@@ -93,3 +98,27 @@ await using var jwks = await TestJwksServer.StartAsync(issuer);
 // Auth:Issuer = issuer.Issuer, Auth:BackchannelAddress = jwks.BaseAddress
 var token = issuer.Create(userId, "metrica-ingestion");
 ```
+
+## TestStravaServer (parte API e webhook) e TestIdentityServer (strava-sync T08)
+
+Kestrel in processo su una porta fissa (`StopAsync()`/`RestartAsync()` sulla stessa porta), per i test dei client di `ingestion`.
+
+- `TestStravaServer` (oltre a `/oauth/*`): `ApiBaseUrl` (`<BaseAddress>/api/v3`, valore di `Strava:ApiBaseUrl`); `GET /athlete/activities`
+  (`before`, `after`, `page`, `per_page`; dalla piu' recente), `GET /activities/{id}` (con `include_all_efforts=true` ha `segment_efforts`; ha
+  sempre `laps`), `GET /activities/{id}/streams` (`keys`, `key_by_type`; 404 se l'attivita' non ha stream). Richiede `Authorization: Bearer`
+  con un token accettato (`AcceptAccessToken`/`RevokeAccessToken`; quello dell'atleta iniziale lo e' di default). Dati: `NewActivity(...)`
+  (id, nome, segmenti e coordinate unici, cercabili nei log), `SetActivities`/`UpsertActivity`/`RemoveActivity`. Intestazioni di utilizzo
+  `X-RateLimit-Limit`/`X-RateLimit-Usage` (`SetRateLimit`, `SetUsage`, `SendRateLimitHeaders`; ogni richiesta incrementa l'utilizzo).
+  Errori: `EnqueueApiFault` (una per richiesta) e `ApiFaultAlways` (`Unauthorized`, `Forbidden`, `TooManyRequests`, `ServerError`,
+  `AbortConnection`, `InvalidBody`, `Redirect`, `OversizedBody` = 40 MiB). Registro: `ApiRequests` (metodo, percorso, query, `Authorization`
+  grezza), `ApiRequestCount`, `ApiRequestsEndingWith(...)`. Webhook verso il servizio sotto prova: `SendWebhookEventAsync(url, evento)` e
+  `SendWebhookVerificationAsync(url, verifyToken, challenge)` (statici: l'indirizzo lo decide il test).
+- `TestIdentityServer`: `BaseAddress` (= `Identity:InternalAddress`), `ClientSecret` (= `Identity:ClientSecret`; predefinito
+  `DefaultClientSecret`). `POST /connect/token` accetta solo `client_credentials` del client `metrica-ingestion` con scope `identity-internal`
+  (`TokenBehavior`, `ServiceTokenLifetimeSeconds`, `RequireForwardedProto` come identity fuori da Development, `TokenRequests`/`TokenForms`);
+  `/internal/strava/tokens`, `/athletes/{id}`, `/deauthorized` con il contratto di identity (corpi camelCase, errori `urn:metrica:problem:*`),
+  solo con i token di servizio emessi e non revocati (`RevokeServiceTokens`, `IssuedServiceTokens`, `AllIssuedServiceTokens`). Esiti:
+  `LinkUser(userId, atleta)`, `SetUser(userId, IdentityTokenOutcome)`, `EnqueueUserTokens` (simula un rinnovo), `LinkAthlete`, `EnqueueInternalFault`,
+  `InternalRequests`/`InternalRequestCount`/`DeauthorizedAthletes`.
+- Privacy: i registri contengono i valori ricevuti (token, segreto, corpi) apposta, perche' i test li cerchino nei log del servizio; i finti non
+  scrivono log.

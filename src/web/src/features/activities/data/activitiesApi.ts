@@ -1,5 +1,6 @@
 import { activitiesClient } from '@/shared/api/client';
 import type { components } from '@/shared/api/activities';
+import type { Source } from './sources';
 import type { Sport } from './sports';
 
 // Accesso ai dati di `activities` (solo lettura) e chiavi di TanStack Query.
@@ -11,6 +12,7 @@ import type { Sport } from './sports';
 export type ActivityListResponse = components['schemas']['ActivityListPage'];
 export type ActivityListItem = components['schemas']['ActivityListItem'];
 export type ActivityDetail = components['schemas']['ActivityDetail'];
+export type ActivitySegment = components['schemas']['ActivitySegment'];
 
 /** Dimensione della pagina dell'elenco (esplicita: il predefinito del server non è un contratto del web). */
 export const PAGE_SIZE = 20;
@@ -88,15 +90,17 @@ async function request<T>(send: () => Promise<RawResult>, isValid: (data: unknow
 
 export interface ListParams {
   sport: Sport | undefined;
+  /** Assente = tutte le fonti. */
+  source?: Source | undefined;
   page: number;
 }
 
-export function fetchActivityList({ sport, page }: ListParams, signal?: AbortSignal): Promise<ActivityListResponse> {
+export function fetchActivityList({ sport, source, page }: ListParams, signal?: AbortSignal): Promise<ActivityListResponse> {
   return request(
     () =>
       activitiesClient.GET('/activities', {
-        // `sport` assente = nessun filtro: il server rifiuta `sport=` vuoto.
-        params: { query: { ...(sport ? { sport } : {}), page, pageSize: PAGE_SIZE } },
+        // `sport` e `source` assenti = nessun filtro: il server rifiuta valori vuoti.
+        params: { query: { ...(sport ? { sport } : {}), ...(source ? { source } : {}), page, pageSize: PAGE_SIZE } },
         signal,
       }),
     isActivityList,
@@ -129,7 +133,8 @@ export function fetchActivityDetail(id: string, signal?: AbortSignal): Promise<A
 export const activityKeys = {
   all: ['activities'] as const,
   lists: () => [...activityKeys.all, 'list'] as const,
-  list: ({ sport, page }: ListParams) => [...activityKeys.lists(), { sport: sport ?? null, page }] as const,
+  list: ({ sport, source, page }: ListParams) =>
+    [...activityKeys.lists(), { sport: sport ?? null, source: source ?? null, page }] as const,
   detail: (id: string) => [...activityKeys.all, 'detail', id] as const,
   byExternalId: (externalId: string) => [...activityKeys.all, 'by-external-id', externalId] as const,
 };

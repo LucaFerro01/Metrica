@@ -23,6 +23,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- StravaTokenService e il suo risultato sono interni al servizio: i test li usano direttamente (T02). -->
+    <InternalsVisibleTo Include="Metrica.Identity.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\..\..\shared\contracts\Metrica.Contracts\Metrica.Contracts.csproj" />
     <ProjectReference Include="..\..\..\..\shared\ServiceDefaults\Metrica.ServiceDefaults\Metrica.ServiceDefaults.csproj" />
     <ProjectReference Include="..\..\..\..\shared\Messaging\Metrica.Messaging\Metrica.Messaging.csproj" />

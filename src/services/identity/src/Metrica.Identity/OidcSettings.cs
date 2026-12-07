@@ -14,6 +14,7 @@ internal sealed record OidcSettings(
     Uri Issuer,
     string IssuerPath,
     string GatewayClientSecret,
+    string? IngestionClientSecret,
     IReadOnlyList<Uri> RedirectUris,
     IReadOnlyList<Uri> PostLogoutRedirectUris,
     TimeSpan AccessTokenLifetime,
@@ -22,6 +23,15 @@ internal sealed record OidcSettings(
 {
     /// <summary>Identificativo del client riservato del gateway (DEC-002).</summary>
     public const string GatewayClientId = "metrica-gateway";
+
+    /// <summary>Identificativo del client riservato di <c>ingestion</c> (<c>client_credentials</c>, strava-sync DEC-001).</summary>
+    public const string IngestionClientId = "metrica-ingestion";
+
+    /// <summary>Scope del canale interno: solo il client di ingestion lo ottiene e non e' mai tra gli scope degli utenti.</summary>
+    public const string InternalScope = "identity-internal";
+
+    /// <summary>Chiave di configurazione del segreto del client di ingestion.</summary>
+    public const string IngestionSecretKey = "Identity:Clients:Ingestion:ClientSecret";
 
     /// <summary>Chiave di configurazione dell'issuer (condivisa con gli altri servizi, DEC-006).</summary>
     public const string IssuerKey = "Auth:Issuer";
@@ -63,6 +73,26 @@ internal sealed record OidcSettings(
             errors.Add("'Identity:Gateway:ClientSecret' non puo' essere un valore di sviluppo (dev_only_*) fuori da Development.");
         }
 
+        // Client di ingestion: facoltativo. Senza segreto il client non esiste; se c'e' valgono le regole del gateway e deve
+        // essere un valore diverso (un solo segreto compromesso non deve aprire entrambi i client).
+        var ingestionSecret = options.Clients.Ingestion.ClientSecret;
+        if (string.IsNullOrEmpty(ingestionSecret))
+        {
+            ingestionSecret = null;
+        }
+        else if (string.IsNullOrWhiteSpace(ingestionSecret) || ingestionSecret.Length < minSecret)
+        {
+            errors.Add($"'{IngestionSecretKey}', se configurato, deve avere almeno {minSecret} caratteri.");
+        }
+        else if (!development && ingestionSecret.StartsWith("dev_only_", StringComparison.Ordinal))
+        {
+            errors.Add($"'{IngestionSecretKey}' non puo' essere un valore di sviluppo (dev_only_*) fuori da Development.");
+        }
+        else if (string.Equals(ingestionSecret, secret, StringComparison.Ordinal))
+        {
+            errors.Add($"'{IngestionSecretKey}' deve essere diverso da 'Identity:Gateway:ClientSecret'.");
+        }
+
         var redirects = ParseList(options.Gateway.RedirectUris, "Identity:Gateway:RedirectUris", development, errors);
         if (redirects.Count == 0)
         {
@@ -80,6 +110,7 @@ internal sealed record OidcSettings(
             issuer!,
             issuer!.AbsolutePath.TrimEnd('/'),
             secret!,
+            ingestionSecret,
             redirects,
             postLogout,
             TimeSpan.FromSeconds(options.Tokens.AccessTokenSeconds),

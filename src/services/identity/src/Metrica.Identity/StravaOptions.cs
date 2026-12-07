@@ -22,6 +22,14 @@ public sealed class StravaOptions
     /// <summary>Lo scope chiesto a Strava, come UNICA voce (Strava vuole i valori separati da virgola): non configurabile.</summary>
     public const string RequestedScope = "read,activity:read_all";
 
+    /// <summary>Margine di rinnovo predefinito: un access token che scade entro 5 minuti si rinnova prima di consegnarlo.</summary>
+    public const int DefaultTokenRefreshMarginSeconds = 300;
+
+    /// <summary>Estremi ammessi per <see cref="TokenRefreshMarginSeconds"/> (0 = rinnovo solo a token scaduto; al massimo un'ora).</summary>
+    public const int MinTokenRefreshMarginSeconds = 0;
+
+    public const int MaxTokenRefreshMarginSeconds = 3600;
+
     /// <summary>Lunghezza massima di <c>ClientId</c> e <c>ClientSecret</c> (quelli veri sono molto piu' corti).</summary>
     public const int MaxCredentialLength = 256;
 
@@ -36,6 +44,11 @@ public sealed class StravaOptions
 
     /// <summary>Indirizzo dello scambio del codice con i token.</summary>
     public string TokenEndpoint { get; set; } = DefaultTokenEndpoint;
+
+    /// <summary>
+    /// Se l'access token scade entro questi secondi, <see cref="StravaTokenService"/> lo rinnova prima di consegnarlo (REQ-002).
+    /// </summary>
+    public int TokenRefreshMarginSeconds { get; set; } = DefaultTokenRefreshMarginSeconds;
 
     /// <summary>L'accesso con Strava e' disponibile solo con <c>ClientId</c> e <c>ClientSecret</c> entrambi presenti.</summary>
     public bool IsConfigured => !string.IsNullOrWhiteSpace(ClientId) && !string.IsNullOrWhiteSpace(ClientSecret);
@@ -75,6 +88,11 @@ public sealed class StravaOptions
         CheckEndpoint(errors, nameof(TokenEndpoint), TokenEndpoint, development);
         CheckCredential(errors, nameof(ClientId), ClientId);
         CheckCredential(errors, nameof(ClientSecret), ClientSecret);
+        if (TokenRefreshMarginSeconds is < MinTokenRefreshMarginSeconds or > MaxTokenRefreshMarginSeconds)
+        {
+            errors.Add($"'{SectionName}:{nameof(TokenRefreshMarginSeconds)}' deve essere tra {MinTokenRefreshMarginSeconds} e {MaxTokenRefreshMarginSeconds}.");
+        }
+
         return errors;
     }
 

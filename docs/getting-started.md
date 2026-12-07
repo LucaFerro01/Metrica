@@ -2,7 +2,7 @@
 
 Come avviare Metrica sul proprio computer, provarlo a mano, eseguire i test e risolvere i problemi più comuni. Il comando di avvio è uno solo per sistema operativo: gli script `scripts/dev.ps1` (Windows) e `scripts/dev.sh` (Linux, macOS, Git Bash) hanno le stesse opzioni e gli stessi messaggi.
 
-> **Stato:** scheletro del sistema con accesso. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente. Mancano ancora analisi, pianificazione e Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
+> **Stato:** scheletro del sistema con accesso e sincronizzazione Strava. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente (con la fonte e, per Strava, i segmenti) e, **solo se la accendi** (`Sync__Enabled=true`, vedi *Webhook di Strava*), la sincronizzazione delle attività da Strava: storico di 12 mesi, webhook, stato nel Profilo. Mancano ancora analisi, pianificazione e Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
 
 ## Prerequisiti
 
@@ -105,7 +105,7 @@ curl.exe http://localhost:5173/api/identity/external/providers    # {"strava":fa
 | Componente | Indirizzo | Ascolta su |
 |---|---|---|
 | Web (Vite) | http://localhost:5173 | `localhost`. Inoltra `/api` al gateway (nessun CORS). |
-| Gateway (YARP, con BFF) | http://localhost:5080 | `localhost`. `/api/bff/{login,signin-oidc,logout,session}` (sessione), `/api/identity/{...}` → identity (senza sessione), `/api/ingestion/{...}` → ingestion e `/api/activities/{...}` → activities (con sessione). |
+| Gateway (YARP, con BFF) | http://localhost:5080 | `localhost`. `/api/bff/{login,signin-oidc,logout,session}` (sessione), `/api/identity/{...}` → identity (senza sessione), `/api/ingestion/{...}` → ingestion e `/api/activities/{...}` → activities (con sessione); `/webhooks/strava/{segreto}` → ingestion (pubblica, senza sessione né CSRF: è la rotta a cui deve puntare il tunnel per il webhook di Strava). |
 | `identity` | http://127.0.0.1:5083 | solo `127.0.0.1`. Utenti, accesso, token, Strava; il browser lo vede come `/api/identity` sull'origine del web. |
 | `ingestion` | http://127.0.0.1:5081 | solo `127.0.0.1` |
 | `activities` | http://127.0.0.1:5082 | solo `127.0.0.1` |
@@ -149,6 +149,62 @@ Senza segreti la voce Strava **non compare** nella pagina Accedi (`/api/identity
 4. Riavvia `identity` (basta rilanciare lo script: i segreti si leggono all'avvio). Ora `providers` risponde `{"strava":true}` e la pagina Accedi mostra **Continua con Strava**.
 
 Un'applicazione Strava nuova, di norma, può essere usata solo dal suo proprietario finché Strava non ne amplia la capacità: per provare basta il tuo account. Una sola chiave configurata (solo l'ID o solo il secret) vale come nessuna: Strava resta assente e l'avvio registra quale chiave manca, mai il valore. Un account nato da Strava non ha email né password: per scollegare Strava prima si aggiungono le credenziali dal Profilo.
+
+### Webhook di Strava (sincronizzazione automatica)
+
+La sincronizzazione riceve da Strava gli eventi (attività create, modificate, cancellate; revoca dell'autorizzazione) con un **webhook pubblico**. Per provarlo sul tuo computer servono un tunnel, tre segreti di `ingestion` e la sottoscrizione, che si crea con gli script. Senza questi passi tutto il resto funziona come prima: il webhook risponde 404 a ogni richiesta.
+
+**1. Tunnel verso il gateway (porta 5080, non Vite).** Strava chiama l'indirizzo pubblico con `GET` e `POST` su `/webhooks/strava/<segreto>`. Quella rotta esiste solo nel **gateway** (`http://localhost:5080`), che la inoltra a `ingestion`: il tunnel deve puntare lì, **non** al dev server Vite (5173) e non direttamente a `ingestion` (5081). Il tunnel deve essere **https** (Strava non accetta altro). Qualunque strumento va bene (ad esempio `cloudflared tunnel --url http://localhost:5080` o `ngrok http 5080`): annota l'indirizzo pubblico che stampa, senza barra finale. Il tunnel espone **solo** quella rotta pubblica del gateway; le altre rotte restano protette da sessione e CSRF, ma chiudi il tunnel quando non serve. Con un tunnel il limite di frequenza del gateway (per indirizzo) vale di fatto per tutti.
+
+**2. Segreti nuovi.** Nessun valore va scritto in file del repository. `appsettings.Development.json` di `ingestion` **non** contiene `Strava:Webhook`: servono segreti utente (o variabili d'ambiente `Strava__Webhook__...`) di `Metrica.Ingestion`:
+
+| Chiave | Contenuto |
+|---|---|
+| `Strava:Webhook:PathSecret` | Segreto che finisce nel percorso della callback: almeno 32 caratteri, solo `A-Z a-z 0-9 - _ . ~`. |
+| `Strava:Webhook:VerifyToken` | Token che Strava rimanda nella sfida `hub.verify_token` (una stringa a piacere). |
+| `Strava:Webhook:SubscriptionId` | Intero positivo assegnato da Strava alla creazione (vedi sotto). |
+
+```powershell
+# genera un valore casuale adatto (PowerShell); in bash: openssl rand -hex 24
+$v = -join ((48..57) + (97..122) | Get-Random -Count 40 | ForEach-Object { [char]$_ })
+dotnet user-secrets set "Strava:Webhook:PathSecret" $v --project src/services/ingestion/src/Metrica.Ingestion
+$v = -join ((48..57) + (97..122) | Get-Random -Count 40 | ForEach-Object { [char]$_ })
+dotnet user-secrets set "Strava:Webhook:VerifyToken" $v --project src/services/ingestion/src/Metrica.Ingestion
+```
+
+Il webhook è spento (404 a ogni richiesta) senza `PathSecret` e `VerifyToken`; con questi due risponde alla **sfida GET** di Strava (che arriva prima che la sottoscrizione e il suo id esistano), mentre i `POST` degli eventi sono accettati solo con **tutti e tre i valori**. Il token di verifica e il segreto del percorso non vanno mai incollati in chat, ticket o log. Le credenziali dell'applicazione Strava (`Strava:ClientId` e `Strava:ClientSecret`, già impostate per l'accesso con Strava) servono anche agli script: li cercano nei segreti di `identity`.
+
+**Chiamata di servizio verso identity (`Identity:Client*`).** `ingestion` chiede i token di Strava a `identity` come client di servizio `metrica-ingestion`. In `Development` basta la configurazione già presente in `appsettings.Development.json` (`Identity:InternalAddress`, `Identity:ClientId`, `Identity:ClientSecret` con valore `dev_only_*`, uguale a quello registrato da `identity`): non serve fare nulla. Se vuoi un segreto tuo (o fuori da `Development`), imposta lo **stesso valore** nei segreti di entrambi i servizi (`Identity:ClientSecret` in `ingestion`; il segreto del client `metrica-ingestion` in `identity`) o nelle variabili d'ambiente corrispondenti.
+
+**3. Creare la sottoscrizione con gli script.** Strava, prima di creare la sottoscrizione, chiama la callback con una `GET` di verifica: `ingestion` risponde con `PathSecret` e `VerifyToken` (l'id non esiste ancora). Procedura:
+
+1. Imposta `Strava:Webhook:PathSecret` e `Strava:Webhook:VerifyToken` e avvia `ingestion` (senza `SubscriptionId`).
+2. Con lo stack avviato e il tunnel attivo, crea la sottoscrizione:
+
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\strava-webhook.ps1 create -PublicUrl https://<indirizzo-del-tunnel>
+   ```
+
+   ```bash
+   bash scripts/strava-webhook.sh create --public-url https://<indirizzo-del-tunnel>
+   ```
+
+3. Lo script stampa l'**id** assegnato: impostalo come `Strava:Webhook:SubscriptionId` e riavvia `ingestion`. Finché l'id non c'è, `ingestion` risponde 404 agli eventi (ma alla sfida GET risponde); con un id sbagliato risponde 400 (l'id viene confrontato con quello del corpo).
+
+Altri comandi (stesse opzioni nei due script):
+
+| Windows (`strava-webhook.ps1`) | Linux, macOS, Git Bash (`strava-webhook.sh`) | Effetto |
+|---|---|---|
+| `list` | `list` | Mostra la sottoscrizione esistente (il segreto nel percorso della callback è mascherato). |
+| `delete [-Id <id>]` | `delete [--id <id>]` | Elimina la sottoscrizione (senza id, l'unica esistente). |
+| `-ApiBaseUrl <url>` | `--api-base-url <url>` | Indirizzo dell'API di Strava (predefinito `https://www.strava.com/api/v3`; o `STRAVA_API_BASE_URL`): serve per provare gli script contro un finto. |
+| `-PublicUrl <url>` | `--public-url <url>` | Indirizzo pubblico del tunnel (o `METRICA_WEBHOOK_PUBLIC_URL`). |
+
+Gli script leggono i valori dall'ambiente (`Strava__ClientId`, `Strava__ClientSecret`, `Strava__Webhook__VerifyToken`, `Strava__Webhook__PathSecret`, `Strava__Webhook__SubscriptionId`) e, se mancano, dai segreti utente di `Metrica.Ingestion` e `Metrica.Identity` (leggono direttamente il file `secrets.json` del profilo, senza avviare `dotnet`). Non stampano mai un segreto: nei messaggi `client_secret`, token di verifica e segreto del percorso compaiono come `***`. Se manca un valore dicono quale. Non esiste un parametro per passare i segreti da riga di comando, di proposito (finirebbero nella cronologia della shell).
+
+**Limite: una sola sottoscrizione per applicazione Strava.** Una seconda `create` fallisce finché non elimini la prima (`delete`); se cambi indirizzo del tunnel (di norma a ogni avvio dei tunnel gratuiti) devi quindi **eliminare e ricreare** la sottoscrizione e aggiornare l'id. Se la sottoscrizione rimane attiva dopo la chiusura del tunnel, Strava continua a provare a consegnare gli eventi e poi la disattiva: elimina sempre la sottoscrizione a fine prova.
+
+**Prova.** Con la sottoscrizione attiva e l'account collegato a Strava (Profilo), registra o modifica un'attività su Strava: l'evento arriva dal tunnel al gateway e a `ingestion`, e l'attività compare nell'elenco (con fonte «Strava» e i segmenti nel dettaglio). Al collegamento parte anche il recupero delle attività degli ultimi 12 mesi, il cui avanzamento si vede nel Profilo (sezione Strava) con «Sincronizza ora» per ripeterlo; con i limiti di richieste di Strava può durare molte finestre da 15 minuti. `list` mostra la sottoscrizione; `delete` la elimina. I passi completi della prova con Strava vera e che cosa annotare sono in [`agents/pflow/features/strava-sync/coverage.md`](../agents/pflow/features/strava-sync/coverage.md) (AC-020). La sincronizzazione (coda dei lavori, importazione, recupero storico, consumo degli eventi di collegamento) è **spenta di default** e nessun file `appsettings` né script di avvio la accende: per provarla imposta `Sync:Enabled` a `true` (`dotnet user-secrets set "Sync:Enabled" true --project src/services/ingestion/src/Metrica.Ingestion`, oppure la variabile `Sync__Enabled=true` prima di lanciare lo script di avvio) e riavvia `ingestion`. Senza, il webhook accetta e registra gli eventi ma nessuno li elabora. Per tornare al comportamento normale togli il segreto (`dotnet user-secrets remove "Sync:Enabled" ...`).
 
 ### Chiavi di sviluppo
 
@@ -226,13 +282,13 @@ Attenzione: **ogni esecuzione aggiunge tre attività al database di sviluppo** (
 
 ## Rigenerare i tipi dell'API
 
-I tipi TypeScript del web sono generati dai documenti OpenAPI dei servizi e sono committati. Dopo aver cambiato le API, con `ingestion` e `activities` avviati in `Development` (basta lo script):
+I tipi TypeScript del web sono generati dai documenti OpenAPI dei servizi e sono committati. Dopo aver cambiato le API, con `ingestion`, `activities` e `identity` avviati in `Development` (basta lo script):
 
 ```bash
 pnpm -C src/web gen:api
 ```
 
-poi rivedi il diff di `src/web/src/shared/api/*.d.ts`.
+poi rivedi il diff di `src/web/src/shared/api/*.d.ts` (con le sincronizzazioni Strava aggiunte i tipi di `identity`, `ingestion` e `activities` contengono `stravaStatus`, lo stato della sincronizzazione, `source` e `segments`; i file generati devono tornare uguali a quelli committati, salvo i fine riga).
 
 ## Database e migrazioni
 
@@ -277,6 +333,10 @@ poi rivedi il diff di `src/web/src/shared/api/*.d.ts`.
 | Dopo aver azzerato le chiavi i token non valgono più | Atteso (vedi *Chiavi di sviluppo*): accedi di nuovo e ricollega Strava. |
 | `identity` non parte e il log parla di una chiave illeggibile | Un file in `identity-dev` è corrotto: cancellalo (con le conseguenze descritte in *Chiavi di sviluppo*) e riavvia. |
 | `VITE_API_BASE_URL` diverso da `/api` e dopo l'accesso si torna alla pagina iniziale | Il web accetta il `returnUrl` del flusso di accesso solo se è esattamente `/api/identity/connect/authorize` (la base `/api`): con un'altra base (`src/web/.env.local`) lo scarta e dopo l'accesso si riparte dalla pagina di accesso del gateway (comportamento sicuro, non un errore). Per lo sviluppo lascia il valore predefinito `/api`. Residuo noto di T13. |
+| `strava-webhook` dice che mancano dei valori | Imposta le chiavi indicate (vedi *Webhook di Strava*): lo script non stampa mai i valori e nomina solo la chiave mancante. |
+| `create` risponde HTTP 403 con `Application` / `Status` / `Inactive` | L'app Strava risulta inattiva: l'accesso alle API puo' essere riservato agli abbonati (un account gratuito non basta). Controlla lo stato su strava.com/settings/api; non e' un errore di configurazione di Metrica. Un 401/403 diverso indica `Strava:ClientId`/`Strava:ClientSecret` errati. |
+| `create` risponde HTTP 400 | Cause tipiche: esiste già una sottoscrizione per l'app (`list`, poi `delete`); il tunnel non punta al gateway (5080) o non è https; `ingestion` non è avviato con `PathSecret` e `VerifyToken` e quindi risponde 404 alla verifica di Strava. |
+| Strava è collegato ma nessuna attività arriva e lo stato nel Profilo non cambia | La sincronizzazione è spenta di default: imposta `Sync__Enabled=true` (o il segreto `Sync:Enabled`) e riavvia `ingestion` (vedi *Webhook di Strava*). Con `Sync:Enabled=false` «Sincronizza ora» risponde 202 ma lo stato resta «in corso». |
 | Il gateway non parte o risponde 5xx sulle rotte `/api/bff` | Controlla che `identity` sia in salute (`http://127.0.0.1:5083/health/live`) e `.dev-logs/gateway.log` e `.dev-logs/identity.log`: il gateway legge da `identity` le chiavi pubbliche e usa i suoi endpoint dei token. Lo script avvia `identity` prima del gateway; se avvii a mano rispetta l'ordine. |
 
 ## Ripulire i dati di prova
@@ -296,7 +356,7 @@ e poi riavvia con lo script (le migrazioni ricreano le tabelle: dovrai registrar
 .
 ├── README.md                Panoramica e avvio
 ├── docs/getting-started.md  Questa guida
-├── scripts/                 dev.ps1 e dev.sh (avvio locale)
+├── scripts/                 dev.ps1 e dev.sh (avvio locale), strava-webhook.ps1 e .sh (sottoscrizione webhook di Strava)
 ├── ARCHITECTURE/            Architettura e decisioni (ADR)
 ├── deploy/                  compose.yaml (PostgreSQL/TimescaleDB, NATS), init del database, configurazione NATS
 ├── src/

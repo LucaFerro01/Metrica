@@ -156,6 +156,15 @@ public sealed class LogLeakDetectorTests
         logger.LogInformation("Valore 145.1234");
         logger.LogInformation("Punto 45,1234567 (it-IT)");
 
+        // Una coordinata esatta con pochi decimali (45.1) non e' il prefisso di un tempo in ms (45.1358ms, 45,1358), ma si vede da sola.
+        var shortLatitude = new PrivacyProbes().AddCoordinate("latitudine", 45.1);
+        logger.LogInformation("Socket.ReceiveAsync Size: 43 Elapsed: 45.1358ms ElapsedMs=45,1358");
+        logger.LogInformation("Punto 45.1 e 9.1");
+        logger.LogInformation("Punto 45,1;9,1");
+        Assert.Empty(shortLatitude.Find([sink.Entries[3]]));
+        Assert.NotEmpty(shortLatitude.Find([sink.Entries[4]]));
+        Assert.NotEmpty(shortLatitude.Find([sink.Entries[5]]));
+
         Assert.NotEmpty(longitude.Find([sink.Entries[0]]));
         Assert.Empty(latitude.Find([sink.Entries[1]]));
         Assert.NotEmpty(latitude.Find([sink.Entries[2]]));
@@ -360,6 +369,159 @@ public sealed class LogLeakDetectorTests
         }
 
         Assert.Empty(probes.Find([sink.Entries[4]]));
+    }
+
+    // ---- strava-sync T15 (REQ-004, REQ-026): i valori e i pattern della sincronizzazione Strava ----------------------------------
+
+    private const string PathSecret = "wh-0123456789abcdef0123456789abcdef0123456789abcdef";
+    private const string VerifyToken = "vt-fedcba9876543210fedcba9876543210";
+    private const string StravaToken = "acc-aaaabbbbccccddddeeeeffff00001111";
+    private const string ActivityName = "Giro del Lago Segreto 7f3a";
+
+    [Fact]
+    public void StravaPatterns_DetectOpaqueBearerTokens_TheWebhookPathSecretAndTheChallengeParameters_InEveryKindOfEntry()
+    {
+        var probes = new PrivacyProbes().AddStravaPatterns();
+        var (logger, sink) = NewLogger();
+
+        logger.LogInformation("Authorization: Bearer {Token}", StravaToken);                                         // token opaco: non e' un JWT
+        logger.LogInformation("Request starting POST http://127.0.0.1:5083/webhooks/strava/{Secret}", PathSecret);   // percorso con il segreto
+        logger.LogInformation("GET /WEBHOOKS/Strava/qualunque-cosa HTTP/1.1");                                        // maiuscole e segmento qualunque
+        logger.LogInformation("GET /webhooks/strava?hub.mode=subscribe&hub.verify_token=abc&hub.challenge=xyz");      // sfida con valori
+        logger.LogInformation("GET /x?hub.challenge%3Dxyz hub.verify_token%3Dabc");                                   // con percentuale
+        logger.Log(LogLevel.Debug, new EventId(5), new List<KeyValuePair<string, object?>> { new("Path", "/webhooks/strava/" + PathSecret) }, null, (_, _) => "senza segreto");   // stato
+        using (logger.BeginScope(new Dictionary<string, object> { ["RequestPath"] = "/webhooks/strava/" + PathSecret }))
+        {
+            logger.LogInformation("In uno scope");                                                                   // scope
+        }
+
+        logger.LogError(new InvalidOperationException("Bearer " + StravaToken), "Fallito");                           // eccezione
+
+        Assert.Equal(8, sink.Entries.Count);
+        foreach (var index in Enumerable.Range(0, sink.Entries.Count))
+        {
+            Assert.True(probes.Find([sink.Entries[index]]).Count > 0, $"voce {index} non rilevata: {sink.Entries[index].Text}");
+        }
+
+        Assert.All(probes.Find(sink.Entries), f =>
+        {
+            Assert.DoesNotContain(PathSecret, f, StringComparison.Ordinal);
+            Assert.DoesNotContain(StravaToken, f, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void StravaPatterns_DoNotFlag_TheMaskedPathRouteTemplatesOrWordsThatOnlyLookLikeThem()
+    {
+        var probes = new PrivacyProbes().AddStravaPatterns().AddWebhookBody();
+        var (logger, sink) = NewLogger();
+
+        logger.LogInformation("POST /webhooks/strava/* 200");                                   // percorso mascherato (span)
+        logger.LogInformation("Route strava-webhook: {Template}", "/webhooks/strava/{**remainder}");          // modello della rotta del gateway
+        logger.LogInformation("Percorso /webhooks/strava senza segmento");
+        logger.LogInformation("Schema Bearer, Bearer authentication e Bearer was not authenticated");   // nessun valore lungo dopo Bearer
+        logger.LogInformation("Il parametro hub e il valore challenge, verify_token da solo");
+        logger.LogInformation("Model: w.OwnerId, e.object_id, e.owner_id, Executed DbCommand [Parameters=[@owner_id='?']]");   // modello di EF Core
+
+        Assert.Empty(probes.Find(sink.Entries));
+    }
+
+    [Fact]
+    public void WebhookBody_IsDetected_ByTheNamesOfItsJsonFields()
+    {
+        var probes = new PrivacyProbes().AddWebhookBody();
+        var (logger, sink) = NewLogger();
+
+        logger.LogInformation("Evento {Body}", "{\"aspect_type\":\"create\",\"event_time\":1700000000,\"object_id\":42,\"object_type\":\"activity\",\"owner_id\":7,\"subscription_id\":9,\"updates\":{}}");
+        logger.Log(LogLevel.Trace, new EventId(6), new List<KeyValuePair<string, object?>> { new("body", "{\"updates\":{\"title\":\"x\"}}") }, null, (_, _) => "senza corpo");
+        logger.LogError(new InvalidOperationException("corpo {\"owner_id\":7}"), "Fallito");
+
+        foreach (var entry in sink.Entries)
+        {
+            Assert.NotEmpty(probes.Find([entry]));
+        }
+    }
+
+    [Fact]
+    public void StravaValues_PathSecretVerifyTokenTokensAndNames_AreDetected_InTheFormsALogCouldHoldThem()
+    {
+        var probes = new PrivacyProbes();
+        Assert.True(probes.AddSecret("segreto del percorso", PathSecret));
+        Assert.True(probes.AddSecret("token di verifica", VerifyToken));
+        Assert.True(probes.AddSecret("token di Strava", StravaToken));
+        probes.AddText("nome di un'attivita'", ActivityName);
+        var (logger, sink) = NewLogger();
+
+        logger.LogInformation("Inoltro a /webhooks/strava/{Secret}", PathSecret);
+        logger.LogInformation("GET /webhooks/strava/x?hub.verify_token={Token}", Uri.EscapeDataString(VerifyToken));
+        logger.LogInformation("Risposta con {Body}", "{\"access_token\":\"" + StravaToken + "\"}");
+        logger.Log(LogLevel.Debug, new EventId(7), new List<KeyValuePair<string, object?>> { new("Name", ActivityName.ToUpperInvariant()) }, null, (_, _) => "senza nome");   // maiuscole diverse
+        logger.LogError(new InvalidOperationException("attivita' " + ActivityName), "Fallito");
+        var positives = sink.Entries.Count;
+        logger.LogInformation("Un percorso diverso /webhooks/strava/* e un token diverso acc-aaaabbbbccccddddeeeeffff0000");
+
+        foreach (var entry in sink.Entries.Take(positives))
+        {
+            Assert.NotEmpty(probes.Find([entry]));
+        }
+
+        Assert.Empty(probes.Find(sink.Entries.Skip(positives)));
+    }
+
+    [Fact]
+    public void TheLedgerCheck_FlagsAnInjectedLeak_AndIsCleanOnceItIsRemoved()
+    {
+        var probes = new PrivacyProbes().AddJwtPattern().AddEmailPattern().AddStravaPatterns().AddWebhookBody();
+        probes.AddSecret("token di Strava", StravaToken);
+        probes.AddSecret("segreto del percorso", PathSecret);
+        probes.AddText("nome di un segmento", ActivityName);
+
+        // Un log di ciascuno dei quattro servizi, senza dati sensibili: il controllo non passa a vuoto e non trova nulla.
+        static LogSink FourServices(Action<ILogger>? extra = null)
+        {
+            var sink = new LogSink();
+            foreach (var service in new[] { "identity", "ingestion", "activities", "gateway" })
+            {
+                var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(sink.ProviderFor(service)));
+                var logger = factory.CreateLogger("prova");
+                logger.LogInformation("Servizio {Service} avviato", service);
+                if (service == "ingestion")
+                {
+                    extra?.Invoke(logger);
+                }
+            }
+
+            return sink;
+        }
+
+        Assert.Empty(LogLeakLedger.Evaluate("pulito", FourServices().Entries, probes));
+
+        // Perdite iniettate, una per tipo di valore: ciascuna e' rilevata e il rapporto non contiene il valore.
+        foreach (var inject in new Action<ILogger>[]
+        {
+            logger => logger.LogDebug("Strava: richiesta inviata con Authorization {Token}", "Bearer " + StravaToken),
+            logger => logger.LogInformation("Richiesta a /webhooks/strava/{Secret}", PathSecret),
+            logger => logger.LogWarning("Segmento {Name}", ActivityName),
+            logger => logger.LogInformation("Evento {Body}", "{\"owner_id\":7}"),
+        })
+        {
+            var leaking = LogLeakLedger.Evaluate("con perdita", FourServices(inject).Entries, probes);
+            Assert.NotEmpty(leaking);
+            Assert.All(leaking, problem =>
+            {
+                Assert.DoesNotContain(StravaToken, problem, StringComparison.Ordinal);
+                Assert.DoesNotContain(PathSecret, problem, StringComparison.Ordinal);
+            });
+        }
+
+        // Rimossa la perdita, il controllo torna pulito.
+        Assert.Empty(LogLeakLedger.Evaluate("rimossa", FourServices().Entries, probes));
+
+        // Il controllo non passa a vuoto: senza il log di un servizio, o senza valori registrati, e' esso stesso un problema.
+        var onlyOne = new LogSink();
+        LoggerFactory.Create(b => b.AddProvider(onlyOne.ProviderFor("gateway"))).CreateLogger("prova").LogInformation("solo il gateway");
+        Assert.Equal(3, LogLeakLedger.Evaluate("a vuoto", onlyOne.Entries, probes).Count);
+        Assert.Contains(LogLeakLedger.Evaluate("senza valori", FourServices().Entries, new PrivacyProbes()), p => p.Contains("nessun valore sensibile", StringComparison.Ordinal));
     }
 
     private static (ILogger Logger, LogSink Sink) NewLogger()

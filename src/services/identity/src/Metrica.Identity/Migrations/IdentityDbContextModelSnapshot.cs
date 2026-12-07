@@ -152,6 +152,13 @@ namespace Metrica.Identity.Migrations
                         .HasColumnType("text")
                         .HasColumnName("scope");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("active")
+                        .HasColumnName("status");
+
                     b.HasKey("UserId")
                         .HasName("pk_strava_connections");
 

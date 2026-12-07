@@ -127,16 +127,42 @@ internal sealed class NatsProbe(INatsJSContext js)
     public Task PublishEventAsync(EventEnvelope<ActivityImported> envelope, string? msgId = null) =>
         PublishEventAsync(JsonSerializer.SerializeToUtf8Bytes(envelope, ContractJson.Options), msgId);
 
-    /// <summary>Riporta NATS a uno stato pulito tra gli scenari: nessun consumatore durevole, <c>EVENTS</c> e <c>DLQ</c> vuoti.</summary>
-    public async Task ResetAsync()
+    /// <summary>Consumatori durevoli di ingestion con la sincronizzazione Strava accesa (<c>ConnectionLinked</c>, <c>ConnectionRevoked</c>).</summary>
+    public static readonly string[] IngestionDurables = ["ingestion-connection-linked", "ingestion-connection-revoked"];
+
+    /// <summary>Tutti i consumatori durevoli dei servizi sullo stream <c>EVENTS</c>: si cancellano tra gli scenari (ogni host li ricrea all'avvio).</summary>
+    private static readonly string[] AllDurables =
+    [
+        ActivitiesDurable, "activities-activity-deleted", "activities-activity-source-revoked", .. IngestionDurables,
+    ];
+
+    /// <summary>Il consumatore durevole esiste sullo stream <c>EVENTS</c>.</summary>
+    public async Task<bool> ConsumerExistsAsync(string name)
     {
         try
         {
-            await Js.DeleteConsumerAsync(EventNames.EventsStream, ActivitiesDurable);
+            await Js.GetConsumerAsync(EventNames.EventsStream, name);
+            return true;
         }
         catch (NatsJSApiException)
         {
-            // Non esiste ancora.
+            return false;
+        }
+    }
+
+    /// <summary>Riporta NATS a uno stato pulito tra gli scenari: nessun consumatore durevole, <c>EVENTS</c> e <c>DLQ</c> vuoti.</summary>
+    public async Task ResetAsync()
+    {
+        foreach (var durable in AllDurables)
+        {
+            try
+            {
+                await Js.DeleteConsumerAsync(EventNames.EventsStream, durable);
+            }
+            catch (NatsJSApiException)
+            {
+                // Non esiste ancora.
+            }
         }
 
         await Js.PurgeStreamAsync(EventNames.EventsStream, new StreamPurgeRequest());

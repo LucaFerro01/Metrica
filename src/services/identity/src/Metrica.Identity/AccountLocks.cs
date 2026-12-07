@@ -28,6 +28,13 @@ internal static class AccountLocks
     /// </summary>
     public static string ForStravaAthlete(long athleteId) => "identity:strava:" + athleteId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// I token Strava di un utente: chi li rinnova (<see cref="StravaTokenService"/>) li tiene per tutta la chiamata a Strava, e chi li
+    /// riscrive (accesso, collegamento, scollegamento) li prende per non sovrapporsi a un rinnovo in corso. E' l'ULTIMO blocco di
+    /// ogni percorso (dopo utente e atleta, dove servono): il rinnovo prende solo questo, quindi nessuna attesa circolare.
+    /// </summary>
+    public static string ForStravaTokens(Guid userId) => "identity:strava-tokens:" + userId.ToString("D");
+
     /// <summary>Acquisisce il blocco nella transazione corrente del contesto (obbligatoria: senza, si rilascerebbe subito).</summary>
     public static async Task AcquireAsync(IdentityDbContext db, string key, CancellationToken ct)
     {

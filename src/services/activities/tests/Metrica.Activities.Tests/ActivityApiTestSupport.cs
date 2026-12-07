@@ -21,7 +21,8 @@ internal sealed record SeedActivity(
     ActivitySummary? Summary = null,
     IReadOnlyList<LapData>? Laps = null,
     StreamColumns? Stream = null,
-    string Source = "file")
+    string Source = "file",
+    IReadOnlyList<SegmentEffortData>? Segments = null)
 {
     /// <summary>Attivita' con identificativi nuovi (id ed <c>externalId</c>): nessun test dipende da un altro.</summary>
     public static SeedActivity New(Guid userId, Sport sport, DateTimeOffset start, StreamColumns? stream = null) =>
@@ -71,6 +72,22 @@ internal static class ApiData
                     StartTime = lap.StartTime.ToUniversalTime(),
                     ElapsedSeconds = lap.ElapsedSeconds,
                     DistanceMeters = lap.DistanceMeters,
+                });
+            }
+            foreach (var segment in a.Segments ?? [])
+            {
+                context.SegmentEfforts.Add(new ActivitySegmentEffort
+                {
+                    Id = Guid.NewGuid(),
+                    ActivityId = a.Id,
+                    ExternalSegmentId = segment.ExternalSegmentId,
+                    Name = segment.Name,
+                    DistanceMeters = segment.DistanceMeters,
+                    ElapsedSeconds = segment.ElapsedSeconds,
+                    StartOffsetSeconds = segment.StartOffsetSeconds,
+                    EndOffsetSeconds = segment.EndOffsetSeconds,
+                    PrRank = (short?)segment.PrRank,
+                    KomRank = (short?)segment.KomRank,
                 });
             }
         }

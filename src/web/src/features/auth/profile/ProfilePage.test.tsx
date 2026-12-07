@@ -53,6 +53,9 @@ function api(initial: Account, handlers: Handlers = {}) {
         return (handlers.credentials ?? (() => json({ ...initial, hasPassword: true, email: 'nuova@example.com' })))(call);
       case 'DELETE /api/identity/external/strava':
         return (handlers.unlink ?? noContent)(call);
+      case 'GET /api/ingestion/strava/sync':
+        // Lo stato di sincronizzazione è provato in `StravaSync.test.tsx`: qui basta una risposta valida.
+        return json({ status: 'not_started', foundCount: 0, importedCount: 0, failedCount: 0, errorCode: null, lastSyncedAt: null, pausedUntil: null });
       case 'POST /api/bff/logout':
         return (handlers.bffLogout ?? noContent)(call);
       case 'POST /api/identity/account/logout':

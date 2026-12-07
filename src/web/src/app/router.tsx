@@ -78,11 +78,11 @@ const indexRoute = createRoute({
 const activitiesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'activities',
-  // `?sport=` (run|ride|swim|other) e `?page=` (intero >= 2): un valore non valido si scarta, vale il predefinito.
+  // `?sport=` (run|ride|swim|other), `?source=` (file|strava) e `?page=` (intero >= 2): un valore non valido si scarta, vale il predefinito.
   validateSearch: parseActivitiesSearch,
   component: function ActivitiesRoute() {
-    const { sport, page } = activitiesRoute.useSearch();
-    return <ActivityListPage sport={sport} page={page} />;
+    const { sport, source, page } = activitiesRoute.useSearch();
+    return <ActivityListPage sport={sport} source={source} page={page} />;
   },
 });
 

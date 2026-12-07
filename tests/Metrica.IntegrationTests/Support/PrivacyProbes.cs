@@ -21,6 +21,15 @@ internal sealed class PrivacyProbes
         "\"externalId\":", "\"distanceMeters\":",
     ];
 
+    /// <summary>
+    /// Corpo di un evento del webhook di Strava (strava-sync REQ-026): nomi dei campi JSON seguiti da <c>:</c> (il solo nome non basta,
+    /// <c>owner_id</c> e' anche una colonna del modello di EF Core), maiuscole rispettate.
+    /// </summary>
+    public static readonly string[] WebhookBodyFragments =
+    [
+        "\"object_type\":", "\"object_id\":", "\"aspect_type\":", "\"owner_id\":", "\"subscription_id\":", "\"event_time\":", "\"updates\":",
+    ];
+
     /// <summary>Lunghezza minima di un valore sensibile registrato con <see cref="AddSecret"/>: i valori piu' corti (<c>corta</c>) sono input banali dei test e darebbero falsi positivi.</summary>
     public const int MinSecretLength = 8;
 
@@ -30,6 +39,15 @@ internal sealed class PrivacyProbes
     // Indirizzo email: parte locale, @, dominio con almeno un punto e suffisso alfabetico (non "Pacchetto@1.2.3").
     private static readonly Regex EmailShape = new(
         @"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // Un'intestazione di autorizzazione con un valore lungo (anche un token opaco, come quelli di Strava, che non e' un JWT).
+    private static readonly Regex BearerShape = new(@"Bearer\s+[A-Za-z0-9._~+/=\-]{16,}", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // Il percorso del webhook di Strava seguito da QUALUNQUE segmento (il segreto sta li'): ammesso solo il segno mascherato "/webhooks/strava/*".
+    private static readonly Regex WebhookPathShape = new(@"/webhooks/strava/(?![*{])[^\s/?""'|]", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // La sfida di verifica: nome del parametro di query con un valore (il token di verifica e' li').
+    private static readonly Regex WebhookQueryShape = new(@"hub\.(?:verify_token|challenge)(?:=|%3D)", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private readonly List<(string Name, Regex Pattern)> _patterns = [];
     private readonly HashSet<string> _secrets = new(StringComparer.Ordinal);
@@ -47,6 +65,37 @@ internal sealed class PrivacyProbes
     {
         _patterns.Add(("un JWT (eyJ...)", JwtShape));
         _masked.Add(JwtShape);
+        return this;
+    }
+
+    /// <summary>
+    /// Strava (REQ-004, REQ-026): un valore dopo <c>Bearer</c> (token opaco o di servizio, di qualunque valore), il percorso del webhook con un
+    /// segmento qualunque dopo <c>/webhooks/strava/</c> (il segreto) e i parametri <c>hub.verify_token</c>/<c>hub.challenge</c> con un valore.
+    /// </summary>
+    public PrivacyProbes AddStravaPatterns()
+    {
+        foreach (var (name, pattern) in new[]
+        {
+            ("un valore dopo Bearer", BearerShape),
+            ("il percorso del webhook di Strava con un segmento", WebhookPathShape),
+            ("un parametro della sfida del webhook di Strava", WebhookQueryShape),
+        })
+        {
+            _patterns.Add((name, pattern));
+            _masked.Add(pattern);
+        }
+
+        return this;
+    }
+
+    /// <summary>Frammenti del JSON di un evento del webhook di Strava (<see cref="WebhookBodyFragments"/>).</summary>
+    public PrivacyProbes AddWebhookBody()
+    {
+        foreach (var fragment in WebhookBodyFragments)
+        {
+            AddText("corpo di un evento del webhook", fragment, ignoreCase: false);
+        }
+
         return this;
     }
 
@@ -109,8 +158,12 @@ internal sealed class PrivacyProbes
             {
                 if (seen.Add(text))
                 {
-                    // Non preceduta da cifra o separatore: "145.1234" non e' la coordinata 45.1234.
-                    _patterns.Add(($"{name} come '{text}'", new Regex($@"(?<!\d)(?<!\d\.){Regex.Escape(text)}", RegexOptions.CultureInvariant)));
+                    // Non preceduta da cifra o separatore: "145.1234" non e' la coordinata 45.1234. Una forma con meno di 4 decimali ("45.1", la
+                    // coordinata esatta) non e' seguita da una cifra: "45.1358" (un tempo in ms) e' un altro numero; le forme piu' lunghe (troncate) si' possono esserlo.
+                    var separator = text.LastIndexOfAny(['.', ',']);
+                    var shortForm = separator >= 0 && text.Length - separator - 1 < 4;
+                    var tail = shortForm ? @"(?!\d)" : string.Empty;
+                    _patterns.Add(($"{name} come '{text}'", new Regex($@"(?<!\d)(?<!\d\.){Regex.Escape(text)}{tail}", RegexOptions.CultureInvariant)));
                 }
             }
         }

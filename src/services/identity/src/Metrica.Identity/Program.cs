@@ -79,6 +79,10 @@ app.UseMiddleware<ProblemExceptionMiddleware>();
 
 // La limitazione usa l'indirizzo gia' corretto da UseForwardedHeaders e sta prima dell'autenticazione e degli endpoint.
 app.UseRateLimiter();
+
+// Tetto delle richieste client_credentials a /connect/token per client e indirizzo (T03): prima di OpenIddict, quindi conta anche
+// i tentativi con il segreto sbagliato.
+app.UseMiddleware<ClientCredentialsRateLimitMiddleware>();
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -86,7 +90,7 @@ app.UseAuthorization();
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();
-    scope.ServiceProvider.GetRequiredService<IdentityDbContext>().Database.Migrate();
+    scope.ServiceProvider.GetRequiredService<IdentityDbContext>().MigrateUnderLock();
 
     app.MapOpenApi();   // /openapi/v1.json: documento dell'API, solo in sviluppo
 }
@@ -95,6 +99,7 @@ app.MapServiceDefaults();
 app.MapAccountEndpoints();
 app.MapOidcEndpoints();
 app.MapStravaEndpoints();
+app.MapStravaInternalEndpoints();
 
 app.Run();
 

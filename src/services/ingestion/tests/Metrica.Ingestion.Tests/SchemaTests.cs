@@ -52,7 +52,9 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
             "SELECT table_name FROM information_schema.tables WHERE table_schema = 'ingestion' ORDER BY table_name COLLATE \"C\"",
             r => r.GetString(0));
 
-        Assert.Equal(["__EFMigrationsHistory", "outbox", "uploads"], tables);
+        Assert.Equal(
+            ["__EFMigrationsHistory", "inbox", "outbox", "strava_activity_state", "strava_rate_usage", "strava_sync_state", "sync_jobs", "uploads", "webhook_events"],
+            tables);
 
         var sequences = await QueryAsync(connection,
             "SELECT relname FROM pg_class WHERE relnamespace = 'ingestion'::regnamespace AND relkind = 'S'",
@@ -80,16 +82,16 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task MigrationsHistory_LivesInTheServiceSchema_WithTheInitialMigrationOnly()
+    public async Task MigrationsHistory_LivesInTheServiceSchema_WithTheInitialAndTheSyncMigrations()
     {
         await using var connection = await OpenAdminAsync();
 
         var migrations = await QueryAsync(connection,
-            "SELECT migration_id FROM ingestion.\"__EFMigrationsHistory\"", r => r.GetString(0));
+            "SELECT migration_id FROM ingestion.\"__EFMigrationsHistory\" ORDER BY migration_id COLLATE \"C\"", r => r.GetString(0));
 
-        var applied = Assert.Single(migrations);
-        Assert.EndsWith("_InitialIngestionSchema", applied);
-        Assert.Matches(@"^\d{14}_InitialIngestionSchema$", applied); // nessun prefisso "US" (DEC-011)
+        Assert.Equal(2, migrations.Count);
+        Assert.Matches(@"^\d{14}_InitialIngestionSchema$", migrations[0]); // nessun prefisso "US" (DEC-011)
+        Assert.Matches(@"^\d{14}_AddStravaSyncSchema$", migrations[1]);
     }
 
     [Fact]
@@ -181,8 +183,14 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
         Assert.Equal(
             [
                 ("pk___ef_migrations_history", "p", "ingestion.\"__EFMigrationsHistory\"", "PRIMARY KEY (migration_id)"),
+                ("pk_inbox", "p", "ingestion.inbox", "PRIMARY KEY (consumer, message_id)"),
                 ("pk_outbox", "p", "ingestion.outbox", "PRIMARY KEY (id)"),
+                ("pk_strava_activity_state", "p", "ingestion.strava_activity_state", "PRIMARY KEY (user_id, external_id)"),
+                ("pk_strava_rate_usage", "p", "ingestion.strava_rate_usage", "PRIMARY KEY (id)"),
+                ("pk_strava_sync_state", "p", "ingestion.strava_sync_state", "PRIMARY KEY (user_id)"),
+                ("pk_sync_jobs", "p", "ingestion.sync_jobs", "PRIMARY KEY (id)"),
                 ("pk_uploads", "p", "ingestion.uploads", "PRIMARY KEY (id)"),
+                ("pk_webhook_events", "p", "ingestion.webhook_events", "PRIMARY KEY (id)"),
             ],
             constraints);
     }
@@ -204,6 +212,180 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
 
         Assert.Equal("23505", duplicate.SqlState);
         Assert.Equal("ux_uploads_user_source_external", duplicate.ConstraintName);
+    }
+
+    // ---- Tabelle della sincronizzazione Strava (migrazione AddStravaSyncSchema, T07)
+
+    [Fact]
+    public async Task SyncTables_HaveExactlyThePlannedColumnsTypesAndDefaults()
+    {
+        await using var connection = await OpenAdminAsync();
+
+        await AssertColumnsAsync(connection, "strava_sync_state", new Dictionary<string, string>
+        {
+            ["user_id"] = "uuid NOT NULL",
+            ["sync_id"] = "uuid NULL",
+            ["status"] = "character varying(20) NOT NULL",
+            ["error_code"] = "character varying(64) NULL",
+            ["window_start"] = "timestamp with time zone NOT NULL",
+            ["window_end"] = "timestamp with time zone NOT NULL",
+            ["next_page"] = "integer NOT NULL DEFAULT 1",
+            ["found_count"] = "integer NOT NULL DEFAULT 0",
+            ["imported_count"] = "integer NOT NULL DEFAULT 0",
+            ["failed_count"] = "integer NOT NULL DEFAULT 0",
+            ["last_connection_event_at"] = "timestamp with time zone NOT NULL",
+            ["last_synced_at"] = "timestamp with time zone NULL",
+            ["updated_at"] = "timestamp with time zone NOT NULL",
+        });
+
+        await AssertColumnsAsync(connection, "sync_jobs", new Dictionary<string, string>
+        {
+            ["id"] = "uuid NOT NULL",
+            ["user_id"] = "uuid NULL",
+            ["sync_id"] = "uuid NULL",
+            ["kind"] = "character varying(32) NOT NULL",
+            ["payload"] = "text NOT NULL",
+            ["priority"] = "smallint NOT NULL",
+            ["state"] = "character varying(16) NOT NULL",
+            ["attempts"] = "integer NOT NULL DEFAULT 0",
+            ["next_attempt_at"] = "timestamp with time zone NOT NULL",
+            ["locked_until"] = "timestamp with time zone NULL",
+            ["dedup_key"] = "character varying(256) NULL",
+            ["last_error_code"] = "character varying(64) NULL",
+            ["created_at"] = "timestamp with time zone NOT NULL",
+        });
+
+        await AssertColumnsAsync(connection, "webhook_events", new Dictionary<string, string>
+        {
+            ["id"] = "uuid NOT NULL",
+            ["dedup_key"] = "character varying(128) NOT NULL",
+            ["owner_id"] = "bigint NOT NULL",
+            ["object_type"] = "character varying(16) NOT NULL",
+            ["object_id"] = "bigint NOT NULL",
+            ["aspect_type"] = "character varying(16) NOT NULL",
+            ["event_time"] = "bigint NOT NULL",
+            ["received_at"] = "timestamp with time zone NOT NULL",
+            ["processed_at"] = "timestamp with time zone NULL",
+        });
+
+        await AssertColumnsAsync(connection, "strava_activity_state", new Dictionary<string, string>
+        {
+            ["user_id"] = "uuid NOT NULL",
+            ["external_id"] = "character varying(256) NOT NULL",
+            ["content_hash"] = "character varying(64) NOT NULL",
+            ["published_at"] = "timestamp with time zone NOT NULL",
+        });
+
+        await AssertColumnsAsync(connection, "strava_rate_usage", new Dictionary<string, string>
+        {
+            ["id"] = "smallint NOT NULL",
+            ["window_start"] = "timestamp with time zone NOT NULL",
+            ["usage_15min"] = "integer NOT NULL",
+            ["limit_15min"] = "integer NOT NULL",
+            ["usage_day"] = "integer NOT NULL",
+            ["limit_day"] = "integer NOT NULL",
+            ["paused_until"] = "timestamp with time zone NULL",
+            ["updated_at"] = "timestamp with time zone NOT NULL",
+        });
+
+        await AssertColumnsAsync(connection, "inbox", new Dictionary<string, string>
+        {
+            ["message_id"] = "uuid NOT NULL",
+            ["consumer"] = "text NOT NULL",
+            ["processed_at"] = "timestamp with time zone NOT NULL",
+        });
+    }
+
+    [Fact]
+    public async Task SyncTables_HaveExactlyThePlannedIndexes_IncludingThePartialUniqueDedupIndex()
+    {
+        await using var connection = await OpenAdminAsync();
+
+        var indexes = await QueryAsync(connection,
+            """
+            SELECT tablename, indexname, indexdef
+            FROM pg_indexes
+            WHERE schemaname = 'ingestion'
+              AND tablename IN ('sync_jobs', 'webhook_events', 'strava_sync_state', 'strava_activity_state', 'strava_rate_usage', 'inbox')
+            ORDER BY tablename COLLATE "C", indexname COLLATE "C"
+            """,
+            r => (r.GetString(0), r.GetString(1), r.GetString(2)));
+
+        Assert.Equal(
+            [
+                ("inbox", "pk_inbox", "CREATE UNIQUE INDEX pk_inbox ON ingestion.inbox USING btree (consumer, message_id)"),
+                ("strava_activity_state", "pk_strava_activity_state",
+                    "CREATE UNIQUE INDEX pk_strava_activity_state ON ingestion.strava_activity_state USING btree (user_id, external_id)"),
+                ("strava_rate_usage", "pk_strava_rate_usage",
+                    "CREATE UNIQUE INDEX pk_strava_rate_usage ON ingestion.strava_rate_usage USING btree (id)"),
+                ("strava_sync_state", "pk_strava_sync_state",
+                    "CREATE UNIQUE INDEX pk_strava_sync_state ON ingestion.strava_sync_state USING btree (user_id)"),
+                ("sync_jobs", "ix_sync_jobs_state_priority_next_attempt_at",
+                    "CREATE INDEX ix_sync_jobs_state_priority_next_attempt_at ON ingestion.sync_jobs USING btree (state, priority, next_attempt_at)"),
+                ("sync_jobs", "ix_sync_jobs_sync_id", "CREATE INDEX ix_sync_jobs_sync_id ON ingestion.sync_jobs USING btree (sync_id)"),
+                ("sync_jobs", "ix_sync_jobs_user_id", "CREATE INDEX ix_sync_jobs_user_id ON ingestion.sync_jobs USING btree (user_id)"),
+                ("sync_jobs", "pk_sync_jobs", "CREATE UNIQUE INDEX pk_sync_jobs ON ingestion.sync_jobs USING btree (id)"),
+                ("sync_jobs", "ux_sync_jobs_dedup_key_queued",
+                    "CREATE UNIQUE INDEX ux_sync_jobs_dedup_key_queued ON ingestion.sync_jobs USING btree (dedup_key) WHERE ((state)::text = 'queued'::text)"),
+                ("webhook_events", "pk_webhook_events", "CREATE UNIQUE INDEX pk_webhook_events ON ingestion.webhook_events USING btree (id)"),
+                ("webhook_events", "ux_webhook_events_dedup_key",
+                    "CREATE UNIQUE INDEX ux_webhook_events_dedup_key ON ingestion.webhook_events USING btree (dedup_key)"),
+            ],
+            indexes);
+    }
+
+    [Fact]
+    public async Task DedupIndex_RejectsTwoQueuedJobsWithTheSameKey_ButNotARunningOne()
+    {
+        await using var host = IngestionHost.Development(db, nats);
+        host.Start();
+        var key = $"k-{Guid.NewGuid():N}";
+
+        await using var connection = new NpgsqlConnection(db.ConnectionStringFor("ingestion"));
+        await connection.OpenAsync();
+
+        await InsertJobAsync(connection, "queued", key);
+        var duplicate = await Assert.ThrowsAsync<PostgresException>(() => InsertJobAsync(connection, "queued", key));
+        Assert.Equal("23505", duplicate.SqlState);
+        Assert.Equal("ux_sync_jobs_dedup_key_queued", duplicate.ConstraintName);
+
+        await InsertJobAsync(connection, "running", key);   // la deduplica vale solo tra i lavori in coda
+        await InsertJobAsync(connection, "running", key);
+        await InsertJobAsync(connection, "queued", null);   // senza chiave: nessuna deduplica
+        await InsertJobAsync(connection, "queued", null);
+    }
+
+    private static async Task InsertJobAsync(NpgsqlConnection connection, string state, string? dedupKey)
+    {
+        await using var command = new NpgsqlCommand(
+            """
+            INSERT INTO ingestion.sync_jobs (id, kind, payload, priority, state, attempts, next_attempt_at, dedup_key, created_at)
+            VALUES (@id, 'prova', '{}', 0, @state, 0, now(), @key, now())
+            """,
+            connection);
+        command.Parameters.AddWithValue("id", Guid.NewGuid());
+        command.Parameters.AddWithValue("state", state);
+        command.Parameters.AddWithValue("key", (object?)dedupKey ?? DBNull.Value);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task AssertColumnsAsync(NpgsqlConnection connection, string table, Dictionary<string, string> expected)
+    {
+        var rows = await QueryAsync(connection,
+            """
+            SELECT a.attname,
+                   format_type(a.atttypid, a.atttypmod) || CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE ' NULL' END
+                       || COALESCE(' DEFAULT ' || pg_get_expr(d.adbin, d.adrelid), '')
+            FROM pg_attribute a
+            LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+            WHERE a.attrelid = ('ingestion.' || @table)::regclass AND a.attnum > 0 AND NOT a.attisdropped
+            """,
+            r => (r.GetString(0), r.GetString(1)),
+            ("table", table));
+
+        Assert.Equal(
+            expected.OrderBy(p => p.Key, StringComparer.Ordinal),
+            rows.ToDictionary(r => r.Item1, r => r.Item2).OrderBy(p => p.Key, StringComparer.Ordinal));
     }
 
     [Fact]

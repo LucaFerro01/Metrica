@@ -23,6 +23,7 @@ interface Item {
   distanceMeters: number;
   elapsedSeconds: number;
   elevationGainMeters: number | null;
+  source: string;
 }
 
 function item(n: number, overrides: Partial<Item> = {}): Item {
@@ -34,6 +35,7 @@ function item(n: number, overrides: Partial<Item> = {}): Item {
     distanceMeters: 5000 + n * 137,
     elapsedSeconds: 1800 + n * 11,
     elevationGainMeters: n % 3 === 0 ? null : 50 + n,
+    source: n % 2 === 0 ? 'strava' : 'file',
     ...overrides,
   };
 }
@@ -49,6 +51,7 @@ function detail(n: number, overrides: Record<string, unknown> = {}) {
     movingSeconds: 1700,
     summary: { avgHeartRate: 151, maxHeartRate: 180, avgPowerWatts: 212, avgCadence: 84 },
     laps: [],
+    segments: [],
     stream: {
       timeOffsetSeconds: [0, 1800],
       latitude: null,

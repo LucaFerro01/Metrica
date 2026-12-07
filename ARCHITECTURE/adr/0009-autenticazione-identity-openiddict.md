@@ -89,6 +89,8 @@ Limiti **noti e non risolti** al momento di questa decisione:
 - **Rotazione delle chiavi di cifratura dei token Strava:** manuale (si aggiunge una chiave e si cambia `CurrentKeyId`); la ricifratura dei vecchi dati non è prevista.
 - **Costo.** Più codice di sicurezza nostro (`JwksConfigurationManager`, `BffOidcConfigurationManager`, `CredentialBoundary`, gestore OAuth di Strava), coperto da test ma da mantenere; ogni client scritto a mano (curl, script) deve inviare `X-Metrica-Csrf: 1` sui metodi non sicuri.
 
+**Aggiornamento del 2026-12-05 ([ADR 0010](0010-sincronizzazione-strava.md)).** Le affermazioni di questo ADR sui token Strava (non rinnovati né usati, nessun connettore) valevano al 2026-11-30. La feature `strava-sync` li rinnova e li consegna in chiaro al solo client di servizio `metrica-ingestion` sul canale interno, con un **emendamento esplicito a REQ-012** di `identity` (nessuna API pubblica li restituisce; unica eccezione `POST /internal/strava/tokens`), aggiunge `client_credentials` per quel solo client, la colonna `status` (`active` \| `reauth_required`) e una rotta pubblica del webhook **fuori da `/api`** (eccezione motivata a DEC-012, con `CsrfMiddleware` invariato). Il resto di questo ADR non cambia.
+
 ## Alternative considerate
 
 - **Keycloak (o un altro provider esterno):** meno codice di sicurezza, ma contenitore pesante, utenti fuori dal nostro database e poco apprendimento.

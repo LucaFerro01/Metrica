@@ -14,6 +14,9 @@ namespace Metrica.Gateway;
 /// <item>Rotta <c>identity</c>: si scarta <c>Authorization</c> e si inoltrano solo i cookie di <c>identity</c>
 /// (<c>metrica.identity</c>, <c>metrica.external</c>, <c>.AspNetCore.Correlation.Strava.*</c>); mai <c>metrica.session</c> ne' i cookie
 /// di correlazione e di nonce del client OIDC del gateway. Il token non viene aggiunto: identity e' raggiungibile senza sessione.</item>
+/// <item>Rotta <c>strava-webhook</c> (modalita' «pubblica», DEC-016): rotta anonima chiamata da Strava, senza sessione. Si scartano
+/// <c>Authorization</c>, <c>Proxy-Authorization</c> e TUTTI i cookie del client, non si aggiunge alcun Bearer e non si cerca la sessione
+/// (altrimenti ogni richiesta darebbe 401).</item>
 /// </list>
 /// Nessun valore scartato o aggiunto viene registrato nei log (REQ-026).
 /// </summary>
@@ -21,6 +24,9 @@ internal static class CredentialBoundary
 {
     /// <summary>Identificativo della rotta di <c>identity</c> nel file di configurazione.</summary>
     public const string IdentityRouteId = "identity";
+
+    /// <summary>Identificativo della rotta pubblica del webhook di Strava nel file di configurazione (DEC-003, DEC-016).</summary>
+    public const string WebhookRouteId = "strava-webhook";
 
     private const string StravaCorrelationPrefix = ".AspNetCore.Correlation.Strava.";
 
@@ -32,6 +38,7 @@ internal static class CredentialBoundary
     public static void AddTransforms(TransformBuilderContext context)
     {
         var toIdentity = string.Equals(context.Route.RouteId, IdentityRouteId, StringComparison.Ordinal);
+        var isPublic = string.Equals(context.Route.RouteId, WebhookRouteId, StringComparison.Ordinal);
         context.AddRequestTransform(async request =>
         {
             var proxy = request.ProxyRequest;
@@ -39,6 +46,12 @@ internal static class CredentialBoundary
             proxy.Headers.Remove("Proxy-Authorization");
             proxy.Headers.Remove("Cookie");
             proxy.Headers.Remove("Cookie2");
+
+            if (isPublic)
+            {
+                // Rotta pubblica: nessuna credenziale in uscita, ne' cookie ne' Bearer, e nessuna sessione richiesta.
+                return;
+            }
 
             if (toIdentity)
             {

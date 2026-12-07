@@ -273,7 +273,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
         var client = ClientOf(host);
         _ = host.Services;
 
-        // Richiesta valida per arrivare al gestore: un grant sbagliato da' un errore OAuth, non il rifiuto di trasporto.
+        // Richiesta valida per arrivare al gestore: un grant non permesso al client da' un errore OAuth, non il rifiuto di trasporto.
         static Task<Reply> Token(AccountClient c, (string Name, string Value)[] headers) =>
             SendFormAsync(c, "/connect/token", headers, new()
             {
@@ -312,7 +312,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
         var jwks = probes.Single(p => p.Name == "jwks");
         Assert.Equal(200, jwks.With.Code);
         Assert.NotEmpty(jwks.With.Json().GetProperty("keys").EnumerateArray());
-        Assert.Equal("unsupported_grant_type", probes.Single(p => p.Name == "token").With.Json().GetProperty("error").GetString());
+        Assert.Equal("unauthorized_client", probes.Single(p => p.Name == "token").With.Json().GetProperty("error").GetString());
         Assert.Equal(200, probes.Single(p => p.Name == "revocation").With.Code);
     }
 

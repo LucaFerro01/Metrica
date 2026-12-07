@@ -18,13 +18,18 @@ namespace Metrica.Identity;
 /// <summary>
 /// Server OAuth/OIDC di <c>identity</c> (T06, DEC-001, DEC-006, DEC-007, DEC-009, DEC-010, DEC-012, DEC-017, DEC-021):
 /// codice di autorizzazione con PKCE obbligatorio e refresh token con rotazione, access token JWT firmati RS256 e NON
-/// cifrati, chiavi e issuer da configurazione, client riservato <c>metrica-gateway</c> registrato all'avvio.
+/// cifrati, chiavi e issuer da configurazione, client riservato <c>metrica-gateway</c> registrato all'avvio. Per il canale
+/// interno verso <c>ingestion</c> (strava-sync T03, DEC-001) anche <c>client_credentials</c>, ma solo per il client riservato
+/// <c>metrica-ingestion</c> (registrato se ha un segreto configurato) e solo con lo scope <c>identity-internal</c>.
 /// Tutto cio' che dipende dalla configurazione si legge alla prima risoluzione delle opzioni (non alla registrazione),
 /// come per il resto del servizio, e si verifica comunque all'avvio (<see cref="OidcStartupCheck"/>).
 /// </summary>
 internal static class OidcServiceCollectionExtensions
 {
-    /// <summary>Scope e risorse (audience dell'access token) esposti ai client di prima parte.</summary>
+    /// <summary>
+    /// Scope e risorse (audience dell'access token) esposti ai client di prima parte (il gateway: gli utenti). Lo scope interno
+    /// <see cref="OidcSettings.InternalScope"/> NON e' qui di proposito: da qui si ricavano i permessi del client del gateway.
+    /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> ScopeResources = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["activities"] = ApiAudiences.Activities,
@@ -63,12 +68,14 @@ internal static class OidcServiceCollectionExtensions
                 // quella predefinita (a ogni uso se ne emette uno nuovo, il riuso di uno gia' ruotato fuori dalla
                 // tolleranza revoca l'autorizzazione), con scadenza ASSOLUTA: i token ruotati non allungano la vita
                 // della sessione oltre i giorni di Identity:Tokens:RefreshTokenDays (DEC-010).
+                // `client_credentials` e' abilitato sul server ma e' un permesso del singolo client: lo ha solo `metrica-ingestion`.
                 server.AllowAuthorizationCodeFlow()
                     .AllowRefreshTokenFlow()
+                    .AllowClientCredentialsFlow()
                     .RequireProofKeyForCodeExchange()
                     .DisableSlidingRefreshTokenExpiration();
 
-                server.RegisterScopes([Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, .. ScopeResources.Keys]);
+                server.RegisterScopes([Scopes.OpenId, Scopes.Profile, Scopes.OfflineAccess, .. ScopeResources.Keys, OidcSettings.InternalScope]);
 
                 // Il documento di discovery pubblica gli indirizzi PUBBLICI (issuer + percorso), non quelli visti dietro il gateway.
                 server.AddEventHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>(handler => handler
@@ -101,9 +108,16 @@ internal static class OidcServiceCollectionExtensions
         // Prima la verifica della configurazione (chiavi, issuer, opzioni di OpenIddict: avvio fallito se errate), poi il client.
         services.AddHostedService<OidcStartupCheck>();
         services.AddHostedService<GatewayClientRegistration>();
+        services.AddHostedService<IngestionClientRegistration>();
 
-        // Il servizio e' pronto solo se il client del gateway e' registrato (altrimenti nessun accesso potrebbe riuscire).
-        services.AddHealthChecks().AddCheck<GatewayClientHealthCheck>("gateway-client", tags: [ServiceDefaultsExtensions.ReadyTag]);
+        // Il servizio e' pronto solo se il client del gateway e' registrato (altrimenti nessun accesso potrebbe riuscire) e, se il
+        // segreto del client di ingestion e' configurato, anche quello.
+        services.AddHealthChecks()
+            .AddCheck<GatewayClientHealthCheck>("gateway-client", tags: [ServiceDefaultsExtensions.ReadyTag])
+            .AddCheck<IngestionClientHealthCheck>("ingestion-client", tags: [ServiceDefaultsExtensions.ReadyTag]);
+
+        // Schema `ServiceCaller` (token di servizio sugli endpoint interni) e limiti del canale interno (T03).
+        services.AddServiceCallerAuthentication();
         return services;
     }
 
@@ -124,6 +138,32 @@ internal static class OidcServiceCollectionExtensions
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 return HealthCheckResult.Unhealthy("client del gateway non verificabile");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Controllo di <c>/health/ready</c>: se il segreto del client <c>metrica-ingestion</c> e' configurato, il client e' registrato
+    /// (altrimenti il canale interno non funzionerebbe); senza segreto non c'e' nulla da verificare. Nessun dettaglio nell'esito.
+    /// </summary>
+    private sealed class IngestionClientHealthCheck(IdentityDbContext db, OidcSettings settings) : IHealthCheck
+    {
+        public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+        {
+            if (settings.IngestionClientSecret is null)
+            {
+                return HealthCheckResult.Healthy();
+            }
+
+            try
+            {
+                var registered = await db.Set<OpenIddictEntityFrameworkCoreApplication<Guid>>()
+                    .AnyAsync(application => application.ClientId == OidcSettings.IngestionClientId, cancellationToken);
+                return registered ? HealthCheckResult.Healthy() : HealthCheckResult.Unhealthy("client di ingestion non registrato");
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                return HealthCheckResult.Unhealthy("client di ingestion non verificabile");
             }
         }
     }
@@ -261,31 +301,24 @@ internal static class OidcServiceCollectionExtensions
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-        private async Task RegisterAsync(CancellationToken cancellationToken)
-        {
-            await using var scope = services.CreateAsyncScope();
-            var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
-            var descriptor = CreateDescriptor(settings);
-
-            // Due istanze che partono insieme (o due avvii ravvicinati) non si pestano i piedi: la registrazione e' una sola
-            // transazione con un blocco consultivo (come gli account), cosi' la creazione non arriva mai a violare l'indice
-            // univoco di client_id e l'aggiornamento non e' in concorrenza con un altro aggiornamento. Gli archivi di
-            // OpenIddict usano lo stesso contesto della transazione.
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            await AccountLocks.AcquireAsync(db, "identity:oidc-client:" + OidcSettings.GatewayClientId, cancellationToken);
-
-            if (await applications.FindByClientIdAsync(OidcSettings.GatewayClientId, cancellationToken) is { } existing)
-            {
-                await applications.UpdateAsync(existing, descriptor, cancellationToken);
-            }
-            else
-            {
-                await applications.CreateAsync(descriptor, cancellationToken);
-            }
-
-            await transaction.CommitAsync(cancellationToken);
-        }
+        // Due istanze che partono insieme (o due avvii ravvicinati) non si pestano i piedi: vedi OidcClients.
+        private Task RegisterAsync(CancellationToken cancellationToken) =>
+            OidcClients.WithClientLockAsync(
+                services,
+                OidcSettings.GatewayClientId,
+                async (applications, ct) =>
+                {
+                    var descriptor = CreateDescriptor(settings);
+                    if (await applications.FindByClientIdAsync(OidcSettings.GatewayClientId, ct) is { } existing)
+                    {
+                        await applications.UpdateAsync(existing, descriptor, ct);
+                    }
+                    else
+                    {
+                        await applications.CreateAsync(descriptor, ct);
+                    }
+                },
+                cancellationToken);
 
         /// <summary>Il client con i soli permessi necessari (visibile ai test).</summary>
         internal static OpenIddictApplicationDescriptor CreateDescriptor(OidcSettings settings)
@@ -330,6 +363,116 @@ internal static class OidcServiceCollectionExtensions
 
             descriptor.Requirements.Add(Requirements.Features.ProofKeyForCodeExchange);
             return descriptor;
+        }
+    }
+
+    /// <summary>
+    /// Registra (o aggiorna) all'avvio il client riservato <c>metrica-ingestion</c> SOLO se il suo segreto e' configurato
+    /// (<c>Identity:Clients:Ingestion:ClientSecret</c>); senza segreto il client NON esiste (se c'era da un avvio precedente lo si
+    /// rimuove: togliere il segreto chiude il canale) e l'avvio riesce. Permessi: l'endpoint dei token, il solo grant
+    /// <c>client_credentials</c> e il solo scope <c>identity-internal</c>: niente codice, niente refresh, niente
+    /// <c>offline_access</c>, niente revoca. Stesso schema del client del gateway: transazione con blocco consultivo, segreto
+    /// salvato solo come hash e riallineato alla configurazione a ogni avvio.
+    /// </summary>
+    private sealed class IngestionClientRegistration(IServiceProvider services, OidcSettings settings, ILogger<IngestionClientRegistration> logger)
+        : IHostedService
+    {
+        public async Task StartAsync(CancellationToken cancellationToken)
+        {
+            try
+            {
+                await OidcClients.WithClientLockAsync(
+                    services,
+                    OidcSettings.IngestionClientId,
+                    async (applications, ct) =>
+                    {
+                        var existing = await applications.FindByClientIdAsync(OidcSettings.IngestionClientId, ct);
+                        if (settings.IngestionClientSecret is null)
+                        {
+                            if (existing is not null)
+                            {
+                                await applications.DeleteAsync(existing, ct);
+                            }
+
+                            return;
+                        }
+
+                        var descriptor = CreateDescriptor(settings.IngestionClientSecret);
+                        if (existing is not null)
+                        {
+                            await applications.UpdateAsync(existing, descriptor, ct);
+                        }
+                        else
+                        {
+                            await applications.CreateAsync(descriptor, ct);
+                        }
+                    },
+                    cancellationToken);
+            }
+            catch (PostgresException exception) when (exception.SqlState == PostgresErrorCodes.UndefinedTable)
+            {
+                // Come per il gateway: schema non migrato, il client si registra al riavvio dopo la migrazione. Senza segreto non
+                // c'e' nulla da dire.
+                if (settings.IngestionClientSecret is not null)
+                {
+                    logger.LogError(
+                        "Schema di identity non migrato: il client '{ClientId}' non e' stato registrato e il servizio non e' pronto (/health/ready) finche' non si migra e si riavvia.",
+                        OidcSettings.IngestionClientId);
+                }
+            }
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+        /// <summary>Il client con i soli permessi necessari (visibile ai test).</summary>
+        internal static OpenIddictApplicationDescriptor CreateDescriptor(string clientSecret)
+        {
+            var descriptor = new OpenIddictApplicationDescriptor
+            {
+                ClientId = OidcSettings.IngestionClientId,
+                ClientSecret = clientSecret,
+                ClientType = ClientTypes.Confidential,
+                ConsentType = ConsentTypes.Implicit,
+                DisplayName = "Metrica ingestion",
+            };
+
+            string[] permissions =
+            [
+                Permissions.Endpoints.Token,
+                Permissions.GrantTypes.ClientCredentials,
+                Permissions.Prefixes.Scope + OidcSettings.InternalScope,
+            ];
+            foreach (var permission in permissions)
+            {
+                descriptor.Permissions.Add(permission);
+            }
+
+            return descriptor;
+        }
+    }
+
+    /// <summary>
+    /// Una registrazione di client e' una sola transazione con un blocco consultivo: due istanze che partono insieme (o due avvii
+    /// ravvicinati) non violano mai l'indice univoco di <c>client_id</c> e l'aggiornamento non e' in concorrenza con un altro. Gli
+    /// archivi di OpenIddict usano lo stesso contesto della transazione.
+    /// </summary>
+    private static class OidcClients
+    {
+        public static async Task WithClientLockAsync(
+            IServiceProvider services,
+            string clientId,
+            Func<IOpenIddictApplicationManager, CancellationToken, Task> action,
+            CancellationToken cancellationToken)
+        {
+            await using var scope = services.CreateAsyncScope();
+            var applications = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
+            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await AccountLocks.AcquireAsync(db, "identity:oidc-client:" + clientId, cancellationToken);
+
+            await action(applications, cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
         }
     }
 }

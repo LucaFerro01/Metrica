@@ -22,6 +22,7 @@ builder.Logging.AddFilter("Yarp.ReverseProxy", LogLevel.Warning);
 
 // Opzioni validate all'avvio (chiave sconosciuta, valore non numerico o fuori intervallo = avvio fallito). Si leggono alla prima
 // risoluzione: un override aggiunto dopo la registrazione (WebApplicationFactory) e' rispettato.
+builder.Services.AddSingleton<WebhookRateLimiter>();
 builder.Services.AddOptions<GatewayOptions>()
     .BindConfiguration(GatewayOptions.SectionName, binder => binder.ErrorOnUnknownConfiguration = true)
     .Validate(o => o.IsValid(), GatewayOptions.ValidationMessage)
@@ -42,6 +43,12 @@ var app = builder.Build();
 
 // CSRF (DEC-011): per primo, prima di limite del corpo, autenticazione ed endpoint (anche /api/bff/logout e /api/identity/*).
 app.UseMiddleware<CsrfMiddleware>();
+
+// Blocco dei percorsi interni di identity e degli endpoint OIDC non pubblici (DEC-016): dopo il CSRF, prima di YARP.
+app.UseMiddleware<InternalPathBlockMiddleware>();
+
+// Rotta pubblica del webhook di Strava (DEC-003): limite di frequenza e di corpo propri; il percorso (con il segreto) non si registra.
+app.UseMiddleware<WebhookMiddleware>();
 app.UseMiddleware<RequestBodyLimitMiddleware>();
 
 // Il parametro userId del client non deve arrivare ai backend (REQ-021): si toglie prima di YARP, sulla stringa grezza,

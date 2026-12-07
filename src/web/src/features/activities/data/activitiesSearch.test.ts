@@ -51,9 +51,20 @@ describe('parseActivitiesSearch', () => {
     expect(parseActivitiesSearch({ page }).page).toBeUndefined();
   });
 
-  it('restituisce sempre le due chiavi (undefined sovrascrive il valore grezzo ereditato dal router)', () => {
-    const result = parseActivitiesSearch({ sport: 'bogus', page: 0, altro: 'x' });
-    expect(Object.keys(result).sort()).toEqual(['page', 'sport']);
+  it('restituisce sempre le tre chiavi (undefined sovrascrive il valore grezzo ereditato dal router)', () => {
+    const result = parseActivitiesSearch({ sport: 'bogus', source: 'bogus', page: 0, altro: 'x' });
+    expect(Object.keys(result).sort()).toEqual(['page', 'source', 'sport']);
     expect(result).toEqual({});
   });
+
+  it.each(['file', 'strava'])('accetta la fonte %s', (source) => {
+    expect(parseActivitiesSearch({ source }).source).toBe(source);
+  });
+
+  it.each([['Strava'], ['FILE'], [''], ['garmin'], [' file'], [1], [null], [['file']], [undefined]])(
+    'scarta la fonte %j (predefinito: tutte)',
+    (source) => {
+      expect(parseActivitiesSearch({ source }).source).toBeUndefined();
+    },
+  );
 });

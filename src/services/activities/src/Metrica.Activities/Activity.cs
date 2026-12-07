@@ -42,4 +42,10 @@ public sealed class Activity
     public double? AvgCadence { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>
+    /// Istante di versione dell'attivita' nella fonte (DEC-005, DEC-017): un messaggio piu' recente aggiorna l'attivita', uno
+    /// non piu' recente e' ignorato. <c>null</c> per le attivita' senza versione (file).
+    /// </summary>
+    public DateTimeOffset? SourceUpdatedAt { get; set; }
 }

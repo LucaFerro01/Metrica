@@ -56,12 +56,13 @@
         "sport": "Sport",
         "distance": "Distance",
         "duration": "Duration",
-        "elevation": "Elevation gain"
+        "elevation": "Elevation gain",
+        "source": "Source"
       },
       "loading": "Loading activities…",
       "empty": "No activities yet: upload a file to get started.",
       "emptyAction": "Upload a file",
-      "emptyFiltered": "No activities for this sport.",
+      "emptyFiltered": "No activities match these filters.",
       "pageMissing": "This page does not exist.",
       "lastPage": "Go to the last page",
       "pagination": {
@@ -79,7 +80,8 @@
         "checking": "Checking…",
         "announceImported": "Activity imported.",
         "announceTimedOut": "An upload is still being processed. You can try again."
-      }
+      },
+      "sourceFilterLabel": "Filter by source"
     },
     "detail": {
       "title": "Activity details",
@@ -97,7 +99,8 @@
         "elevation": "Elevation gain",
         "avgHeartRate": "Avg heart rate",
         "avgPower": "Avg power",
-        "avgCadence": "Avg cadence"
+        "avgCadence": "Avg cadence",
+        "source": "Source"
       },
       "laps": {
         "title": "Laps",
@@ -108,6 +111,25 @@
           "duration": "Duration",
           "distance": "Distance"
         }
+      },
+      "segments": {
+        "title": "Segments",
+        "columns": {
+          "segment": "Segment",
+          "distance": "Distance",
+          "time": "Time"
+        },
+        "emptyStrava": "No segments in this activity.",
+        "emptyFile": "Segments are only available for activities imported from Strava.",
+        "noPlacement": "No placement",
+        "pr": "PR",
+        "prLong": "Personal record",
+        "prRank": "PR #{{rank}}",
+        "prRankLong": "Personal best number {{rank}}",
+        "kom": "KOM",
+        "komLong": "Best time (KOM)",
+        "komRank": "KOM #{{rank}}",
+        "komRankLong": "Position {{rank}} on the KOM leaderboard"
       }
     },
     "upload": {
@@ -153,6 +175,12 @@
           "interruptedLarge": "Connection interrupted during the upload. With large files, try again on a more stable network; the limit is {{max}}."
         }
       }
+    },
+    "source": {
+      "all": "All",
+      "file": "File",
+      "strava": "Strava",
+      "unknown": "Other source"
     }
   },
   "auth": {
@@ -247,7 +275,36 @@
         "link": "Link Strava",
         "unlink": "Unlink Strava",
         "lastLogin": "Strava is your only way to sign in: add an email and password first.",
-        "failed": "Could not unlink Strava. Try again."
+        "failed": "Could not unlink Strava. Try again.",
+        "relink": "Relink Strava",
+        "reauthRequired": "Strava no longer accepts the link (revoked or expired). Relink it to resume syncing.",
+        "sync": {
+          "title": "Activity sync",
+          "loading": "Checking the sync status…",
+          "loadError": "Could not read the sync status.",
+          "retry": "Try again",
+          "notStarted": "Sync has not started yet.",
+          "running": "Sync in progress…",
+          "paused": "Paused because of Strava request limits. Resumes around {{date}}.",
+          "progress": "Activities found: {{found}}. Imported or updated: {{imported}}.",
+          "progressNote": "Activities that are already present and unchanged are not counted as imported.",
+          "completed": "Sync completed on {{date}}.",
+          "completedNoDate": "Sync completed.",
+          "lastCompleted": "Last sync completed on {{date}}.",
+          "failedCount": "Activities not imported because of errors: {{count}}.",
+          "missingScope": "The permission to read all activities (activity:read_all) is missing. Unlink Strava, then link it again and leave the permission to read activities, including private ones, enabled.",
+          "backfillFailed": "Could not download the activities from Strava. Try again with \"Sync now\".",
+          "genericError": "Sync stopped because of an error. Try again with \"Sync now\".",
+          "now": "Sync now",
+          "starting": "Starting…",
+          "hint": "Imports the activities of the last 12 months: those already imported are not duplicated.",
+          "action": {
+            "alreadyRunning": "A sync is already in progress.",
+            "notLinked": "Strava does not appear to be linked. Link it again from the Profile.",
+            "unavailable": "The Strava link cannot be checked right now. Try again later.",
+            "failed": "Could not start the sync. Try again."
+          }
+        }
       }
     },
     "user": "Signed in as",
