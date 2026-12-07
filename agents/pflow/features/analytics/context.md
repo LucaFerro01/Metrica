@@ -1,0 +1,28 @@
+---
+schema_version: 1
+kind: feature
+key: analytics
+title: "Analisi: servizio analytics, zone, carico, riepiloghi, record, stime fisiologiche e confronto tra periodi"
+branch: "feature/analytics"
+integration_branch: null
+base_commit: null
+workspace_mode: primary
+status: implementation
+created_at: 2026-12-07
+---
+
+# Analisi: servizio analytics, zone, carico, riepiloghi, record, stime fisiologiche e confronto tra periodi
+
+## Goal
+L'atleta vede nel servizio analytics zone, carico (CTL/ATL/TSB), riepiloghi e record, stime di VO2max, FTP e TDEE e il confronto tra periodi, calcolati dalle sue attivita'
+
+## Sessions
+- 2026-12-07 — development initialized
+- 2026-12-07 — requisiti scritti (REQ-001..031, AC-001..025), readiness gate superato, stato `planning`
+- 2026-12-07 — piano pronto (4 giri di revisione, DEC-001..017 confermate); T01 completato (tier strong, revisione indipendente Approved; deviazione accettata: nessun record `ActivityStored`/`ActivityUpdated`, solo `ActivitySnapshot`); commit in attesa dell'utente
+
+## Requirements
+`requirements.md`: 31 REQ e 25 AC (2026-12-07). Scelte: `activities` pubblica `ActivityStored/Updated/Deleted` con outbox e ripubblicazione dello storico (analytics consuma solo quelli); profilo manuale con storico piu' stime proposte e confermate dall'atleta; pagina Analisi completa nel web piu' zone e carico nel dettaglio attivita'; in scope VO2max, FTP, TDEE e confronto tra periodi; fuori scope `UserDeleted`, ritmo corretto per pendenza, SWOLF, fusione di duplicati, fusi orari (giorno UTC).
+
+## Plans
+- [plan.md](plan.md): status `ready`, 20 task (T01–T20), decisioni DEC-001…DEC-017 confermate dall'utente il 2026-12-07, gate di revisione indipendente Approved al quarto giro (vedi Review record).

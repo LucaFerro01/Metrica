@@ -118,6 +118,7 @@ public sealed class IdentityEventsTests
         Assert.Equal("metrica-ingestion", ApiAudiences.Ingestion);
         Assert.Equal("metrica-activities", ApiAudiences.Activities);
         Assert.Equal("metrica-identity", ApiAudiences.Identity);
+        Assert.Equal("metrica-analytics", ApiAudiences.Analytics);
         Assert.Equal(3, new[] { ApiAudiences.Ingestion, ApiAudiences.Activities, ApiAudiences.Identity }.Distinct().Count());
     }
 

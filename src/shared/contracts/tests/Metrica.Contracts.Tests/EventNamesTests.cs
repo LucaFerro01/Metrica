@@ -31,6 +31,39 @@ public sealed class EventNamesTests
     }
 
     [Fact]
+    public void ActivityEvents_HaveExpectedNamesAndSubjects()
+    {
+        Assert.Equal("ActivityStored", EventNames.ActivityStored);
+        Assert.Equal("ActivityUpdated", EventNames.ActivityUpdated);
+        Assert.Equal("ActivityRemoved", EventNames.ActivityRemoved);
+        Assert.Equal("activities.activity.stored", EventNames.ActivityStoredSubject);
+        Assert.Equal("activities.activity.updated", EventNames.ActivityUpdatedSubject);
+        Assert.Equal("activities.activity.deleted", EventNames.ActivityRemovedSubject);
+        // L'evento di ingestion resta invariato e distinto.
+        Assert.Equal("ActivityDeleted", EventNames.ActivityDeleted);
+        Assert.Equal("ingestion.activity.deleted", EventNames.ActivityDeletedSubject);
+    }
+
+    [Fact]
+    public void ActivitySubjects_AreCoveredByActivitiesPrefix_NotByDlq_AndAreUnique()
+    {
+        string[] subjects =
+        [
+            EventNames.ActivityStoredSubject, EventNames.ActivityUpdatedSubject, EventNames.ActivityRemovedSubject,
+        ];
+
+        foreach (var subject in subjects)
+        {
+            Assert.Contains(EventNames.EventsStreamSubjects, p => Matches(p, subject));
+            Assert.DoesNotContain(EventNames.DlqStreamSubjects, p => Matches(p, subject));
+            Assert.StartsWith("activities.", subject);
+        }
+
+        string[] others = [EventNames.ActivityImportedSubject, EventNames.ActivityDeletedSubject];
+        Assert.Equal(5, subjects.Concat(others).Distinct().Count());
+    }
+
+    [Fact]
     public void EventsAndDlqSubjects_DoNotOverlap()
     {
         foreach (var events in EventNames.EventsStreamSubjects)
