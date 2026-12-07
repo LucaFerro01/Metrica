@@ -130,6 +130,8 @@ Una app Strava **non approvata** è utilizzabile in pratica solo dal proprietari
 
 *Da compilare dall'utente dopo la prova (data, atleta singolo, esito per passo, valori annotati sopra).*
 
+**2026-12-07: tentativo interrotto al passo 2.** Strava ha risposto 403 `Application/Status/Inactive`: l'accesso alle API e' riservato agli abbonati e l'account e' gratuito. La prova e' rinviata dall'utente; AC-017 e AC-020 restano «da eseguire».
+
 | Passo | Esito | Note |
 |---|---|---|
 | 2 sfida e sottoscrizione | da eseguire | |
