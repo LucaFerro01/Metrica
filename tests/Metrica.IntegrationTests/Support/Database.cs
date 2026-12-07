@@ -56,7 +56,8 @@ internal sealed class Database(TimescaleFixture fixture)
                 -- Vincolo aggiunto da un test sulla DLQ: non deve sopravvivere a un test fallito.
                 ALTER TABLE activities.activity_laps DROP CONSTRAINT IF EXISTS it_forbidden_lap;
                 TRUNCATE activities.activity_stream, activities.activity_laps, activities.activity_segment_efforts, activities.activity_tombstones,
-                    activities.activity_source_revocations, activities.inbox, activities.activities;
+                    activities.activity_source_revocations, activities.inbox, activities.outbox, activities.republish_state,
+                    activities.event_clock, activities.activities;
             END IF;
         END
         $$;

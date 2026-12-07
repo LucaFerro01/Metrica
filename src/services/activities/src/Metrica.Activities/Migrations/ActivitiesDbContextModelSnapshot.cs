@@ -283,6 +283,61 @@ namespace Metrica.Activities.Migrations
                     b.ToTable("activity_tombstones", "activities");
                 });
 
+            modelBuilder.Entity("Metrica.Activities.EventClock", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Source")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("source");
+
+                    b.Property<DateTimeOffset>("LastOccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_occurred_at");
+
+                    b.HasKey("UserId", "Source")
+                        .HasName("pk_event_clock");
+
+                    b.ToTable("event_clock", "activities");
+                });
+
+            modelBuilder.Entity("Metrica.Activities.RepublishState", b =>
+                {
+                    b.Property<short>("Id")
+                        .HasColumnType("smallint")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("LastActivityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_activity_id");
+
+                    b.Property<Guid?>("LastUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("last_user_id");
+
+                    b.Property<int>("Round")
+                        .HasColumnType("integer")
+                        .HasColumnName("round");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_republish_state");
+
+                    b.ToTable("republish_state", "activities");
+                });
+
             modelBuilder.Entity("Metrica.Messaging.InboxMessage", b =>
                 {
                     b.Property<string>("Consumer")
@@ -301,6 +356,54 @@ namespace Metrica.Activities.Migrations
                         .HasName("pk_inbox");
 
                     b.ToTable("inbox", "activities");
+                });
+
+            modelBuilder.Entity("Metrica.Messaging.OutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("attempts");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
+
+                    b.Property<byte[]>("Payload")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("payload");
+
+                    b.Property<DateTimeOffset?>("PublishedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("published_at");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("subject");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("type");
+
+                    b.HasKey("Id")
+                        .HasName("pk_outbox");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("ix_outbox_unpublished")
+                        .HasFilter("\"published_at\" IS NULL");
+
+                    b.ToTable("outbox", "activities");
                 });
 
             modelBuilder.Entity("Metrica.Activities.ActivityLap", b =>

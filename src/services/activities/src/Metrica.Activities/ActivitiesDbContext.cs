@@ -6,10 +6,11 @@ namespace Metrica.Activities;
 
 /// <summary>
 /// Database del servizio (schema <c>activities</c>, ruolo <c>activities_svc</c>): attivita', giri, stream dei punti
-/// (hypertable) e inbox del consumatore di eventi. I nomi di tabelle e colonne sono in snake_case (convenzione impostata
-/// alla registrazione del contesto).
+/// (hypertable), inbox del consumatore di eventi, outbox degli eventi pubblicati, orologio degli eventi per (utente, fonte) e stato
+/// della ripubblicazione. I nomi di tabelle e colonne sono in snake_case (convenzione impostata alla registrazione del contesto).
 /// </summary>
-public sealed class ActivitiesDbContext(DbContextOptions<ActivitiesDbContext> options) : DbContext(options), IInboxDbContext
+public sealed class ActivitiesDbContext(DbContextOptions<ActivitiesDbContext> options)
+    : DbContext(options), IInboxDbContext, IOutboxDbContext
 {
     /// <summary>Schema posseduto dal servizio; ospita anche la tabella di storia delle migrazioni.</summary>
     public const string SchemaName = "activities";
@@ -39,6 +40,15 @@ public sealed class ActivitiesDbContext(DbContextOptions<ActivitiesDbContext> op
     public DbSet<ActivityStreamPoint> StreamPoints => Set<ActivityStreamPoint>();
 
     public DbSet<InboxMessage> Inbox => Set<InboxMessage>();
+
+    /// <summary>Outbox degli eventi pubblicati da <c>activities</c> (relay verso NATS).</summary>
+    public DbSet<OutboxMessage> Outbox => Set<OutboxMessage>();
+
+    /// <summary>Ultimo istante pubblicato per (utente, fonte): rende <c>OccurredAt</c> strettamente crescente (DEC-002).</summary>
+    public DbSet<EventClock> EventClocks => Set<EventClock>();
+
+    /// <summary>Stato (riga unica) della ripubblicazione dello storico (DEC-005).</summary>
+    public DbSet<RepublishState> RepublishStates => Set<RepublishState>();
 
     /// <summary>
     /// Configurazione condivisa da host e factory di progettazione: PostgreSQL, nomi in snake_case e tabella di storia
@@ -183,6 +193,27 @@ public sealed class ActivitiesDbContext(DbContextOptions<ActivitiesDbContext> op
             entity.HasIndex(p => new { p.ActivityId, p.Time }).HasDatabaseName(StreamActivityTimeIndexName);
         });
 
+        // Orologio degli eventi pubblicati (DEC-002): una riga per (utente, fonte).
+        modelBuilder.Entity<EventClock>(entity =>
+        {
+            entity.ToTable("event_clock");
+            entity.HasKey(c => new { c.UserId, c.Source });
+            entity.Property(c => c.Source).HasMaxLength(MaxSourceLength).IsRequired();
+            entity.Property(c => c.LastOccurredAt).IsRequired();
+        });
+
+        // Stato della ripubblicazione dello storico (DEC-005): riga unica, creata a runtime.
+        modelBuilder.Entity<RepublishState>(entity =>
+        {
+            entity.ToTable("republish_state");
+            entity.HasKey(s => s.Id);
+            entity.Property(s => s.Id).ValueGeneratedNever();
+            entity.Property(s => s.Round).IsRequired();
+            entity.Property(s => s.Status).HasMaxLength(RepublishState.MaxStatusLength).IsRequired();
+            entity.Property(s => s.UpdatedAt).IsRequired();
+        });
+
         modelBuilder.ApplyInbox();
+        modelBuilder.ApplyOutbox();
     }
 }

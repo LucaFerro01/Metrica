@@ -125,7 +125,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T03: activities: outbox e pubblicazione degli eventi
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-001, REQ-002, REQ-003, REQ-025; AC-001, AC-004; DEC-001, DEC-002, DEC-003, DEC-004
 **Depends on:** T01, T02
 **Tier:** strong — migrazione di schema, transazioni e purga, contratto pubblico.
@@ -165,7 +165,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 **Tier:** strong — lavoro in background con cursore persistito, concorrenza e migrazione.
 
 **Action:**
-- Servizio in background `RepublishService` acceso da `Republish:Enabled` (spento di default), con `Republish:Round`, `Republish:BatchSize` (predefinito 20, tetto 100) e `Republish:MaxBatchBytes` (predefinito 16 MiB: il lotto termina quando la somma dei payload lo supera) e opzioni validate con chiavi sconosciute rifiutate: legge le attività ordinate per `(user_id, id)` dopo il cursore di `republish_state`, per ciascuna prende `LockSourceAsync(utente, fonte)`, rilegge l'attività sotto lock (se è già stata cancellata la salta e avanza il cursore), costruisce `ActivityStored` con id `ForActivityRepublished(…, round)` e `OccurredAt` = `max(orologio di activities, CreatedAt, SourceUpdatedAt, ultimo di event_clock + 1 µs)` troncato al microsecondo, aggiorna `event_clock`, lo aggiunge all'outbox con `AddIfAbsentAsync` e avanza il cursore, tutto nella stessa transazione; a fine scorrimento imposta lo stato `completed` e si ferma; un `Round` nuovo ricomincia.
+- Servizio in background `RepublishService` acceso da `Republish:Enabled` (spento di default), con `Republish:Round`, `Republish:BatchSize` (predefinito 20, tetto 100) e `Republish:MaxBatchBytes` (predefinito 16 MiB: il lotto termina quando la somma dei payload lo supera) e opzioni validate con chiavi sconosciute rifiutate: legge le attività ordinate per `(user_id, id)` dopo il cursore di `republish_state`, per ciascuna prende `LockSourceAsync(utente, fonte)`, rilegge l'attività sotto lock (se è già stata cancellata la salta e avanza il cursore), costruisce `ActivityStored` con id `ForActivityRepublished(…, round)` e `OccurredAt` = `max(orologio di activities, CreatedAt, SourceUpdatedAt, ultimo di event_clock + 1 µs)` troncato al microsecondo, aggiorna `event_clock`, lo aggiunge all'outbox con `AddIfAbsentAsync` e avanza il cursore, tutto nella stessa transazione; a fine scorrimento imposta lo stato `completed` e si ferma; un `Round` nuovo ricomincia. Le righe con `Source` > 32 caratteri (anteriori al limite introdotto in T03) si saltano e si registrano senza valori; `NextInstantAsync` richiede che `LockSourceAsync` sia già stato preso; aggiornare la frase del README di `activities` su `republish_state`.
 - Tabella `republish_state` creata in T03 (nessuna nuova migrazione).
 - Test: tutte le attività esistenti vengono pubblicate una sola volta per giro, un secondo giro ne ripubblica di nuovo con ids diversi, il riavvio riprende dal cursore, un'attività cancellata a metà non viene pubblicata, concorrenza con gli eventi normali (nessun evento perso); `Republish:Enabled=false` non avvia nulla.
 - README di `activities`: come avviare la ripubblicazione.

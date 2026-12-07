@@ -24,7 +24,8 @@ public sealed class ActivityImportedHandlerTests(TimescaleFixture db)
 
         public DatabaseProbe Probe { get; } = probe;
 
-        public ActivityImportedHandler Handler { get; } = new(context, new StreamWriter(context));
+        public ActivityImportedHandler Handler { get; } =
+            new(context, new StreamWriter(context), TestPublisher.Create(context, new ManualTimeProvider(DateTimeOffset.UtcNow)));
 
         public ValueTask DisposeAsync() => Db.DisposeAsync();
     }
@@ -105,6 +106,7 @@ public sealed class ActivityImportedHandlerTests(TimescaleFixture db)
             ["source-empty"] = () => WithData(d => d with { Source = string.Empty }),
             ["source-blank"] = () => WithData(d => d with { Source = " \t " }),
             ["source-too-long"] = () => WithData(d => d with { Source = new string('s', 257) }),
+            ["source-longer-than-the-source-column"] = () => WithData(d => d with { Source = new string('s', ActivitiesDbContext.MaxSourceLength + 1) }),
             ["externalId-null"] = () => WithData(d => d with { ExternalId = null! }),
             ["externalId-empty"] = () => WithData(d => d with { ExternalId = string.Empty }),
             ["externalId-blank"] = () => WithData(d => d with { ExternalId = "   " }),
@@ -183,9 +185,10 @@ public sealed class ActivityImportedHandlerTests(TimescaleFixture db)
         await using var transaction = await rig.Db.Database.BeginTransactionAsync();
         var userId = Guid.NewGuid();
 
-        // 256 caratteri esatti nelle chiavi, nessun punto e nessun giro, tutti gli sport.
+        // 32 caratteri esatti nella fonte (limite della colonna delle lapidi e dell'orologio degli eventi), 256 nell'id esterno,
+        // nessun punto e nessun giro.
         var envelope = ImportedEvents.Envelope(
-            ImportedEvents.Data(new string('s', 256), new string('e', 256), Sport.Other, 0, 0),
+            ImportedEvents.Data(new string('s', ActivitiesDbContext.MaxSourceLength), new string('e', 256), Sport.Other, 0, 0),
             userId);
         await rig.Handler.HandleAsync(envelope, CancellationToken.None);
 

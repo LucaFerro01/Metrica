@@ -124,7 +124,8 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
 
     /// <summary>
     /// strava-sync T15, AC-016: le migrazioni della feature sono esattamente le tre approvate, e nessun'altra: i file nel repository e la
-    /// cronologia applicata dai servizi veri nel database coincidono con l'elenco (le iniziali piu' le tre).
+    /// cronologia applicata dai servizi veri nel database coincidono con l'elenco (le iniziali piu' le tre). Con la feature analytics
+    /// l'elenco di <c>activities</c> comprende anche <c>AddOutboxAndRepublishState</c> (outbox, stato di ripubblicazione e orologio degli eventi).
     /// </summary>
     [Fact]
     [Trait("Category", StravaSyncSupport.Category)]
@@ -133,7 +134,12 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
         var expected = new Dictionary<string, string[]>
         {
             ["identity"] = ["20261121080721_InitialIdentitySchema", "20261201082028_AddStravaConnectionStatus"],
-            ["activities"] = ["20261115085102_InitialActivitiesSchema", "20261202134932_AddActivityUpdateAndSegments"],
+            ["activities"] =
+            [
+                "20261115085102_InitialActivitiesSchema",
+                "20261202134932_AddActivityUpdateAndSegments",
+                "20261207150447_AddOutboxAndRepublishState",   // analytics T03: outbox, republish_state, event_clock
+            ],
             ["ingestion"] = ["20261113123204_InitialIngestionSchema", "20261202153614_AddStravaSyncSchema"],
         };
 

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Metrica.Activities;
 using Metrica.Contracts;
 using Metrica.Messaging;
@@ -27,6 +28,15 @@ builder.Services.AddDbContext<ActivitiesDbContext>((services, options) =>
         options,
         services.GetRequiredService<IConfiguration>().GetConnectionString("Activities")
             ?? throw new InvalidOperationException("Manca la stringa di connessione 'ConnectionStrings:Activities'.")));
+
+// Outbox e relay verso NATS: gli eventi sulle attivita' (ActivityStored, ActivityUpdated, ActivityRemoved) si scrivono nella
+// stessa transazione della modifica. Senza AddOutbox IOutbox non e' registrato; senza il relay gli eventi non partirebbero mai.
+builder.Services.AddOutbox<ActivitiesDbContext>();
+builder.Services.AddOutboxRelay<ActivitiesDbContext>();
+
+// Orologio degli eventi pubblicati (sostituibile nei test) e pubblicatore, che legge anche lo stream dalla stessa connessione.
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddScoped<ActivityEventPublisher>();
 
 // Scrive i punti dello stream con COPY binario nella connessione e nella transazione correnti del contesto: nello scope
 // di un messaggio (T12) inbox, gestore e punti si confermano o si annullano insieme.
