@@ -32,7 +32,7 @@ public static class ActivityImportedConsumer
 
     public const int DefaultMaxDeliver = ConsumerSettings.DefaultMaxDeliver;
 
-    public const int DefaultAckWaitSeconds = ConsumerSettings.DefaultAckWaitSeconds;
+    public const int DefaultAckWaitSeconds = 60;
 
     public const int MaxMaxDeliver = ConsumerSettings.MaxMaxDeliver;
 
@@ -45,5 +45,5 @@ public static class ActivityImportedConsumer
     /// <summary>Costruisce le opzioni dai valori predefiniti e dalla sezione <see cref="SectionName"/>.</summary>
     /// <exception cref="InvalidOperationException">Chiave sconosciuta o valore non valido (il messaggio nomina la chiave).</exception>
     public static ConsumerOptions CreateOptions(IConfiguration configuration) =>
-        ConsumerSettings.Create(configuration, SectionName, DurableName, EventNames.ActivityImportedSubject);
+        ConsumerSettings.Create(configuration, SectionName, DurableName, EventNames.ActivityImportedSubject, DefaultAckWaitSeconds);
 }

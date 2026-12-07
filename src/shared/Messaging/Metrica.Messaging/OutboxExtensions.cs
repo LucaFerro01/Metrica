@@ -1,10 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Metrica.Contracts;
-using Metrica.Messaging;
 
-namespace Metrica.Ingestion;
+namespace Metrica.Messaging;
 
-/// <summary>Estensioni dell'outbox di <c>ingestion</c>.</summary>
+/// <summary>Estensioni di <see cref="IOutbox"/> condivise dai servizi.</summary>
 public static class OutboxExtensions
 {
     /// <summary>
@@ -17,8 +16,9 @@ public static class OutboxExtensions
     /// su <c>strava_sync_state</c> dell'utente); in una corsa residua vince la chiave primaria dell'outbox (errore alla <c>SaveChanges</c>,
     /// nessuna riga doppia).
     /// </remarks>
-    public static async Task<bool> AddIfAbsentAsync<T>(
-        this IOutbox outbox, IngestionDbContext db, string subject, EventEnvelope<T> envelope, CancellationToken cancellationToken = default)
+    public static async Task<bool> AddIfAbsentAsync<TContext, T>(
+        this IOutbox outbox, TContext db, string subject, EventEnvelope<T> envelope, CancellationToken cancellationToken = default)
+        where TContext : DbContext, IOutboxDbContext
     {
         ArgumentNullException.ThrowIfNull(outbox);
         ArgumentNullException.ThrowIfNull(db);

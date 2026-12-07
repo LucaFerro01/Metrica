@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Metrica.Ingestion.Strava;
+using Metrica.Messaging;
 
 namespace Metrica.Ingestion.Jobs;
 
@@ -82,7 +83,7 @@ internal sealed class ConsumersOptionsValidator(IConfiguration configuration) : 
     {
         var errors = ConfigurationKeyCheck.Unknown(configuration.GetSection(ConnectionConsumerSettings.SectionRoot), AllowedKeys)
             .Select(key => $"Chiave di configurazione sconosciuta '{key}': ammesse le sezioni {string.Join(", ", ConnectionConsumerSettings.SectionNames)}, "
-                + $"ciascuna con {ConnectionConsumerSettings.MaxDeliverKey}, {ConnectionConsumerSettings.AckWaitKey}, {ConnectionConsumerSettings.BackoffKey}:N.")
+                + $"ciascuna con {ConsumerSettings.MaxDeliverKey}, {ConsumerSettings.AckWaitKey}, {ConsumerSettings.BackoffKey}:N.")
             .ToList();
 
         if (errors.Count == 0)
@@ -109,14 +110,14 @@ internal sealed class ConsumersOptionsValidator(IConfiguration configuration) : 
         foreach (var section in ConnectionConsumerSettings.SectionNames)
         {
             keys.Add(section);
-            keys.Add($"{section}:{ConnectionConsumerSettings.MaxDeliverKey}");
-            keys.Add($"{section}:{ConnectionConsumerSettings.AckWaitKey}");
-            keys.Add($"{section}:{ConnectionConsumerSettings.BackoffKey}");
+            keys.Add($"{section}:{ConsumerSettings.MaxDeliverKey}");
+            keys.Add($"{section}:{ConsumerSettings.AckWaitKey}");
+            keys.Add($"{section}:{ConsumerSettings.BackoffKey}");
 
             // Un indice in piu' dei passi ammessi: l'eccedenza la segnala la lettura delle opzioni con un messaggio proprio.
-            for (var i = 0; i <= ConnectionConsumerSettings.MaxBackoffSteps; i++)
+            for (var i = 0; i <= ConsumerSettings.MaxBackoffSteps; i++)
             {
-                keys.Add($"{section}:{ConnectionConsumerSettings.BackoffKey}:{i}");
+                keys.Add($"{section}:{ConsumerSettings.BackoffKey}:{i}");
             }
         }
 

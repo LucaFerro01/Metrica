@@ -99,7 +99,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T02: messaging: codice condiviso per outbox idempotente e opzioni dei consumatori
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-030; DEC-006
 **Depends on:** none
 **Tier:** strong — refactor che tocca `Metrica.Messaging`, `ingestion` e `activities` con comportamento invariato.

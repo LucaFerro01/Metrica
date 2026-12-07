@@ -19,7 +19,8 @@ L'atleta vede nel servizio analytics zone, carico (CTL/ATL/TSB), riepiloghi e re
 ## Sessions
 - 2026-12-07 — development initialized
 - 2026-12-07 — requisiti scritti (REQ-001..031, AC-001..025), readiness gate superato, stato `planning`
-- 2026-12-07 — piano pronto (4 giri di revisione, DEC-001..017 confermate); T01 completato (tier strong, revisione indipendente Approved; deviazione accettata: nessun record `ActivityStored`/`ActivityUpdated`, solo `ActivitySnapshot`); commit in attesa dell'utente
+- 2026-12-07 — piano pronto (4 giri di revisione, DEC-001..017 confermate); T01 completato (tier strong, revisione indipendente Approved; deviazione accettata: nessun record `ActivityStored`/`ActivityUpdated`, solo `ActivitySnapshot`); commit `6c487a9`
+- 2026-12-07 — T02 completato (tier strong, revisione indipendente Approved; suite ingestion verde solo con `Sync__Enabled=false` per `Sync:Enabled=true` nei user-secrets locali; messaggio di `ParseInt` di ingestion ora "un numero intero tra"); commit in attesa dell'utente
 
 ## Requirements
 `requirements.md`: 31 REQ e 25 AC (2026-12-07). Scelte: `activities` pubblica `ActivityStored/Updated/Deleted` con outbox e ripubblicazione dello storico (analytics consuma solo quelli); profilo manuale con storico piu' stime proposte e confermate dall'atleta; pagina Analisi completa nel web piu' zone e carico nel dettaglio attivita'; in scope VO2max, FTP, TDEE e confronto tra periodi; fuori scope `UserDeleted`, ritmo corretto per pendenza, SWOLF, fusione di duplicati, fusi orari (giorno UTC).
