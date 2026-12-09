@@ -308,7 +308,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T09: formule: ricostruzione della distanza e record
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-013, REQ-014, REQ-019; AC-011, AC-013; DEC-008, DEC-009
 **Depends on:** T06
 **Tier:** standard — funzioni pure su un modulo.
@@ -644,3 +644,4 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
   - Da T06 per T20 e T13/T07: aggiornare i riferimenti a «quattro servizi» in `ARCHITECTURE/05-infrastructure.md`, `ARCHITECTURE/01-services.md` e `README.md`, e la menzione di `Dev:UserId` per `analytics` in `docs/getting-started.md` e negli script di sviluppo; T13: il fallback autenticato dà 404 (non 405) per un metodo HTTP sbagliato su un percorso esistente; T07: controllare il log di avvio su un database nuovo (l'evento Error di EF sulla history table è atteso).
   - Da T07 per T13 e T16: validare `ctl_days`/`atl_days` con minimo 1 (EF sostituirebbe 0 col default); estendere `SchemaIsolationTests.Ac016` alla cronologia di `analytics` quando T16 avvia il servizio; la cadenza dello stream non è salvata (solo `avg_cadence`), come da DEC-007.
   - Da T08 per T12/T13/T20: il servizio passa a `LoadFormulas` il sesso del profilo se presente (altrimenti coefficienti Banister maschili, metodo senza suffisso) e converte in m/s i ritmi dell'utente per le zone di ritmo; convenzioni documentate in `FORMULAS.md` da portare nell'ADR: zone di nuoto con percentuali di Friel sul CSS, hrTSS con riferimento 1 h all'85% della riserva = 100 (il profilo non ha la FC di soglia), sport `other` con ripiego sulla FC, `ElevationFormulas.Gain` senza livellamento (il rumore GPS sovrastima il dislivello), salti di posizione GPS rimandati a T09.
+  - Da T09 per T12/T20: chiavi dei record `power` (`5s`,`1min`,`5min`,`20min`,`60min`), `time` (`1km`,`5km`,`10km`,`half`,`marathon`,`100m`,`400m`,`1500m`); i record non attraversano pause, valori mancanti o salti GPS (un dropout di potenza, anche isolato, interrompe la finestra: record da 20 min sotto-rilevato con dropout, da dichiarare nell'ADR); `AlgorithmInfo.Version` resta 1.

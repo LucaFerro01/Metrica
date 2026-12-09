@@ -61,6 +61,9 @@ public static class AnomalyKinds
 
     /// <summary>FC sopra la FC massima del profilo: nel carico si usa la FC massima.</summary>
     public const string HeartRateAboveMax = "heart-rate-above-max";
+
+    /// <summary>Spostamento GPS implausibile tra due campioni (velocita' implicita oltre il massimo dello sport) o coordinata non valida: l'intervallo e' scartato.</summary>
+    public const string PositionJump = "position-jump";
 }
 
 /// <summary>

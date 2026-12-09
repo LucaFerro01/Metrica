@@ -26,6 +26,12 @@ public static class AnomalyRules
     /// <summary>Velocita' di nuoto massima in m/s (3,0: oltre il ritmo medio del record dei 50 m stile libero, ~2,4 m/s, con la spinta).</summary>
     public const double SwimSpeedMax = 3.0;
 
+    /// <summary>
+    /// Velocita' massima in m/s per la bici e per gli sport non specificati (30 m/s = 108 km/h: sopra le discese piu' veloci su
+    /// strada, ~28 m/s). Serve alla distanza ricostruita per riconoscere i salti di posizione.
+    /// </summary>
+    public const double RideSpeedMax = 30.0;
+
     /// <summary>Sotto questa velocita' (m/s) la corsa e' considerata ferma e non entra nel calcolo del ritmo.</summary>
     public const double RunMinMovingSpeed = 0.5;
 
