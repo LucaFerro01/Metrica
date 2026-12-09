@@ -1,0 +1,60 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Metrica.TestInfrastructure;
+
+namespace Metrica.Analytics.Tests;
+
+/// <summary>
+/// L'host reale di <c>Metrica.Analytics</c> (<c>Program</c>) in processo, con la stringa di connessione del ruolo
+/// <c>analytics_svc</c> e l'URL di NATS dei contenitori di prova.
+/// </summary>
+/// <remarks>
+/// <b>Trappola della configurazione.</b> <c>ConfigureAppConfiguration</c> e' applicato DOPO la costruzione dell'host: vale solo per i
+/// valori letti alla prima risoluzione dei servizi (<c>ConnectionStrings:Analytics</c>, <c>Nats:Url</c>). <c>Auth:*</c> e
+/// <c>Dev:UserId</c> sono letti da <c>Program</c> mentre registra i servizi: vanno in <c>startupSettings</c>
+/// (<c>UseSetting</c>), altrimenti sono IGNORATI IN SILENZIO. Nessun <c>Dev:UserId</c>: valgono solo i token.
+/// </remarks>
+internal sealed class AnalyticsHost(
+    string environment,
+    string connectionString,
+    string natsUrl,
+    IReadOnlyDictionary<string, string?>? startupSettings = null) : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment(environment);
+
+        foreach (var (key, value) in startupSettings ?? new Dictionary<string, string?>())
+        {
+            if (value is not null)
+            {
+                builder.UseSetting(key, value);
+            }
+        }
+
+        builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Nats:Url"] = natsUrl,
+                ["ConnectionStrings:Analytics"] = connectionString,
+            }));
+        builder.ConfigureLogging(logging => logging.ClearProviders());
+    }
+
+    /// <summary>Host in <c>Development</c> sul database condiviso come ruolo <c>analytics_svc</c>, con i token di <paramref name="issuer"/>.</summary>
+    public static AnalyticsHost Development(TimescaleFixture db, NatsFixture nats, TestTokenIssuer issuer, TestJwksServer jwks) =>
+        new("Development", db.ConnectionStringFor("analytics"), nats.Url, new Dictionary<string, string?>
+        {
+            ["Auth:Issuer"] = issuer.Issuer,
+            ["Auth:BackchannelAddress"] = jwks.BaseAddress,
+        });
+
+    /// <summary>Avvia l'host (i servizi si risolvono alla prima richiesta o a <c>Services</c>) e restituisce un client.</summary>
+    public HttpClient Start()
+    {
+        _ = Services;
+        return CreateClient();
+    }
+}

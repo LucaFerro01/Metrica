@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Formule di analytics: funzioni pure, SOLO la libreria di base di .NET (DEC-008, REQ-019). Nessun ProjectReference e nessun
+       PackageReference: la purezza e' garantita dai riferimenti del progetto e provata da un test (Metrica.Analytics.Formulas.Tests). -->
+
+</Project>

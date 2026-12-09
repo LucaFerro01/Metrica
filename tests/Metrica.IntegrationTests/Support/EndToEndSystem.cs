@@ -388,12 +388,16 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "identity");
             ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "ingestion");
             ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "activities");
+            ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "analytics");
             Apply(gatewaySettings, new Dictionary<string, string>
             {
                 ["Kestrel:Endpoints:Http:Url"] = $"http://127.0.0.1:{gatewayPort}",
                 ["ReverseProxy:Clusters:identity:Destinations:primary:Address"] = identity.Address,
                 ["ReverseProxy:Clusters:ingestion:Destinations:primary:Address"] = ingestion.Address,
                 ["ReverseProxy:Clusters:activities:Destinations:primary:Address"] = activities.Address,
+                // analytics non parte in questi scenari (nessuna logica ancora: T06 e' solo lo scheletro): il cluster punta a un indirizzo
+                // locale dove non ascolta nessuno, cosi' il gateway di prova non instrada mai verso la porta di sviluppo 5084.
+                ["ReverseProxy:Clusters:analytics:Destinations:primary:Address"] = "http://127.0.0.1:1",
                 ["Auth:Issuer"] = issuer,
                 ["Auth:BackchannelAddress"] = identity.Address,
                 ["Auth:ClockSkewSeconds"] = "0",

@@ -216,7 +216,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T06: analytics: scheletro del servizio
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-024, REQ-030; DEC-008, DEC-012
 **Depends on:** T01
 **Tier:** strong — nuovo host con autenticazione per audience e test del confine di sicurezza.
@@ -641,3 +641,4 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
   - Giro 3: 3 bloccanti (sorgente della monotonia → tabella `event_clock`; righe esatte dei test di T03; default `AckWait` per consumatore in T02) corretti.
   - Giro 4: 1 bloccante (ripubblicazione senza `event_clock` né lock) corretto.
   - Note da portare nell'ADR (T20): ripubblicazione che sovrascrive con lo snapshot corrente (innocuo); attività con `Source` > 32 caratteri accettate da `activities` finirebbero in DLQ in `analytics`; `MaxBatchBytes` ≥ attività massima; nessuna retention dell'outbox. Da recepire nei task: formule e soglie di T08/T11 da fissare nel codice con fonti; lock tra ricalcolo (T14) e consumatore per utente/fonte; riga `ActivityDeleted (di activities)` in `src/shared/contracts/README.md` → `ActivityRemoved` (T01).
+  - Da T06 per T20 e T13/T07: aggiornare i riferimenti a «quattro servizi» in `ARCHITECTURE/05-infrastructure.md`, `ARCHITECTURE/01-services.md` e `README.md`, e la menzione di `Dev:UserId` per `analytics` in `docs/getting-started.md` e negli script di sviluppo; T13: il fallback autenticato dà 404 (non 405) per un metodo HTTP sbagliato su un percorso esistente; T07: controllare il log di avvio su un database nuovo (l'evento Error di EF sulla history table è atteso).
