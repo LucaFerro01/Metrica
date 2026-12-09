@@ -51,6 +51,9 @@ public static class OmissionReasons
 
     /// <summary>Una costante di configurazione (CTL o ATL) non e' un intero tra 1 e il massimo documentato.</summary>
     public const string InvalidConstant = "invalid-constant";
+
+    /// <summary>Il valore proposto coincide con la soglia in vigore (entro la tolleranza): nessuna proposta.</summary>
+    public const string UnchangedThreshold = "unchanged-threshold";
 }
 
 /// <summary>Tipi di anomalia indicati nei risultati.</summary>

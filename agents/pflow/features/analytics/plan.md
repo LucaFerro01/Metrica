@@ -358,7 +358,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T11: formule: stime di FTP, VO2max e TDEE e proposte di soglia
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-008, REQ-018, REQ-019; AC-008, AC-017; DEC-008, DEC-011, DEC-016
 **Depends on:** T06, T09
 **Tier:** standard — funzioni pure su un modulo, metodi già decisi.
@@ -646,3 +646,4 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
   - Da T08 per T12/T13/T20: il servizio passa a `LoadFormulas` il sesso del profilo se presente (altrimenti coefficienti Banister maschili, metodo senza suffisso) e converte in m/s i ritmi dell'utente per le zone di ritmo; convenzioni documentate in `FORMULAS.md` da portare nell'ADR: zone di nuoto con percentuali di Friel sul CSS, hrTSS con riferimento 1 h all'85% della riserva = 100 (il profilo non ha la FC di soglia), sport `other` con ripiego sulla FC, `ElevationFormulas.Gain` senza livellamento (il rumore GPS sovrastima il dislivello), salti di posizione GPS rimandati a T09.
   - Da T09 per T12/T20: chiavi dei record `power` (`5s`,`1min`,`5min`,`20min`,`60min`), `time` (`1km`,`5km`,`10km`,`half`,`marathon`,`100m`,`400m`,`1500m`); i record non attraversano pause, valori mancanti o salti GPS (un dropout di potenza, anche isolato, interrompe la finestra: record da 20 min sotto-rilevato con dropout, da dichiarare nell'ADR); `AlgorithmInfo.Version` resta 1.
   - Da T10 per T15/T20: EMA con fattore 1/N (definizione TrainingPeaks), TSB = CTL−ATL del giorno precedente (0 fino al primo giorno con attività), costanti 1–365, intervallo massimo 1830 giorni (5 anni) rifiutato con `range-too-large` (anche per ciascun intervallo del confronto), periodi vuoti inclusi con zeri, dislivello assente = 0, percentuale del confronto assente se la base A è zero; T15 mappa i motivi `range-too-large`, `invalid-range`, `invalid-constant`, `invalid-input` su codici di errore `type` dell'API.
+  - Da T11 per T12/T15/T20: l'estrazione dei record a 20 min da `BestEfforts`, dei massimi di FC per attività, dell'età in anni e del sesso/peso dal profilo è del chiamante (T12); le unità sono miste di proposito (`BasalMetabolicRateKcal` in kcal/die, energia e TDEE in kJ); efficienza 24% applicata all'energia netta (convenzione dichiarata nei limiti `efficiency-assumed`); `basis_hash` = SHA-256 sullo sforzo migliore (un nuovo sforzo più debole non rimette in gioco un rifiuto); `DecideProposal` non gestisce una proposta pending diventata superflua perché la soglia ora coincide (da gestire in T12/T13); VO2max in corsa senza termine di pendenza; la FC massima non ha finestra temporale interna.
