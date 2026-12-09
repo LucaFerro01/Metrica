@@ -123,6 +123,43 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
     }
 
     /// <summary>
+    /// analytics T07, AC-021 (REQ-025): <c>analytics_svc</c> non legge ne' scrive negli schemi <c>identity</c>, <c>ingestion</c> e
+    /// <c>activities</c> (tabelle vere, cronologia delle migrazioni compresa) e gli altri tre ruoli non toccano lo schema <c>analytics</c>
+    /// (nemmeno creandovi tabelle, e leggendo e scrivendo quelle che ci fossero); <c>analytics_svc</c> opera invece sul proprio schema (controllo
+    /// positivo con le stesse istruzioni). Il sistema end-to-end non avvia ancora analytics: lo schema puo' non avere tabelle, e allora la prova
+    /// per gli altri ruoli e' la creazione di una tabella.
+    /// </summary>
+    [Fact]
+    public async Task Ac021_AnalyticsRoleIsIsolated_InBothDirections()
+    {
+        await using var system = await EndToEndSystem.StartAsync(db, nats);
+        await DropProbeTablesAsync(system);
+
+        string[] others = ["identity", "ingestion", "activities"];
+        var tables = new Dictionary<string, IReadOnlyList<string>>();
+        foreach (var service in others.Append("analytics"))
+        {
+            tables[service] = await TablesOfAsync(system, service);
+        }
+
+        Assert.All(others, service => Assert.NotEmpty(tables[service]));   // gli schemi veri hanno tabelle: la matrice non prova il vuoto
+
+        // Positivo: sul proprio schema analytics_svc legge e scrive (e toglie la tabella di prova).
+        await AssertAllowedAsync("analytics", "analytics", tables["analytics"]);
+
+        // Negativo: analytics_svc, su ogni tabella degli altri schemi (e per crearvene una), e gli altri ruoli su analytics.
+        foreach (var other in others)
+        {
+            await AssertDeniedOnOneConnectionAsync("analytics", await StatementsAsync(other, tables[other]));
+            await AssertDeniedOnOneConnectionAsync(other, await StatementsAsync("analytics", tables["analytics"]));
+        }
+
+        await AssertDeniedAsync("analytics", "CREATE SCHEMA it_isolation_escape");
+        await AssertDeniedAsync("analytics", "SET ROLE activities_svc");
+        await AssertDeniedAsync("activities", "SET ROLE analytics_svc");
+    }
+
+    /// <summary>
     /// strava-sync T15, AC-016: le migrazioni della feature sono esattamente le tre approvate, e nessun'altra: i file nel repository e la
     /// cronologia applicata dai servizi veri nel database coincidono con l'elenco (le iniziali piu' le tre). Con la feature analytics
     /// l'elenco di <c>activities</c> comprende anche <c>AddOutboxAndRepublishState</c> (outbox, stato di ripubblicazione e orologio degli eventi).
@@ -143,9 +180,16 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
             ["ingestion"] = ["20261113123204_InitialIngestionSchema", "20261202153614_AddStravaSyncSchema"],
         };
 
+        // analytics (T07): una sola migrazione approvata. Il sistema end-to-end non avvia ancora analytics (l'integrazione e' di un task
+        // successivo): per lui si verificano i file e il ruolo (vedi Ac021_...), non la cronologia nel database.
+        var expectedFiles = new Dictionary<string, string[]>(expected)
+        {
+            ["analytics"] = ["20261209112345_InitialAnalyticsSchema"],
+        };
+
         // File: ogni servizio ha nella sua cartella Migrations solo questi (esclusi i .Designer e lo snapshot, che non sono migrazioni).
         var root = RepositoryRoot();
-        foreach (var (service, ids) in expected)
+        foreach (var (service, ids) in expectedFiles)
         {
             var project = $"Metrica.{char.ToUpperInvariant(service[0])}{service[1..]}";
             var folder = Path.Combine(root, "src", "services", service, "src", project, "Migrations");
@@ -206,6 +250,7 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
     {
         await system.Db.ExecuteAsync("DROP TABLE IF EXISTS ingestion.it_isolation_probe");
         await system.Db.ExecuteAsync("DROP TABLE IF EXISTS activities.it_isolation_probe");
+        await system.Db.ExecuteAsync("DROP TABLE IF EXISTS analytics.it_isolation_probe");
     }
 
     private async Task AssertAllowedAsync(string role, string schema, IReadOnlyList<string> tables)

@@ -242,7 +242,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T07: analytics: schema e consumo degli eventi
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-005, REQ-006, REQ-025; AC-002, AC-021; DEC-002, DEC-007, DEC-010, DEC-016
 **Depends on:** T01, T02, T06
 **Tier:** strong — migrazione di schema, ordinamento commutativo degli eventi, dati sulla salute.
@@ -642,3 +642,4 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
   - Giro 4: 1 bloccante (ripubblicazione senza `event_clock` né lock) corretto.
   - Note da portare nell'ADR (T20): ripubblicazione che sovrascrive con lo snapshot corrente (innocuo); attività con `Source` > 32 caratteri accettate da `activities` finirebbero in DLQ in `analytics`; `MaxBatchBytes` ≥ attività massima; nessuna retention dell'outbox. Da recepire nei task: formule e soglie di T08/T11 da fissare nel codice con fonti; lock tra ricalcolo (T14) e consumatore per utente/fonte; riga `ActivityDeleted (di activities)` in `src/shared/contracts/README.md` → `ActivityRemoved` (T01).
   - Da T06 per T20 e T13/T07: aggiornare i riferimenti a «quattro servizi» in `ARCHITECTURE/05-infrastructure.md`, `ARCHITECTURE/01-services.md` e `README.md`, e la menzione di `Dev:UserId` per `analytics` in `docs/getting-started.md` e negli script di sviluppo; T13: il fallback autenticato dà 404 (non 405) per un metodo HTTP sbagliato su un percorso esistente; T07: controllare il log di avvio su un database nuovo (l'evento Error di EF sulla history table è atteso).
+  - Da T07 per T13 e T16: validare `ctl_days`/`atl_days` con minimo 1 (EF sostituirebbe 0 col default); estendere `SchemaIsolationTests.Ac016` alla cronologia di `analytics` quando T16 avvia il servizio; la cadenza dello stream non è salvata (solo `avg_cadence`), come da DEC-007.

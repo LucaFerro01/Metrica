@@ -27,6 +27,16 @@ builder.Services.AddDbContext<AnalyticsDbContext>((services, options) =>
         services.GetRequiredService<IConfiguration>().GetConnectionString("Analytics")
             ?? throw new InvalidOperationException("Manca la stringa di connessione 'ConnectionStrings:Analytics'.")));
 
+// Consumatori durevoli degli eventi di activities (REQ-005; DEC-002): opzioni lette ORA da builder.Configuration (sezioni
+// Consumers:ActivityStored, :ActivityUpdated, :ActivityRemoved; chiavi sconosciute rifiutate all'avvio). Un override aggiunto dopo la
+// costruzione dell'host (ConfigureAppConfiguration delle WebApplicationFactory) non arriva qui: nei test serve UseSetting.
+builder.Services.AddEventConsumer<AnalyticsDbContext, ActivitySnapshot, ActivityStoredHandler>(
+    ActivityStoredConsumer.CreateOptions(builder.Configuration));
+builder.Services.AddEventConsumer<AnalyticsDbContext, ActivitySnapshot, ActivityUpdatedHandler>(
+    ActivityUpdatedConsumer.CreateOptions(builder.Configuration));
+builder.Services.AddEventConsumer<AnalyticsDbContext, ActivityRemoved, ActivityRemovedHandler>(
+    ActivityRemovedConsumer.CreateOptions(builder.Configuration));
+
 // /health/ready: solo il database. NATS non e' un controllo di prontezza.
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", tags: [ServiceDefaultsExtensions.ReadyTag]);

@@ -44,12 +44,25 @@ internal sealed class AnalyticsHost(
     }
 
     /// <summary>Host in <c>Development</c> sul database condiviso come ruolo <c>analytics_svc</c>, con i token di <paramref name="issuer"/>.</summary>
-    public static AnalyticsHost Development(TimescaleFixture db, NatsFixture nats, TestTokenIssuer issuer, TestJwksServer jwks) =>
-        new("Development", db.ConnectionStringFor("analytics"), nats.Url, new Dictionary<string, string?>
+    public static AnalyticsHost Development(
+        TimescaleFixture db,
+        NatsFixture nats,
+        TestTokenIssuer issuer,
+        TestJwksServer jwks,
+        IReadOnlyDictionary<string, string?>? extraStartupSettings = null)
+    {
+        var settings = new Dictionary<string, string?>
         {
             ["Auth:Issuer"] = issuer.Issuer,
             ["Auth:BackchannelAddress"] = jwks.BaseAddress,
-        });
+        };
+        foreach (var (key, value) in extraStartupSettings ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
+        }
+
+        return new AnalyticsHost("Development", db.ConnectionStringFor("analytics"), nats.Url, settings);
+    }
 
     /// <summary>Avvia l'host (i servizi si risolvono alla prima richiesta o a <c>Services</c>) e restituisce un client.</summary>
     public HttpClient Start()

@@ -34,7 +34,7 @@ internal sealed class Database(TimescaleFixture fixture)
     public TimescaleFixture Fixture { get; } = fixture;
 
     /// <summary>
-    /// Svuota le tabelle dei due schemi (se esistono gia': alla prima esecuzione le crea la migrazione all'avvio degli host).
+    /// Svuota le tabelle degli schemi dei servizi (se esistono gia': alla prima esecuzione le crea la migrazione all'avvio degli host).
     /// Sicuro solo perche' la collection non gira in parallelo e gli host dello scenario non sono ancora avviati.
     /// </summary>
     public Task ResetAsync() => ExecuteAsync(
@@ -44,6 +44,7 @@ internal sealed class Database(TimescaleFixture fixture)
             -- Tabella di prova del test sugli schemi: non deve sopravvivere a un test fallito.
             DROP TABLE IF EXISTS ingestion.it_isolation_probe;
             DROP TABLE IF EXISTS activities.it_isolation_probe;
+            DROP TABLE IF EXISTS analytics.it_isolation_probe;
             IF to_regclass('ingestion.outbox') IS NOT NULL THEN
                 TRUNCATE ingestion.outbox, ingestion.uploads;
             END IF;
@@ -58,6 +59,12 @@ internal sealed class Database(TimescaleFixture fixture)
                 TRUNCATE activities.activity_stream, activities.activity_laps, activities.activity_segment_efforts, activities.activity_tombstones,
                     activities.activity_source_revocations, activities.inbox, activities.outbox, activities.republish_state,
                     activities.event_clock, activities.activities;
+            END IF;
+            -- Schema analytics (migrazione InitialAnalyticsSchema): esiste solo se un servizio analytics ha migrato questo database.
+            IF to_regclass('analytics.activities') IS NOT NULL THEN
+                TRUNCATE analytics.activity_metrics, analytics.best_efforts, analytics.activity_tombstones, analytics.inbox,
+                    analytics.profile_values, analytics.zone_overrides, analytics.load_settings, analytics.threshold_proposals,
+                    analytics.recompute_jobs, analytics.activities;
             END IF;
         END
         $$;

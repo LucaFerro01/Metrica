@@ -27,18 +27,17 @@ public sealed class HostBehaviorTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task Host_StartsWithTheRealConfiguration_AndTheStartupMigrationWithNoMigrationsDoesNotFail()
+    public async Task Host_StartsWithTheRealConfiguration_AndTheStartupMigrationIsApplied()
     {
         using var issuer = new TestTokenIssuer();
         await using var jwks = await TestJwksServer.StartAsync(issuer);
         await using var host = AnalyticsHost.Development(db, nats, issuer, jwks);
         using var client = host.Start();
 
-        // Il contesto e' vuoto (T06): nessuna migrazione definita; quella dell'avvio e' gia' passata (MigrateUnderLock senza errori)
-        // e il database e' raggiungibile.
+        // La migrazione dell'avvio (MigrateUnderLock) e' gia' passata: lo schema iniziale e' applicato e il database e' raggiungibile.
         await using var scope = host.Services.CreateAsyncScope();
         var context = scope.ServiceProvider.GetRequiredService<AnalyticsDbContext>();
-        Assert.Empty(context.Database.GetMigrations());
+        Assert.Single(context.Database.GetMigrations());
         Assert.Empty(await context.Database.GetPendingMigrationsAsync());
         Assert.Equal(AnalyticsDbContext.SchemaName, context.Model.GetDefaultSchema());
         Assert.True(await context.Database.CanConnectAsync());
