@@ -43,7 +43,23 @@ Contratto: `ActivityImported` (versione 1) ha i campi opzionali `SourceUpdatedAt
 - **Limite sulla fonte.** `source` di `ActivityImported` è ora al massimo 32 caratteri (come negli eventi di cancellazione e revoca e nelle colonne `event_clock.source`, lapidi e marcatori): un evento con una fonte più lunga va in DLQ alla validazione.
 - **Limiti noti.** Nessuna retention dell'outbox (le righe pubblicate restano); una purga grande scrive una riga di outbox per attività nella stessa transazione. `OutboxRelay` e consumatori condividono lo stesso database: il relay parte con l'host (in `Development` anche nei test d'integrazione).
 
-La ripubblicazione dello storico (tabella `republish_state`) è un lavoro successivo e non è ancora avviabile.
+### Ripubblicazione dello storico
+
+Un lavoro in background (`RepublishService`) ripubblica come `ActivityStored` le attività già salvate, così `analytics` ottiene lo storico. È **spento di default**: senza `Republish:Enabled=true` non legge né scrive nulla. Si avvia con la configurazione (variabili d'ambiente `Republish__Enabled=true`, `Republish__Round=1`, oppure user-secrets) e riavviando il servizio; a fine scorrimento si ferma da solo (stato `completed`).
+
+| Chiave | Significato | Predefinito |
+| --- | --- | --- |
+| `Republish:Enabled` | accende il lavoro | `false` |
+| `Republish:Round` | numero del giro, intero ≥ 1; un valore diverso da quello salvato in `republish_state` ricomincia da capo, lo stesso di un giro concluso non fa nulla | `1` |
+| `Republish:BatchSize` | attività per lotto (e per transazione), da 1 a 100 | `20` |
+| `Republish:MaxBatchBytes` | il lotto termina quando la somma dei payload supera questo valore; il lotto pubblica comunque almeno una attività. Deve essere almeno quanto l'attività più grande (fino a circa 8 MiB), altrimenti ogni lotto contiene una sola attività | `16777216` (16 MiB) |
+
+Le chiavi sconosciute e i valori non validi fanno fallire l'avvio. Per ripetere la ripubblicazione si imposta un `Round` nuovo (gli id degli eventi dipendono dal giro, quindi `analytics` li riceve come nuovi); si può interrompere e riavviare in qualsiasi momento: riprende dal cursore `(last_user_id, last_activity_id)` di `republish_state` (riga unica creata a runtime), senza duplicare nulla nello stesso giro.
+
+- **Ordine.** Le attività si scorrono per `(user_id, id)`. Per ciascuna, sotto il blocco `(utente, fonte)`, si rilegge: se è stata cancellata nel frattempo si salta (e il cursore avanza). `OccurredAt` = `max(orologio, CreatedAt, SourceUpdatedAt, ultimo di event_clock + 1 µs)`, quindi strettamente crescente per `(utente, fonte)` insieme agli eventi normali.
+- **Transazione.** Un lotto è una transazione: eventi, `event_clock` e cursore si confermano insieme, dopo un guasto si riprende dall'ultimo lotto confermato. Il lavoro è serializzato anche tra più istanze con un blocco consultivo.
+- **Fonti lunghe.** Le righe con `source` oltre 32 caratteri (anteriori al limite) si saltano; a fine giro si registra solo il loro numero.
+- **Costo.** Non c'è un indice su `(user_id, id)`: ogni lotto ordina la tabella. Va bene come lavoro una tantum, non da lasciare acceso.
 
 ## API di lettura
 

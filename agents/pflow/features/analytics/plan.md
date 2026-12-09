@@ -159,7 +159,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T04: activities: ripubblicazione dello storico
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-004; AC-005; DEC-005
 **Depends on:** T03
 **Tier:** strong — lavoro in background con cursore persistito, concorrenza e migrazione.

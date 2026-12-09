@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Metrica.Activities;
 using Metrica.Contracts;
 using Metrica.Messaging;
@@ -64,6 +65,15 @@ builder.Services.AddOptions<ActivitiesApiOptions>()
     .Validate(o => o.IsValid(), ActivitiesApiOptions.ValidationMessage)
     .ValidateOnStart();
 builder.Services.AddScoped<ActivityStreamReader>();
+
+// Ripubblicazione dello storico (REQ-004, DEC-005): spenta di default (Republish:Enabled). Il servizio e' sempre registrato e legge le opzioni alla
+// partenza: spento termina subito senza toccare il database. Chiavi sconosciute e valori non validi fanno fallire l'avvio.
+builder.Services.AddSingleton<IValidateOptions<RepublishOptions>, RepublishOptionsValidator>();
+builder.Services.AddOptions<RepublishOptions>()
+    .BindConfiguration(RepublishOptions.SectionName, binder => binder.ErrorOnUnknownConfiguration = true)
+    .ValidateOnStart();
+builder.Services.AddScoped<RepublishRunner>();
+builder.Services.AddHostedService<RepublishService>();
 
 // JSON delle API (e quindi dello schema OpenAPI) come i contratti: Sport e' "run" e non "Run" o 0 (DEC-005); numeri solo come
 // numeri (le opzioni web predefinite accettano anche stringhe e lo schema diventerebbe "number | string" nel client generato).
