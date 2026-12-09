@@ -189,9 +189,9 @@ public sealed class ActivityEventValidationTests(TimescaleFixture db)
 
         var error = await Assert.ThrowsAsync<EventValidationException>(() => handler switch
         {
-            "stored" => new ActivityStoredHandler(context).HandleAsync(Stored(UserId, Snapshot(tooLong, "x"), T0), CancellationToken.None),
-            "updated" => new ActivityUpdatedHandler(context).HandleAsync(Updated(UserId, Snapshot(tooLong, "x"), T0), CancellationToken.None),
-            _ => new ActivityRemovedHandler(context).HandleAsync(Removed(UserId, tooLong, "x", T0), CancellationToken.None),
+            "stored" => new ActivityStoredHandler(context, TestCalculator.For(context)).HandleAsync(Stored(UserId, Snapshot(tooLong, "x"), T0), CancellationToken.None),
+            "updated" => new ActivityUpdatedHandler(context, TestCalculator.For(context)).HandleAsync(Updated(UserId, Snapshot(tooLong, "x"), T0), CancellationToken.None),
+            _ => new ActivityRemovedHandler(context, TestCalculator.For(context)).HandleAsync(Removed(UserId, tooLong, "x", T0), CancellationToken.None),
         });
 
         AssertSafe(error);
@@ -208,8 +208,8 @@ public sealed class ActivityEventValidationTests(TimescaleFixture db)
         await using var transaction = await context.Database.BeginTransactionAsync();
 
         await Assert.ThrowsAsync<EventValidationException>(() =>
-            new ActivityStoredHandler(context).HandleAsync(Updated(UserId, Snapshot("file", "x"), T0), CancellationToken.None));
+            new ActivityStoredHandler(context, TestCalculator.For(context)).HandleAsync(Updated(UserId, Snapshot("file", "x"), T0), CancellationToken.None));
         await Assert.ThrowsAsync<EventValidationException>(() =>
-            new ActivityUpdatedHandler(context).HandleAsync(Stored(UserId, Snapshot("file", "x"), T0), CancellationToken.None));
+            new ActivityUpdatedHandler(context, TestCalculator.For(context)).HandleAsync(Stored(UserId, Snapshot("file", "x"), T0), CancellationToken.None));
     }
 }

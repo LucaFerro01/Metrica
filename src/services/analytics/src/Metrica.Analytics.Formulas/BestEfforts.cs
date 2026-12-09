@@ -76,7 +76,16 @@ public static class BestEfforts
     }
 
     /// <summary>Potenza media migliore a 5 s, 1, 5, 20 e 60 minuti: media pesata sul tempo su finestre continue, calcolo esatto sul segnale a tratti costanti.</summary>
-    public static IReadOnlyList<BestEffort> Power(IReadOnlyList<double>? times, IReadOnlyList<double?>? power)
+    public static IReadOnlyList<BestEffort> Power(IReadOnlyList<double>? times, IReadOnlyList<double?>? power) =>
+        Power(times, power, windowKeys: null);
+
+    /// <summary>
+    /// Come <see cref="Power(IReadOnlyList{double}?, IReadOnlyList{double?}?)"/> ma calcola solo le finestre indicate
+    /// (<paramref name="windowKeys"/>: "5s", "1min", "5min", "20min", "60min"; <c>null</c> = tutte), nell'ordine canonico.
+    /// Il valore di ogni finestra non dipende dalle altre.
+    /// </summary>
+    public static IReadOnlyList<BestEffort> Power(
+        IReadOnlyList<double>? times, IReadOnlyList<double?>? power, IReadOnlyCollection<string>? windowKeys)
     {
         const string method = "best-power-sliding-window";
         var anomalies = new AnomalyCollector();
@@ -85,6 +94,11 @@ public static class BestEfforts
         var records = new List<BestEffort>(PowerWindows.Length);
         foreach (var (key, seconds) in PowerWindows)
         {
+            if (windowKeys is not null && !windowKeys.Contains(key))
+            {
+                continue;
+            }
+
             if (segments is null)
             {
                 records.Add(new BestEffort(RecordKinds.Power, key, Result.Omitted<BestEffortValue>(method, reason!, list)));
@@ -283,7 +297,10 @@ public static class BestEfforts
     /// </summary>
     private static BestEffortValue? BestPowerWindow(List<PowerSegment> segments, double window)
     {
-        BestEffortValue? best = null;
+        // Gli indici si calcolano una sola volta, per il vincitore (O(log n)), non a ogni nuovo massimo.
+        PowerSegment? bestSegment = null;
+        var bestStart = 0.0;
+        var bestValue = 0.0;
         foreach (var s in segments)
         {
             var first = s.Times[0];
@@ -293,29 +310,40 @@ public static class BestEfforts
                 continue;
             }
 
-            var starts = new SortedSet<double>();
-            foreach (var time in s.Times)
+            // Candidati = confini e (confine - finestra): due sequenze gia' crescenti, fuse in modo lineare (a parita' vale il
+            // primo istante, perche' il massimo cambia solo se strettamente maggiore).
+            var t = s.Times;
+            int a = 0, b = 0;
+            while (a < t.Length || b < t.Length)
             {
-                starts.Add(time);
-                starts.Add(time - window);
-            }
+                double start;
+                if (b >= t.Length || (a < t.Length && t[a] <= t[b] - window))
+                {
+                    start = t[a++];
+                }
+                else
+                {
+                    start = t[b++] - window;
+                }
 
-            foreach (var start in starts)
-            {
                 if (start < first - Epsilon || start + window > last + Epsilon)
                 {
                     continue;
                 }
 
                 var average = (EnergyAt(s, Math.Min(start + window, last)) - EnergyAt(s, Math.Max(start, first))) / window;
-                if (best is null || average > best.Value + Epsilon)
+                if (bestSegment is null || average > bestValue + Epsilon)
                 {
-                    best = new BestEffortValue(average, StartIndexOf(s, start), EndIndexOf(s, start + window));
+                    bestSegment = s;
+                    bestStart = start;
+                    bestValue = average;
                 }
             }
         }
 
-        return best;
+        return bestSegment is null
+            ? null
+            : new BestEffortValue(bestValue, StartIndexOf(bestSegment, bestStart), EndIndexOf(bestSegment, bestStart + window));
     }
 
     private static double EnergyAt(PowerSegment s, double time)
@@ -332,23 +360,25 @@ public static class BestEfforts
         return s.Energy[lo] + fraction * (s.Energy[hi] - s.Energy[lo]);
     }
 
+    // Ricerca binaria sui confini (istanti strettamente crescenti nel tratto): ultimo confine non successivo all'inizio.
     private static int StartIndexOf(PowerSegment s, double start)
     {
-        var k = 0;
-        while (k + 1 < s.Times.Length && s.Times[k + 1] <= start + Epsilon)
+        var k = Array.BinarySearch(s.Times, start + Epsilon);
+        if (k < 0)
         {
-            k++;
+            k = Math.Max(~k - 1, 0);
         }
 
         return s.SampleIndex[k];
     }
 
+    // Primo confine non precedente alla fine.
     private static int EndIndexOf(PowerSegment s, double end)
     {
-        var k = 0;
-        while (k < s.Times.Length - 1 && s.Times[k] < end - Epsilon)
+        var k = Array.BinarySearch(s.Times, end - Epsilon);
+        if (k < 0)
         {
-            k++;
+            k = Math.Min(~k, s.Times.Length - 1);
         }
 
         return s.SampleIndex[k];

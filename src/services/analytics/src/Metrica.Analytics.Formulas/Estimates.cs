@@ -283,7 +283,7 @@ public static class Estimates
             return Missing(MethodVo2Ride, OmissionReasons.MissingStream);
         }
 
-        var effort = BestEfforts.Power(input.TimeOffsetSeconds, input.PowerWatts).Single(r => r.WindowKey == "5min").Result;
+        var effort = BestEfforts.Power(input.TimeOffsetSeconds, input.PowerWatts, ["5min"]).Single(r => r.WindowKey == "5min").Result;
         if (effort.IsOmitted)
         {
             return Missing(MethodVo2Ride, effort.OmissionReason!, effort.Anomalies);

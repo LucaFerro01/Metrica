@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 using Metrica.Contracts;
 using Metrica.Messaging;
@@ -21,10 +22,15 @@ internal static class MigratedDatabase
         })).Value;
 
     /// <summary>Contesto dedicato al test come <c>analytics_svc</c>; la connessione si apre solo se serve.</summary>
-    public static AnalyticsDbContext NewContext(TimescaleFixture db)
+    public static AnalyticsDbContext NewContext(TimescaleFixture db, ILoggerFactory? loggerFactory = null)
     {
         var options = new DbContextOptionsBuilder<AnalyticsDbContext>();
         AnalyticsDbContext.Configure(options, db.ConnectionStringFor("analytics"));
+        if (loggerFactory is not null)
+        {
+            options.UseLoggerFactory(loggerFactory);
+        }
+
         return new AnalyticsDbContext(options.Options);
     }
 }
@@ -87,21 +93,24 @@ internal static class SnapshotEvents
 /// <summary>Un evento da applicare: il tipo decide il gestore.</summary>
 internal abstract record AppliedEvent
 {
-    public abstract Task ApplyAsync(AnalyticsDbContext context);
+    public abstract Task ApplyAsync(AnalyticsDbContext context, ActivityMetricsCalculator calculator);
 
     public sealed record Stored(EventEnvelope<ActivitySnapshot> Envelope) : AppliedEvent
     {
-        public override Task ApplyAsync(AnalyticsDbContext context) => new ActivityStoredHandler(context).HandleAsync(Envelope, CancellationToken.None);
+        public override Task ApplyAsync(AnalyticsDbContext context, ActivityMetricsCalculator calculator) =>
+            new ActivityStoredHandler(context, calculator).HandleAsync(Envelope, CancellationToken.None);
     }
 
     public sealed record Updated(EventEnvelope<ActivitySnapshot> Envelope) : AppliedEvent
     {
-        public override Task ApplyAsync(AnalyticsDbContext context) => new ActivityUpdatedHandler(context).HandleAsync(Envelope, CancellationToken.None);
+        public override Task ApplyAsync(AnalyticsDbContext context, ActivityMetricsCalculator calculator) =>
+            new ActivityUpdatedHandler(context, calculator).HandleAsync(Envelope, CancellationToken.None);
     }
 
     public sealed record Removed(EventEnvelope<ActivityRemoved> Envelope) : AppliedEvent
     {
-        public override Task ApplyAsync(AnalyticsDbContext context) => new ActivityRemovedHandler(context).HandleAsync(Envelope, CancellationToken.None);
+        public override Task ApplyAsync(AnalyticsDbContext context, ActivityMetricsCalculator calculator) =>
+            new ActivityRemovedHandler(context, calculator).HandleAsync(Envelope, CancellationToken.None);
     }
 }
 
@@ -170,20 +179,6 @@ internal static class AnalyticsData
         return new KeyState(row is not null, row?.ActivityId, row?.DistanceMeters, row?.LastEventAt, tombstone);
     }
 
-    /// <summary>Metrica e record di prova per l'attivita': la cancellazione deve toglierli (ON DELETE CASCADE).</summary>
-    public static async Task AddMetricsAsync(TimescaleFixture db, Guid analyticsActivityId, Guid userId)
-    {
-        await ExecuteAsync(
-            db,
-            """
-            INSERT INTO analytics.activity_metrics (activity_id, user_id, algorithm_version, computed_at, day, sport, zone_seconds, omitted, anomalies)
-            VALUES (@a, @u, 1, now(), current_date, 'ride', '{}', '[]', '[]');
-            INSERT INTO analytics.best_efforts (activity_id, kind, window_key, user_id, sport, value)
-            VALUES (@a, 'power', '300', @u, 'ride', 250.5), (@a, 'power', '1200', @u, 'ride', 220.5);
-            """,
-            ("a", analyticsActivityId), ("u", userId));
-    }
-
     public static async Task ExecuteAsync(TimescaleFixture db, string sql, params (string Name, object Value)[] parameters)
     {
         await using var connection = new NpgsqlConnection(db.AdminConnectionString);
@@ -218,15 +213,30 @@ internal static class AnalyticsData
     }
 }
 
+/// <summary>Calcolatore delle metriche per i test: versione dell'algoritmo e orologio scelti dal test (predefiniti: versione 1, 2026-03-15).</summary>
+internal static class TestCalculator
+{
+    /// <summary>Un "oggi" fisso: le stime e le proposte usano gli ultimi 90 giorni da qui.</summary>
+    public static readonly DateTimeOffset Now = new(2026, 3, 15, 12, 0, 0, TimeSpan.Zero);
+
+    public static ActivityMetricsCalculator For(AnalyticsDbContext context, int version = 1, TimeProvider? clock = null) =>
+        new(context, new FixedVersion(version), clock ?? new ManualTimeProvider(Now));
+
+    private sealed class FixedVersion(int version) : IAlgorithmVersionProvider
+    {
+        public int Version => version;
+    }
+}
+
 /// <summary>Applica gli eventi come fa il consumatore: un contesto e una transazione per evento, confermata se il gestore non fallisce.</summary>
 internal static class Apply
 {
-    public static async Task InTransactionAsync(TimescaleFixture db, AppliedEvent applied)
+    public static async Task InTransactionAsync(TimescaleFixture db, AppliedEvent applied, int version = 1, TimeProvider? clock = null)
     {
         await MigratedDatabase.EnsureAsync(db);
         await using var context = MigratedDatabase.NewContext(db);
         await using var transaction = await context.Database.BeginTransactionAsync();
-        await applied.ApplyAsync(context);
+        await applied.ApplyAsync(context, TestCalculator.For(context, version, clock));
         await transaction.CommitAsync();
     }
 

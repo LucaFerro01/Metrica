@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
+using Metrica.Analytics.Formulas;
 using Metrica.Contracts;
 using Metrica.Messaging;
 using Metrica.TestInfrastructure;
@@ -280,5 +282,57 @@ public sealed class ActivityConsumersHostTests(TimescaleFixture db, NatsFixture 
         Assert.Equal(0, counters.Processed);
         Assert.Equal(0, await AnalyticsData.CountAsync(db, "activities", userId));
         Assert.Equal(tombstones, await AnalyticsData.CountAsync(db, "activity_tombstones"));
+    }
+
+    [Fact]
+    public async Task AStoredEvent_FromNats_ProducesTheMetricsInTheSameTransaction_WithTheDefaultAlgorithmVersion()
+    {
+        await using var scenario = await Scenario.CreateAsync(nats);
+        var (host, issuer, jwks) = await StartAsync();
+        await using var _1 = host;
+        using var _2 = issuer;
+        await using var _3 = jwks;
+        var userId = Guid.NewGuid();
+        await MetricsData.SetFullProfileAsync(db, userId);
+        var externalId = $"ext-{Guid.NewGuid():N}";
+        var data = Streams.Activity(externalId, Sport.Ride, Streams.Build(3601, power: _ => 200.0, heartRate: _ => 150.0), moving: 3600, source: Source);
+
+        await scenario.PublishAsync(EventNames.ActivityStoredSubject, Serialize(Stored(userId, data, T0)));
+
+        await Eventually.AssertAsync(async () => await MetricsData.MetricsAsync(db, userId, Source, externalId) is not null, Timeout, "metriche calcolate");
+        var metrics = (await MetricsData.MetricsAsync(db, userId, Source, externalId))!;
+        Assert.Equal(100, metrics.Tss!.Value, 6);   // un'ora a 200 W con FTP 200 W
+        Assert.Equal(AlgorithmInfo.Version, metrics.AlgorithmVersion);
+        Assert.IsType<AlgorithmVersionProvider>(host.Services.GetRequiredService<IAlgorithmVersionProvider>());
+        Assert.Equal(5, (await MetricsData.BestEffortsAsync(db, userId, Source, externalId)).Count);
+    }
+
+    [Fact]
+    public async Task TheAlgorithmVersionProvider_CanBeReplacedInTheHost()
+    {
+        await using var scenario = await Scenario.CreateAsync(nats);
+        await MigratedDatabase.EnsureAsync(db);
+        var issuer = new TestTokenIssuer();
+        await using var jwks = await TestJwksServer.StartAsync(issuer);
+        using var _1 = issuer;
+        await using var baseHost = AnalyticsHost.Development(db, nats, issuer, jwks, FastRetries);
+        await using var host = baseHost.WithWebHostBuilder(
+            builder => builder.ConfigureTestServices(services => services.AddSingleton<IAlgorithmVersionProvider>(new ReplacedVersion())));
+        _ = host.Services;   // avvia solo l'host con il provider sostituito
+        var userId = Guid.NewGuid();
+        var externalId = $"ext-{Guid.NewGuid():N}";
+
+        await scenario.PublishAsync(
+            EventNames.ActivityStoredSubject, Serialize(Stored(userId, Streams.Activity(externalId, Sport.Ride, Streams.Build(100, power: _ => 200.0), source: Source), T0)));
+
+        await Eventually.AssertAsync(async () => await MetricsData.MetricsAsync(db, userId, Source, externalId) is not null, Timeout, "metriche calcolate");
+        Assert.Equal(ReplacedVersion.Value, (await MetricsData.MetricsAsync(db, userId, Source, externalId))!.AlgorithmVersion);
+    }
+
+    private sealed class ReplacedVersion : IAlgorithmVersionProvider
+    {
+        public const int Value = 42;
+
+        public int Version => Value;
     }
 }

@@ -504,4 +504,58 @@ public sealed class RecordsTests
         Assert.Equal(keys.Count, keys.Distinct().Count());
         Assert.All(keys, k => Assert.InRange(k.WindowKey.Length, 1, 16));
     }
+
+    // ---------------------------------------------------------------- Prestazioni (casi in rampa: ogni finestra e' un nuovo massimo)
+
+    [Fact]
+    public void RampingPower_With100000Points_IsComputedInUnderFiveSeconds()
+    {
+        const int n = 100_000;
+        var t = Seconds(n - 1);
+        // da 0 a 2500 W a passi crescenti (andamento quadratico): ogni finestra successiva e' un nuovo massimo.
+        var power = t.Select((_, i) => (double?)(2500.0 * i * i / ((double)(n - 1) * (n - 1)))).ToArray();
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var records = BestEfforts.Compute(FormulaSport.Ride, t, power, null, null, null);
+        watch.Stop();
+
+        Assert.Equal(5, records.Count);
+        Assert.All(records, r => Assert.False(r.Result.IsOmitted));
+        // il record e' alla fine della serie
+        Assert.Equal(n - 1, Find(records, "60min").Result.Value!.EndIndex);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"troppo lento: {watch.Elapsed.TotalSeconds:F2} s");
+    }
+
+    [Fact]
+    public void RampingRunSpeed_With100000Points_IsComputedInUnderFiveSeconds()
+    {
+        const int n = 100_000;
+        var t = Seconds(n - 1);
+        // da 1 a 6 m/s: ogni distanza e' coperta piu' in fretta alla fine.
+        var speed = t.Select((_, i) => (double?)(1.0 + 5.0 * i / (n - 1))).ToArray();
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var records = BestEfforts.Compute(FormulaSport.Run, t, null, null, null, speed);
+        watch.Stop();
+
+        Assert.Equal(5, records.Count);
+        Assert.False(Find(records, "1km").Result.IsOmitted);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"troppo lento: {watch.Elapsed.TotalSeconds:F2} s");
+    }
+
+    [Fact]
+    public void PowerWithASubsetOfWindows_GivesTheSameValuesAsTheFullSet()
+    {
+        var t = Seconds(4000);
+        var power = t.Select((_, i) => (double?)(150 + (i % 97) * 3)).ToArray();
+
+        var all = BestEfforts.Power(t, power);
+        var only = BestEfforts.Power(t, power, ["5min", "20min"]);
+
+        Assert.Equal(["5min", "20min"], only.Select(r => r.WindowKey));
+        foreach (var r in only)
+        {
+            Assert.Equal(Find(all, r.WindowKey).Result.Value, r.Result.Value);
+        }
+    }
 }

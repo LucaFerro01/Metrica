@@ -139,11 +139,11 @@ public sealed class ActivityEventOrderingTests(TimescaleFixture db)
         await using var first = MigratedDatabase.NewContext(db);
         await using var second = MigratedDatabase.NewContext(db);
         await using var transactionA = await first.Database.BeginTransactionAsync();
-        await new ActivityStoredHandler(first).HandleAsync(Stored(userId, Snapshot(Source, externalId), T0), CancellationToken.None);   // scritto, NON confermato
+        await new ActivityStoredHandler(first, TestCalculator.For(first)).HandleAsync(Stored(userId, Snapshot(Source, externalId), T0), CancellationToken.None);   // scritto, NON confermato
 
         await using var transactionB = await second.Database.BeginTransactionAsync();
         // Una cancellazione piu' recente della STESSA fonte (anche per un altro id esterno e' serializzata: il blocco e' per utente e fonte).
-        var handlingB = Task.Run(() => new ActivityRemovedHandler(second).HandleAsync(Removed(userId, Source, externalId, T0.AddSeconds(2)), CancellationToken.None));
+        var handlingB = Task.Run(() => new ActivityRemovedHandler(second, TestCalculator.For(second)).HandleAsync(Removed(userId, Source, externalId, T0.AddSeconds(2)), CancellationToken.None));
 
         await WaitUntilAsync(async () => await LockWaitersAsync() >= 1, "il secondo gestore deve attendere il blocco di utente e fonte");
         Assert.False(handlingB.IsCompleted);
@@ -158,20 +158,25 @@ public sealed class ActivityEventOrderingTests(TimescaleFixture db)
     }
 
     [Fact]
-    public async Task AnotherSourceOrAnotherUser_IsNotSerialized()
+    public async Task AnotherUser_IsNotSerialized_AndAnotherSourceOfTheSameUserWaitsOnlyForTheProposalsLock()
     {
         await MigratedDatabase.EnsureAsync(db);
         var userId = Guid.NewGuid();
         await using var first = MigratedDatabase.NewContext(db);
         await using var transactionA = await first.Database.BeginTransactionAsync();
-        await new ActivityStoredHandler(first).HandleAsync(Stored(userId, Snapshot(Source, "a1"), T0), CancellationToken.None);   // blocco tenuto
+        await new ActivityStoredHandler(first, TestCalculator.For(first)).HandleAsync(Stored(userId, Snapshot(Source, "a1"), T0), CancellationToken.None);   // blocchi tenuti
 
-        await Apply.InTransactionAsync(db, new AppliedEvent.Stored(Stored(userId, Snapshot("file", "b1"), T0)))
-            .WaitAsync(TimeSpan.FromSeconds(15));   // altra fonte
         await Apply.InTransactionAsync(db, new AppliedEvent.Stored(Stored(Guid.NewGuid(), Snapshot(Source, "c1"), T0)))
-            .WaitAsync(TimeSpan.FromSeconds(15));   // altro utente
+            .WaitAsync(TimeSpan.FromSeconds(15));   // altro utente: nessuna attesa
+
+        // Altra fonte dello stesso utente: il blocco (utente, fonte) e' diverso, ma le proposte sono per utente (ordine fisso: fonte, poi
+        // utente), quindi l'evento attende il commit della prima transazione.
+        var otherSource = Apply.InTransactionAsync(db, new AppliedEvent.Stored(Stored(userId, Snapshot("file", "b1"), T0)));
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        Assert.False(otherSource.IsCompleted);
 
         await transactionA.RollbackAsync();
+        await otherSource.WaitAsync(TimeSpan.FromSeconds(15));
         Assert.Null(await AnalyticsData.ActivityAsync(db, userId, Source, "a1"));
         Assert.NotNull(await AnalyticsData.ActivityAsync(db, userId, "file", "b1"));
     }

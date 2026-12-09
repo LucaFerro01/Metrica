@@ -204,11 +204,12 @@ public sealed class ActivityEventHandlersTests(TimescaleFixture db)
     {
         var userId = Guid.NewGuid();
         var externalId = NewExternalId();
-        await Apply.InTransactionAsync(db, new AppliedEvent.Stored(Stored(userId, Snapshot(Source, externalId), T0)));
-        var row = Assert.IsType<ActivityRow>(await AnalyticsData.ActivityAsync(db, userId, Source, externalId));
-        await AnalyticsData.AddMetricsAsync(db, row.Id, userId);
+        // Le metriche e i record li scrive il calcolo che segue il salvataggio: una pedalata con potenza continua ne ha cinque.
+        var data = Streams.Activity(externalId, Sport.Ride, Streams.Build(3601, power: _ => 200.0), source: Source);
+        await Apply.InTransactionAsync(db, new AppliedEvent.Stored(Stored(userId, data, T0)));
+        Assert.NotNull(await AnalyticsData.ActivityAsync(db, userId, Source, externalId));
         Assert.Equal(1, await AnalyticsData.CountAsync(db, "activity_metrics", userId));
-        Assert.Equal(2, await AnalyticsData.CountAsync(db, "best_efforts", userId));
+        Assert.Equal(5, await AnalyticsData.CountAsync(db, "best_efforts", userId));
 
         await Apply.InTransactionAsync(db, new AppliedEvent.Removed(Removed(userId, Source, externalId, T0.AddSeconds(3))));
 
@@ -336,7 +337,7 @@ public sealed class ActivityEventHandlersTests(TimescaleFixture db)
         var externalId = NewExternalId();
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new ActivityStoredHandler(context).HandleAsync(Stored(userId, Snapshot(Source, externalId), T0), CancellationToken.None));
+            new ActivityStoredHandler(context, TestCalculator.For(context)).HandleAsync(Stored(userId, Snapshot(Source, externalId), T0), CancellationToken.None));
 
         Assert.Null(await AnalyticsData.ActivityAsync(db, userId, Source, externalId));
     }
@@ -350,7 +351,7 @@ public sealed class ActivityEventHandlersTests(TimescaleFixture db)
         var externalId = NewExternalId();
         await using (var transaction = await context.Database.BeginTransactionAsync())
         {
-            await new ActivityStoredHandler(context).HandleAsync(Stored(userId, Snapshot(Source, externalId), T0), CancellationToken.None);
+            await new ActivityStoredHandler(context, TestCalculator.For(context)).HandleAsync(Stored(userId, Snapshot(Source, externalId), T0), CancellationToken.None);
             Assert.Null(await AnalyticsData.ActivityAsync(db, userId, Source, externalId));   // fuori dalla transazione non si vede
             await transaction.RollbackAsync();
         }

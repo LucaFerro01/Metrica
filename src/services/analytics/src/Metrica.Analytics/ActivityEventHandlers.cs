@@ -6,36 +6,36 @@ using Metrica.Messaging;
 namespace Metrica.Analytics;
 
 /// <summary>
-/// Applica un <c>ActivityStored</c> (REQ-005; AC-002; DEC-002, DEC-007): salva l'attivita' con la copia dello stream. Regola comune a
+/// Applica un <c>ActivityStored</c> (REQ-005, REQ-020; AC-002; DEC-002, DEC-007): salva l'attivita' con la copia dello stream e ne calcola le metriche. Regola comune a
 /// salvataggio, aggiornamento e cancellazione in <see cref="ActivityEventApplier"/>.
 /// </summary>
-public sealed class ActivityStoredHandler(AnalyticsDbContext db) : IEventHandler<ActivitySnapshot>
+public sealed class ActivityStoredHandler(AnalyticsDbContext db, ActivityMetricsCalculator calculator) : IEventHandler<ActivitySnapshot>
 {
     /// <inheritdoc />
     public Task HandleAsync(EventEnvelope<ActivitySnapshot> envelope, CancellationToken ct) =>
-        ActivityEventApplier.ApplySnapshotAsync(db, envelope, EventNames.ActivityStored, nameof(ActivityStoredHandler), ct);
+        ActivityEventApplier.ApplySnapshotAsync(db, calculator, envelope, EventNames.ActivityStored, nameof(ActivityStoredHandler), ct);
 }
 
 /// <summary>
 /// Applica un <c>ActivityUpdated</c> (REQ-005; AC-002; DEC-002, DEC-007). Il payload e' lo stesso di <c>ActivityStored</c> e la regola
 /// e' la stessa: per una chiave sconosciuta (l'evento di salvataggio non e' ancora arrivato) e' un inserimento.
 /// </summary>
-public sealed class ActivityUpdatedHandler(AnalyticsDbContext db) : IEventHandler<ActivitySnapshot>
+public sealed class ActivityUpdatedHandler(AnalyticsDbContext db, ActivityMetricsCalculator calculator) : IEventHandler<ActivitySnapshot>
 {
     /// <inheritdoc />
     public Task HandleAsync(EventEnvelope<ActivitySnapshot> envelope, CancellationToken ct) =>
-        ActivityEventApplier.ApplySnapshotAsync(db, envelope, EventNames.ActivityUpdated, nameof(ActivityUpdatedHandler), ct);
+        ActivityEventApplier.ApplySnapshotAsync(db, calculator, envelope, EventNames.ActivityUpdated, nameof(ActivityUpdatedHandler), ct);
 }
 
 /// <summary>
 /// Applica un <c>ActivityRemoved</c> (REQ-005; AC-002; DEC-001, DEC-002): toglie l'attivita' (metriche e record spariscono per
 /// <c>ON DELETE CASCADE</c>) e scrive la lapide con l'istante dell'evento.
 /// </summary>
-public sealed class ActivityRemovedHandler(AnalyticsDbContext db) : IEventHandler<ActivityRemoved>
+public sealed class ActivityRemovedHandler(AnalyticsDbContext db, ActivityMetricsCalculator calculator) : IEventHandler<ActivityRemoved>
 {
     /// <inheritdoc />
     public Task HandleAsync(EventEnvelope<ActivityRemoved> envelope, CancellationToken ct) =>
-        ActivityEventApplier.ApplyRemovedAsync(db, envelope, nameof(ActivityRemovedHandler), ct);
+        ActivityEventApplier.ApplyRemovedAsync(db, calculator, envelope, nameof(ActivityRemovedHandler), ct);
 }
 
 /// <summary>
@@ -55,13 +55,16 @@ public sealed class ActivityRemovedHandler(AnalyticsDbContext db) : IEventHandle
 /// per (utente, fonte) con la tabella <c>event_clock</c>.</para>
 /// <para><b>Serializzazione.</b> Blocco consultivo di transazione sulla coppia (utente, fonte), lo stesso meccanismo di <c>activities</c>:
 /// i tre consumatori girano insieme e senza il blocco una cancellazione potrebbe non vedere un salvataggio non ancora confermato.</para>
-/// <para><b>Dati.</b> <c>user_id</c> e' SEMPRE <c>envelope.UserId</c>. Nessun calcolo qui (le metriche arrivano con i task successivi, nello
-/// stesso consumatore); le metriche gia' salvate non si toccano in un aggiornamento. Nessun log: sono dati sulla salute (REQ-009).</para>
+/// <para><b>Dati.</b> <c>user_id</c> e' SEMPRE <c>envelope.UserId</c>. Dopo aver salvato o aggiornato l'attivita' si chiama SEMPRE
+/// <see cref="ActivityMetricsCalculator"/> nella stessa transazione e sotto lo stesso blocco (nessun flag di rinvio): metriche e record sono
+/// riscritti per intero a ogni salvataggio e aggiornamento applicati; dopo una cancellazione spariscono per cascata e si riallineano le
+/// proposte di soglia. Un evento ignorato non calcola nulla. Nessun log: sono dati sulla salute (REQ-009).</para>
 /// </remarks>
 internal static class ActivityEventApplier
 {
     public static async Task ApplySnapshotAsync(
-        AnalyticsDbContext db, EventEnvelope<ActivitySnapshot> envelope, string expectedType, string handler, CancellationToken ct)
+        AnalyticsDbContext db, ActivityMetricsCalculator calculator, EventEnvelope<ActivitySnapshot> envelope, string expectedType, string handler,
+        CancellationToken ct)
     {
         ActivityEventValidation.Validate(envelope, expectedType);   // prima di qualunque accesso al database
         RequireTransaction(db, handler);
@@ -76,6 +79,7 @@ internal static class ActivityEventApplier
             .Select(a => new { a.Id, a.LastEventAt })
             .FirstOrDefaultAsync(ct);
 
+        StoredActivity saved;
         if (current is not null)
         {
             if (at <= current.LastEventAt)
@@ -85,6 +89,7 @@ internal static class ActivityEventApplier
 
             var existing = await db.Activities.AsTracking().FirstAsync(a => a.Id == current.Id, ct);
             Copy(existing, data, at);
+            saved = existing;
         }
         else
         {
@@ -112,14 +117,19 @@ internal static class ActivityEventApplier
             };
             Copy(created, data, at);
             db.Activities.Add(created);
+            saved = created;
         }
 
         await db.SaveChangesAsync(ct);
+
+        // Sempre, nella stessa transazione e sotto lo stesso blocco: nessun rinvio (DEC-010). Se fallisce, fallisce l'evento intero
+        // (inbox compresa) e il consumatore lo riprova: attivita' e metriche non si separano mai.
+        await calculator.CalculateAsync(saved, ct);
         db.ChangeTracker.Clear();
     }
 
     public static async Task ApplyRemovedAsync(
-        AnalyticsDbContext db, EventEnvelope<ActivityRemoved> envelope, string handler, CancellationToken ct)
+        AnalyticsDbContext db, ActivityMetricsCalculator calculator, EventEnvelope<ActivityRemoved> envelope, string handler, CancellationToken ct)
     {
         ActivityEventValidation.Validate(envelope);
         RequireTransaction(db, handler);
@@ -134,6 +144,7 @@ internal static class ActivityEventApplier
             .Select(a => new { a.Id, a.LastEventAt })
             .FirstOrDefaultAsync(ct);
 
+        var removedAnActivity = false;
         if (current is not null)
         {
             if (at < current.LastEventAt)
@@ -144,6 +155,7 @@ internal static class ActivityEventApplier
             // Metriche e record seguono per ON DELETE CASCADE.
             await db.Activities.Where(a => a.Id == current.Id).ExecuteDeleteAsync(ct);
             db.Tombstones.Add(new ActivityTombstone { UserId = userId, Source = data.Source, ExternalId = data.ExternalId, DeletedAt = at });
+            removedAnActivity = true;
         }
         else
         {
@@ -161,6 +173,13 @@ internal static class ActivityEventApplier
 
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
+
+        if (removedAnActivity)
+        {
+            // Il carico di quel giorno e dei seguenti si ricava in lettura dalle metriche rimaste (DEC-010); le proposte di soglia
+            // che si basavano sui record o sulla FC di questa attivita' vanno riallineate.
+            await calculator.UpdateThresholdProposalsAsync(userId, ct);
+        }
     }
 
     private static void Copy(StoredActivity target, ActivitySnapshot data, DateTimeOffset at)

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Metrica.Analytics;
 using Metrica.Contracts;
 using Metrica.Messaging;
@@ -26,6 +27,11 @@ builder.Services.AddDbContext<AnalyticsDbContext>((services, options) =>
         options,
         services.GetRequiredService<IConfiguration>().GetConnectionString("Analytics")
             ?? throw new InvalidOperationException("Manca la stringa di connessione 'ConnectionStrings:Analytics'.")));
+
+// Calcolo delle metriche per attivita' (REQ-020): la versione dell'algoritmo e' sostituibile (nei test), l'orologio anche.
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.TryAddSingleton<IAlgorithmVersionProvider, AlgorithmVersionProvider>();
+builder.Services.AddScoped<ActivityMetricsCalculator>();
 
 // Consumatori durevoli degli eventi di activities (REQ-005; DEC-002): opzioni lette ORA da builder.Configuration (sezioni
 // Consumers:ActivityStored, :ActivityUpdated, :ActivityRemoved; chiavi sconosciute rifiutate all'avvio). Un override aggiunto dopo la
