@@ -333,7 +333,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T10: formule: CTL/ATL/TSB, riepiloghi e confronto
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-015, REQ-016, REQ-017, REQ-019; AC-014, AC-015, AC-016; DEC-008, DEC-010, DEC-017
 **Depends on:** T06
 **Tier:** standard — funzioni pure su un modulo.
@@ -645,3 +645,4 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
   - Da T07 per T13 e T16: validare `ctl_days`/`atl_days` con minimo 1 (EF sostituirebbe 0 col default); estendere `SchemaIsolationTests.Ac016` alla cronologia di `analytics` quando T16 avvia il servizio; la cadenza dello stream non è salvata (solo `avg_cadence`), come da DEC-007.
   - Da T08 per T12/T13/T20: il servizio passa a `LoadFormulas` il sesso del profilo se presente (altrimenti coefficienti Banister maschili, metodo senza suffisso) e converte in m/s i ritmi dell'utente per le zone di ritmo; convenzioni documentate in `FORMULAS.md` da portare nell'ADR: zone di nuoto con percentuali di Friel sul CSS, hrTSS con riferimento 1 h all'85% della riserva = 100 (il profilo non ha la FC di soglia), sport `other` con ripiego sulla FC, `ElevationFormulas.Gain` senza livellamento (il rumore GPS sovrastima il dislivello), salti di posizione GPS rimandati a T09.
   - Da T09 per T12/T20: chiavi dei record `power` (`5s`,`1min`,`5min`,`20min`,`60min`), `time` (`1km`,`5km`,`10km`,`half`,`marathon`,`100m`,`400m`,`1500m`); i record non attraversano pause, valori mancanti o salti GPS (un dropout di potenza, anche isolato, interrompe la finestra: record da 20 min sotto-rilevato con dropout, da dichiarare nell'ADR); `AlgorithmInfo.Version` resta 1.
+  - Da T10 per T15/T20: EMA con fattore 1/N (definizione TrainingPeaks), TSB = CTL−ATL del giorno precedente (0 fino al primo giorno con attività), costanti 1–365, intervallo massimo 1830 giorni (5 anni) rifiutato con `range-too-large` (anche per ciascun intervallo del confronto), periodi vuoti inclusi con zeri, dislivello assente = 0, percentuale del confronto assente se la base A è zero; T15 mappa i motivi `range-too-large`, `invalid-range`, `invalid-constant`, `invalid-input` su codici di errore `type` dell'API.

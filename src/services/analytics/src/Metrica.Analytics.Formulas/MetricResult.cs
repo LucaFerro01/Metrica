@@ -42,6 +42,15 @@ public static class OmissionReasons
 
     /// <summary>Gli array di ingresso sono incoerenti (lunghezze diverse).</summary>
     public const string InvalidInput = "invalid-input";
+
+    /// <summary>L'intervallo di date supera il limite di ampiezza (<see cref="Fitness.MaxRangeDays"/>).</summary>
+    public const string RangeTooLarge = "range-too-large";
+
+    /// <summary>L'intervallo di date e' invertito (<c>from</c> dopo <c>to</c>).</summary>
+    public const string InvalidRange = "invalid-range";
+
+    /// <summary>Una costante di configurazione (CTL o ATL) non e' un intero tra 1 e il massimo documentato.</summary>
+    public const string InvalidConstant = "invalid-constant";
 }
 
 /// <summary>Tipi di anomalia indicati nei risultati.</summary>

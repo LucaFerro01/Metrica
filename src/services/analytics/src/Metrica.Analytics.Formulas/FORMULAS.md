@@ -76,6 +76,22 @@ Chiavi stabili per `best_efforts` (PK `activity_id, kind, window_key`, varchar(1
 - **Tempo su distanza**: per ogni campione di partenza, la fine è il primo campione in cui la distanza cumulativa raggiunge quella del record, con interpolazione lineare nell'ultimo intervallo; gli inizi sono i campioni (errore sotto lo scarto di campionamento). Usa la distanza di `Distance`; se omessa, tutti i record su distanza sono omessi con il suo motivo (`missing-distance`, …).
 - Omissioni: `missing-stream` (senza potenza), `missing-distance`, `insufficient-data` (nessun tratto continuo abbastanza lungo: attività più corta della finestra o spezzata dalle pause).
 
+## Carico di forma: CTL, ATL, TSB (`Fitness`, REQ-015, DEC-017)
+
+- **Carico giornaliero** = somma dei TSS delle attività del giorno UTC (il TSS per attività è già calcolato; la conversione dal fuso al giorno UTC è del chiamante). Giorni senza attività: carico 0.
+- **Media mobile esponenziale** (metodo `ctl-atl-ema-1-over-n`): `ctl_t = ctl_{t-1} + (load_t − ctl_{t-1}) / N_ctl`, `atl_t = atl_{t-1} + (load_t − atl_{t-1}) / N_atl`, con N_ctl = 42 e N_atl = 7 predefiniti. Si usa il fattore **`1/N`** e non `1 − exp(−1/N)`: è la definizione di TrainingPeaks/WKO (Coggan) con cui nascono CTL e ATL, quindi i valori sono confrontabili con quelli noti all'atleta e riproducibili a mano; il fattore esatto differisce di poco (N = 42: 0,02381 contro 0,02353). Con carico costante L: `ctl_t = L·(1 − (1 − 1/N)^(t+1))`; con un impulso L al giorno 0: `ctl_t = L/N·(1 − 1/N)^t`.
+- **TSB** del giorno t = `ctl_{t-1} − atl_{t-1}` (convenzione del piano: la freschezza con cui si affronta il giorno, non quella di fine giornata). Primo giorno con attività: TSB = 0 (valori del giorno prima = 0).
+- **Avvio (DEC-017)**: le medie partono dal primo giorno con almeno un'attività dell'utente (valore 0 il giorno prima) e arrivano a `to`; si restituiscono solo i giorni di `[from, to]`: la stessa data ha lo stesso valore per qualsiasi `from`. I giorni di `[from, to]` precedenti al primo hanno carico, CTL, ATL e TSB uguali a 0. Le attività dopo `to` sono ignorate.
+- **Limiti**: costanti intere da 1 a 365 (`MaxConstantDays`), altrimenti `invalid-constant`. Ampiezza di `[from, to]` (estremi inclusi) al massimo **1830 giorni** (5 anni, anni bisestili compresi, `MaxRangeDays`): oltre, risultato omesso con `range-too-large` (costo contenuto, DEC-010); intervallo invertito: `invalid-range`; TSS negativo o non finito: `invalid-input`. Nessuna eccezione per input dell'utente: l'errore è un `MetricResult` omesso con il motivo.
+
+## Riepiloghi e confronto (`Summaries`, `Comparison`, REQ-016, REQ-017)
+
+- **Periodi**: settimane lunedì-domenica UTC o mesi di calendario UTC; sono tutti i periodi che intersecano `[from, to]`, con estremi di calendario (il primo e l'ultimo possono sporgere, ma contano solo le attività dell'intervallo). Periodi **vuoti inclusi con zeri** e senza sport (grafici continui).
+- **Grandezze**: distanza (m), tempo in movimento (s), dislivello (m), TSS e numero di attività, totali per periodo e per sport (solo sport con attività, in ordine `Run, Ride, Swim, Other`) e totali dell'intero intervallo.
+- **Dislivello assente = 0**, senza alcuna stima (come il dislivello negativo, che conta 0); distanza, tempo o TSS negativi o non finiti: `invalid-input`. Duplicati tra fonti contati due volte (dichiarato).
+- **Limite di ampiezza**: 1830 giorni come per la curva, per ciascun intervallo (nel confronto per entrambi); `range-too-large`, `invalid-range`.
+- **Confronto**: per ogni grandezza, totale e per sport, valore di A (base) e di B, differenza assoluta `B − A` e percentuale `(B − A) / A · 100`, `null` se A = 0. Gli sport presenti in un solo periodo compaiono con 0 nell'altro. Gli intervalli possono sovrapporsi.
+
 ## Dati di riferimento dei test (calcolati a mano)
 
 - 1 h a FTP: NP = FTP, IF = 1, TSS = 100.
@@ -84,3 +100,5 @@ Chiavi stabili per `best_efforts` (PK `activity_id, kind, window_key`, varchar(1
 - 1 h a 148 bpm con max 190 e riposo 50: hrTSS 61,745.
 - Potenza costante 200 W per 3600 s: ogni finestra (5 s…60 min) vale 200 W. 100 W con un blocco di 60 s a 300 W: 1 min = 300 W, 5 min = (60·300 + 240·100)/300 = 140 W.
 - Corsa a 4 m/s: 1 km in 250 s, 5 km in 1250 s. 1° di latitudine = 111.195,08 m; 1° di longitudine a 60° = 55.597,54 m.
+- CTL/ATL: impulso di 420 TSS al giorno 0: CTL 10, ATL 60, poi ×41/42 e ×6/7 al giorno; 100 TSS al giorno 0 e 200 al giorno 3: CTL 2,380952 / 6,976806 e ATL 14,285714 / 37,567680 (con 28 e 5: 3,571429 / 10,345136 e 20 / 50,24).
+- Riepiloghi: settimana 30 dic 2024 - 5 gen 2025 a cavallo d'anno; febbraio 2024 (bisestile) finisce il 29.
