@@ -21,11 +21,12 @@ un metodo inconsueto (TRACE, PROPFIND…) su un percorso valido arriva al backen
 | `/api/identity/{**remainder}` | `identity` (`http://127.0.0.1:5083`) | `/{**remainder}` (prefisso `/api/identity` tolto; senza sessione) |
 | `/api/ingestion/{**remainder}` | `ingestion` (`http://127.0.0.1:5081`) | `/{**remainder}` (es. `POST /api/ingestion/uploads` → `POST /uploads`) |
 | `/api/activities` e `/api/activities/{**remainder}` | `activities` (`http://127.0.0.1:5082`) | `/activities/{**remainder}` (es. `/api/activities` → `/activities`, `/api/activities/{id}` → `/activities/{id}`) |
+| `/api/analytics/{**remainder}` | `analytics` (`http://127.0.0.1:5084`) | `/{**remainder}` (prefisso `/api/analytics` tolto, come per ingestion; es. `GET /api/analytics/profile` → `GET /profile`) |
 | `/webhooks/strava/{**remainder}` (pubblica, fuori da `/api`) | `ingestion` | lo stesso percorso e la stessa query, **senza** togliere alcun prefisso (vedi «Webhook di Strava») |
 
 - Un'unica rotta per servizio: `/api/activities/{**remainder}` accetta anche `/api/activities` senza resto. Il prefisso si toglie con
   `PathRemovePrefix` (per activities solo `/api`, così `/activities` resta nel percorso).
-- `/api/activitiesXYZ` e `/api/ingestionXYZ` **non** corrispondono (il confine è il segmento): 404 dal gateway.
+- `/api/activitiesXYZ`, `/api/ingestionXYZ` e `/api/analyticsXYZ` **non** corrispondono (il confine è il segmento): 404 dal gateway.
 - **Barra finale** (conservata, mai raddoppiata): `/api/activities/` → il backend riceve `/activities/`; `/api/activities/{id}/` →
   `/activities/{id}/`; `/api/ingestion/uploads/` → `/uploads/`. ASP.NET Core ignora la barra finale nelle rotte (verificato con un
   test su una minimal API vera), quindi `GET /activities/` risponde come `GET /activities`.
@@ -123,9 +124,9 @@ contattare identity** per i percorsi che, dopo la rimozione del prefisso `/api/i
 ## Configurazione
 
 `appsettings.json`: Kestrel **solo** su `http://localhost:5080` (DEC-009: il gateway ascolta su `localhost`, i servizi su `127.0.0.1`;
-mai `0.0.0.0`), `Gateway:MaxRequestBodyBytes` (e, facoltativa, `Gateway:Webhook:{MaxBodyBytes, PermitPerMinute}`) e la sezione `ReverseProxy` (rotte e cluster, indirizzi `127.0.0.1:5081`, `127.0.0.1:5082` e `127.0.0.1:5083`).
+mai `0.0.0.0`), `Gateway:MaxRequestBodyBytes` (e, facoltativa, `Gateway:Webhook:{MaxBodyBytes, PermitPerMinute}`) e la sezione `ReverseProxy` (rotte e cluster, indirizzi `127.0.0.1:5081`, `127.0.0.1:5082`, `127.0.0.1:5083` e `127.0.0.1:5084`).
 `AllowedHosts` è `*` (limite noto: nessuna restrizione dell'`Host`; ristretto a `localhost;127.0.0.1` fermerebbe il DNS rebinding, non il CSRF). Il CSRF è chiuso dall'intestazione obbligatoria `X-Metrica-Csrf: 1` sui metodi non sicuri (T09, DEC-011) e dalla sessione (un form cross-site non può né impostare l'intestazione né ottenere un token). `appsettings.Development.json` (T08) contiene solo `Auth` e `Bff` con i valori di sviluppo (secret `dev_only_gateway_secret`); nessuna identità di sviluppo fissa (l'identità la dà la sessione). Il dev server di Vite
-inoltra `/api` al gateway. Per ridefinire un indirizzo: `ReverseProxy:Clusters:<ingestion|activities|identity>:Destinations:primary:Address`.
+inoltra `/api` al gateway. Per ridefinire un indirizzo: `ReverseProxy:Clusters:<ingestion|activities|analytics|identity>:Destinations:primary:Address`.
 
 ## Salute
 
@@ -156,7 +157,7 @@ il processo è vivo: il gateway non ha database e non sonda i backend, la cui sa
 ## Sessione BFF (T08)
 
 Il gateway è il client OIDC riservato `metrica-gateway` di `identity` (DEC-002): codice + PKCE, token **solo sul server**, al browser un
-cookie opaco. Le rotte `/api/ingestion` e `/api/activities` richiedono la sessione (vedi sotto).
+cookie opaco. Le rotte `/api/ingestion`, `/api/activities` e `/api/analytics` richiedono la sessione (vedi sotto); il CSRF di `/api/*` vale anche per `/api/analytics`.
 
 - **Endpoint** (tutti sotto `/api/bff`): `GET /login?next=` (avvia l'accesso; `next` solo percorso locale: inizia con `/`, non con `//` né
   `/\`, nessun carattere di controllo, altrimenti 400 `urn:metrica:problem:invalid-next` senza contattare il provider; predefinito `/`),
@@ -177,7 +178,7 @@ cookie opaco. Le rotte `/api/ingestion` e `/api/activities` richiedono la sessio
 - **Configurazione OIDC senza discovery** (`BffOidcConfigurationManager`, DEC-006/DEC-019): issuer `Auth:Issuer`; endpoint di autorizzazione
   pubblico `Auth:Issuer` + `/connect/authorize`; token e revoca interni `Auth:BackchannelAddress` + `/connect/token` e `/connect/revocation`;
   chiavi dal `JwksConfigurationManager`. `redirect_uri` = `Bff:PublicOrigin` + `/api/bff/signin-oidc`, mai ricavato da `Host`.
-  Scope: `openid profile offline_access activities ingestion`.
+  Scope: `openid profile offline_access activities ingestion analytics`. Le sessioni aperte prima dell'aggiunta di `analytics` hanno un access token senza l'audience `metrica-analytics` (e il refresh non può ampliare lo scope): serve un **nuovo accesso**.
 - **Canale interno** (DEC-022): se `Auth:BackchannelAddress` è `http` (solo loopback fuori da Development) le chiamate interne di token e
   revoca portano `X-Forwarded-Proto: https`.
 - **Rinnovo** (`ISessionTokenProvider`/`SessionTokenProvider`): l'access token si rinnova col refresh token quando scade entro

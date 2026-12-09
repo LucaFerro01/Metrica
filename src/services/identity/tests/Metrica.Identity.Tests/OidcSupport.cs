@@ -31,7 +31,7 @@ internal static class OidcTestValues
 
     public const string ProductionPostLogoutUri = "https://app.example.test/";
 
-    public const string AllScopes = "openid profile offline_access activities ingestion";
+    public const string AllScopes = "openid profile offline_access activities ingestion analytics";
 
     private static readonly Lazy<string> SigningPem = new(NewPemCore);
     private static readonly Lazy<string> EncryptionPem = new(NewPemCore);

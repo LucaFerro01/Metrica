@@ -25,6 +25,7 @@ public sealed class CsrfTests
                 "/api/ingestion/uploads",
                 "/api/activities",
                 "/api/activities/" + Id,
+                "/api/analytics/profile",
                 "/api/identity/account/login",
                 "/api/identity/connect/token",
                 "/api/bff/logout",
@@ -158,6 +159,21 @@ public sealed class CsrfTests
         var received = scenario.AssertReachedOnly(toIngestion ? scenario.Ingestion : scenario.Activities);
         // L'intestazione anti-CSRF e' del gateway: non e' un'informazione per i servizi, ma nemmeno un'identita'.
         Assert.Equal(method, received.Method);
+    }
+
+    [Theory]
+    [InlineData("PUT", "/api/analytics/profile")]
+    [InlineData("POST", "/api/analytics/profile/estimates/confirm")]
+    [InlineData("DELETE", "/api/analytics/profile/entries/" + Id)]
+    public async Task AnalyticsWithTheHeader_TheRequestPasses_AndReachesOnlyAnalytics(string method, string path)
+    {
+        await using var scenario = await Scenario.StartAsync();
+        var cookie = await scenario.SignInAsync();
+
+        using var response = await scenario.Raw.SendAsync(Request(method, path, cookie, csrf: "1"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(method, scenario.AssertReachedOnly(scenario.Analytics).Method);
     }
 
     [Fact]

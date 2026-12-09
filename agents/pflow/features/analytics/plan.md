@@ -189,7 +189,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T05: identity e gateway: audience, scope e rotta di `analytics`
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-024; AC-020; DEC-012
 **Depends on:** T01
 **Tier:** strong — confine di sicurezza (token, scope, rotte) e molti test esistenti da adeguare.

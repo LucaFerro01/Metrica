@@ -331,7 +331,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
         // Una riga "sporca" (permessi in piu', scope vecchi, requisito tolto, tipo diverso): l'avvio la riallinea.
         await AccountsDb.ExecuteAsync(
             database.AdminConnectionString,
-            "UPDATE identity.oidc_applications SET permissions = '[\"ept:introspection\",\"gt:password\",\"gt:client_credentials\",\"scp:email\",\"scp:old\",\"ept:token\"]', "
+            "UPDATE identity.oidc_applications SET permissions = '[\"ept:introspection\",\"gt:password\",\"gt:client_credentials\",\"scp:email\",\"scp:old\",\"scp:activities\",\"scp:ingestion\",\"ept:token\"]', "
             + "requirements = '[]', client_type = 'public', consent_type = 'explicit', "
             + "redirect_uris = '[\"https://old.example/cb\"]', post_logout_redirect_uris = '[\"https://old.example/\"]' "
             + "WHERE client_id = 'metrica-gateway'");
@@ -348,7 +348,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
             [
                 "ept:authorization", "ept:end_session", "ept:revocation", "ept:token",
                 "gt:authorization_code", "gt:refresh_token", "rst:code",
-                "scp:activities", "scp:ingestion", "scp:offline_access", "scp:openid", "scp:profile",
+                "scp:activities", "scp:analytics", "scp:ingestion", "scp:offline_access", "scp:openid", "scp:profile",
             ],
             JsonArray(Column(row, "permissions")));
         Assert.Equal(["ft:pkce"], JsonArray(Column(row, "requirements")));
@@ -526,6 +526,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
                 "gt:refresh_token",
                 "rst:code",
                 "scp:activities",
+                "scp:analytics",
                 "scp:ingestion",
                 "scp:offline_access",
                 "scp:openid",
