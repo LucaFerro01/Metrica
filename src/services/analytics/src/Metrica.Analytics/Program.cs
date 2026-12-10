@@ -33,6 +33,11 @@ builder.Services.TryAddSingleton(TimeProvider.System);
 builder.Services.TryAddSingleton<IAlgorithmVersionProvider, AlgorithmVersionProvider>();
 builder.Services.AddScoped<ActivityMetricsCalculator>();
 
+// API del profilo, delle proposte, delle zone e delle costanti di carico (REQ-006..REQ-010, REQ-023): servizi per richiesta, nessuna opzione.
+builder.Services.AddScoped<RecomputeRequests>();
+builder.Services.AddScoped<ProfileService>();
+builder.Services.AddScoped<ZoneSettingsService>();
+
 // Consumatori durevoli degli eventi di activities (REQ-005; DEC-002): opzioni lette ORA da builder.Configuration (sezioni
 // Consumers:ActivityStored, :ActivityUpdated, :ActivityRemoved; chiavi sconosciute rifiutate all'avvio). Un override aggiunto dopo la
 // costruzione dell'host (ConfigureAppConfiguration delle WebApplicationFactory) non arriva qui: nei test serve UseSetting.
@@ -54,7 +59,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
 });
 
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options => options.AddAnalyticsApiDocument());
 
 var app = builder.Build();
 
@@ -68,9 +73,12 @@ if (app.Environment.IsDevelopment())
 }
 
 app.MapServiceDefaults();
-// Nessun endpoint di dominio in questo task (arrivano con T13 e successivi). Il fallback autenticato rende il confine di sicurezza
-// esplicito anche senza endpoint: senza token valido per l'audience metrica-analytics ogni percorso e' 401 (e non rivela quali
-// esistano), con un token valido e' 404. Gli endpoint veri avranno comunque RequireAuthorization() (REQ-024).
+app.MapProfileEndpoints();   // in tutti gli ambienti; fuori da Development lo schema Deny risponde 401
+app.MapZoneEndpoints();
+
+// Il fallback autenticato rende il confine di sicurezza esplicito: senza token valido per l'audience metrica-analytics ogni percorso e' 401
+// (e non rivela quali esistano), con un token valido e' 404, anche per un metodo HTTP sbagliato su un percorso esistente (non 405).
+// Gli endpoint veri hanno comunque RequireAuthorization() (REQ-024).
 app.MapFallback(() => Results.NotFound()).RequireAuthorization().ExcludeFromDescription();
 
 app.Run();

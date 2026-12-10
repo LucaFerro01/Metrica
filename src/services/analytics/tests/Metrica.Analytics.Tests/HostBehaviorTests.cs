@@ -108,7 +108,7 @@ public sealed class HostBehaviorTests(TimescaleFixture db, NatsFixture nats)
         using var client = host.Start();
         var token = issuer.Create(Guid.NewGuid(), ApiAudiences.Analytics);
 
-        using var response = await client.SendAsync(Get("/profile", token));
+        using var response = await client.SendAsync(Get("/percorso-inesistente", token));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

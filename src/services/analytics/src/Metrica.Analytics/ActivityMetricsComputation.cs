@@ -241,7 +241,7 @@ internal static class ActivityMetricsComputation
         _ => [ZoneMetrics.HeartRate],
     };
 
-    private static MetricResult<ZoneModel> BuildModel(string metric, ProfileInForce profile, IReadOnlyDictionary<string, double[]> overrides)
+    internal static MetricResult<ZoneModel> BuildModel(string metric, ProfileInForce profile, IReadOnlyDictionary<string, double[]> overrides)
     {
         var baseModel = metric switch
         {
@@ -267,7 +267,7 @@ internal static class ActivityMetricsComputation
     }
 
     /// <summary>Modello con soglie fittizie e valide: serve solo per numero e nomi delle zone quando i limiti li dice l'utente.</summary>
-    private static ZoneModel Template(string metric) => metric switch
+    internal static ZoneModel Template(string metric) => metric switch
     {
         ZoneMetrics.HeartRate => Zones.HeartRate(200, 100).Value!,
         ZoneMetrics.Power => Zones.Power(100).Value!,

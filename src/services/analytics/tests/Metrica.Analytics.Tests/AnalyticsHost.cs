@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Metrica.TestInfrastructure;
 
@@ -20,7 +22,9 @@ internal sealed class AnalyticsHost(
     string environment,
     string connectionString,
     string natsUrl,
-    IReadOnlyDictionary<string, string?>? startupSettings = null) : WebApplicationFactory<Program>
+    IReadOnlyDictionary<string, string?>? startupSettings = null,
+    ILoggerProvider? logs = null,
+    Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -34,13 +38,25 @@ internal sealed class AnalyticsHost(
             }
         }
 
+        if (configureServices is not null)
+        {
+            builder.ConfigureTestServices(configureServices);
+        }
+
         builder.ConfigureAppConfiguration((_, configuration) =>
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Nats:Url"] = natsUrl,
                 ["ConnectionStrings:Analytics"] = connectionString,
             }));
-        builder.ConfigureLogging(logging => logging.ClearProviders());
+        builder.ConfigureLogging(logging =>
+        {
+            logging.ClearProviders();
+            if (logs is not null)
+            {
+                logging.AddProvider(logs);
+            }
+        });
     }
 
     /// <summary>Host in <c>Development</c> sul database condiviso come ruolo <c>analytics_svc</c>, con i token di <paramref name="issuer"/>.</summary>
@@ -49,7 +65,9 @@ internal sealed class AnalyticsHost(
         NatsFixture nats,
         TestTokenIssuer issuer,
         TestJwksServer jwks,
-        IReadOnlyDictionary<string, string?>? extraStartupSettings = null)
+        IReadOnlyDictionary<string, string?>? extraStartupSettings = null,
+        ILoggerProvider? logs = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -61,7 +79,7 @@ internal sealed class AnalyticsHost(
             settings[key] = value;
         }
 
-        return new AnalyticsHost("Development", db.ConnectionStringFor("analytics"), nats.Url, settings);
+        return new AnalyticsHost("Development", db.ConnectionStringFor("analytics"), nats.Url, settings, logs, configureServices);
     }
 
     /// <summary>Avvia l'host (i servizi si risolvono alla prima richiesta o a <c>Services</c>) e restituisce un client.</summary>

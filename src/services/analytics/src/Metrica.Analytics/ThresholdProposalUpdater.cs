@@ -39,8 +39,7 @@ internal static class ThresholdProposalUpdater
     public static async Task UpdateAsync(AnalyticsDbContext db, Guid userId, DateTimeOffset now, CancellationToken ct)
     {
         // Seriale per utente (dopo il blocco (utente, fonte) del chiamante): vedi le note sulla concorrenza.
-        var lockKey = "analytics:proposals:" + userId.ToString("N");
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
+        await UserLocks.AcquireAsync(db, userId, ct);
 
         var today = DateOnly.FromDateTime(now.UtcDateTime);
         var values = await db.ProfileValues.AsNoTracking()
