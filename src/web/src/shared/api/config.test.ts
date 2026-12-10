@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { activitiesBaseUrl, DEFAULT_API_BASE, ingestionBaseUrl, normalizeApiBase } from './config';
+import { activitiesBaseUrl, analyticsBaseUrl, DEFAULT_API_BASE, ingestionBaseUrl, normalizeApiBase } from './config';
 
 describe('normalizeApiBase', () => {
   it('usa /api se la variabile manca o è vuota', () => {
@@ -27,7 +27,7 @@ describe('normalizeApiBase', () => {
   });
 });
 
-describe('basi dei due client', () => {
+describe('basi dei client', () => {
   it('activities usa la base com\'è (i percorsi OpenAPI sono /activities e /activities/{id})', () => {
     expect(activitiesBaseUrl('/api')).toBe('/api');
   });
@@ -35,6 +35,11 @@ describe('basi dei due client', () => {
   it('ingestion aggiunge /ingestion (il percorso OpenAPI è /uploads)', () => {
     expect(ingestionBaseUrl('/api')).toBe('/api/ingestion');
     expect(ingestionBaseUrl('https://gateway.example.test/api')).toBe('https://gateway.example.test/api/ingestion');
+  });
+
+  it('analytics aggiunge /analytics (i percorsi OpenAPI sono /profile, /zones, /load, /status…)', () => {
+    expect(analyticsBaseUrl('/api')).toBe('/api/analytics');
+    expect(analyticsBaseUrl('')).toBe('/analytics');
   });
 });
 
@@ -46,6 +51,7 @@ describe('API_BASE letta da VITE_API_BASE_URL', () => {
     expect(config.API_BASE).toBe('/api');
     expect(config.ACTIVITIES_BASE_URL).toBe('/api');
     expect(config.INGESTION_BASE_URL).toBe('/api/ingestion');
+    expect(config.ANALYTICS_BASE_URL).toBe('/api/analytics');
   });
 
   it('cambia con la variabile, senza barra finale', async () => {

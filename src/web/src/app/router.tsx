@@ -7,6 +7,7 @@ import {
   redirect,
   type RouterHistory,
 } from '@tanstack/react-router';
+import { AnalisiPage } from '@/features/analytics';
 import { ActivityDetailPage, ActivityListPage, parseActivitiesSearch, UploadPage } from '@/features/activities';
 import { LoginPage, parseLoginSearch, parseProfileSearch, ProfilePage, RegisterPage, sessionGuard } from '@/features/auth';
 import { AppShell } from './layout/AppShell';
@@ -104,6 +105,12 @@ const uploadRoute = createRoute({
   component: UploadPage,
 });
 
+const analisiRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'analisi',
+  component: AnalisiPage,
+});
+
 const profileRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'profilo',
@@ -122,7 +129,7 @@ const notFoundRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   publicRoute.addChildren([loginRoute, registerRoute]),
-  appRoute.addChildren([indexRoute, activitiesRoute, activityDetailRoute, uploadRoute, profileRoute, notFoundRoute]),
+  appRoute.addChildren([indexRoute, activitiesRoute, activityDetailRoute, uploadRoute, analisiRoute, profileRoute, notFoundRoute]),
 ]);
 
 /** `queryClient` è lo stesso dei provider: la guardia legge e scrive la sessione nella sua cache. */

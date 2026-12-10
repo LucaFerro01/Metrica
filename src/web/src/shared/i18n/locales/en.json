@@ -7,6 +7,7 @@
     "sideLabel": "Sidebar",
     "activities": "Activities",
     "upload": "Upload",
+    "analysis": "Analysis",
     "profile": "Profile"
   },
   "theme": {
@@ -316,6 +317,261 @@
       "title": "Something went wrong",
       "description": "Could not complete the operation. Check your connection and try again.",
       "retry": "Try again"
+    }
+  },
+  "analytics": {
+    "title": "Analysis",
+    "description": "Your physiological profile, intensity zones and the load constants used in the calculations.",
+    "sections": {
+      "profile": "Physiological profile",
+      "zones": "Zones",
+      "load": "Load constants"
+    },
+    "recomputing": "Data updating: results are being recalculated and may change shortly.",
+    "loading": "Loading…",
+    "errors": {
+      "network": "Unable to reach the server. Check your connection and try again.",
+      "server": "The service is not responding right now. Try again shortly.",
+      "badRequest": "The request is not valid. Try again.",
+      "unexpected": "Unexpected response from the server. Try again.",
+      "retry": "Try again",
+      "operationFailed": "The operation could not be completed. Try again."
+    },
+    "fieldErrors": {
+      "unknown": "The request is not valid. Check the data and try again.",
+      "value": {
+        "required": "Enter a value.",
+        "invalid": "Enter a valid number, for example 52.5.",
+        "outOfRange": "Enter a value from {{min}} to {{max}} {{unit}}.",
+        "unknownValue": "Choose a value from the list.",
+        "restNotBelowMax": "The resting heart rate must be lower than the maximum heart rate in force on the same date.",
+        "dateInvalid": "Enter a valid date.",
+        "dateOutOfRange": "The date of birth must be in the past and not older than {{years}} years."
+      },
+      "validFrom": {
+        "required": "Enter the date from which the value is in force.",
+        "invalid": "Enter a valid date.",
+        "outOfRange": "The date must be between {{min}} and {{max}}."
+      },
+      "limits": {
+        "required": "Enter all the limits.",
+        "invalid": "Enter valid numbers.",
+        "outOfRange": "Each limit must be between {{min}} and {{max}} {{unit}}.",
+        "invalidCount": "The number of limits is not correct.",
+        "notMonotonicAscending": "Limits must be in ascending order: each greater than the previous one.",
+        "notMonotonicDescending": "Limits must go from the slowest to the fastest: each faster (lower) than the previous one."
+      },
+      "days": {
+        "required": "Enter a number of days.",
+        "invalid": "Enter a whole number.",
+        "outOfRange": "Enter a number of days from {{min}} to {{max}}."
+      }
+    },
+    "kinds": {
+      "hr_max": "Maximum heart rate",
+      "hr_rest": "Resting heart rate",
+      "ftp": "FTP (power threshold)",
+      "run_threshold_pace": "Running threshold pace",
+      "css": "CSS (critical swim speed)",
+      "weight": "Weight",
+      "height": "Height",
+      "birth_date": "Date of birth",
+      "sex": "Sex"
+    },
+    "sex": {
+      "choose": "Choose…",
+      "male": "Male",
+      "female": "Female"
+    },
+    "profile": {
+      "description": "The thresholds and personal data used to calculate zones, load and estimates. This is health data: it stays on the service and is never saved in the browser.",
+      "loading": "Loading the profile…",
+      "empty": "The profile is empty: add at least your thresholds to get zones, load and estimates.",
+      "retroactiveTitle": "How dates work",
+      "retroactive": "A value applies from the date you give until the next value of the same type. The first value of a type also applies to earlier dates, so activities already present are calculated right away. Adding, correcting or deleting a value recalculates the affected activities in the background.",
+      "asOf": "Values in force on {{date}}.",
+      "notSet": "Not set",
+      "inForceSince": "In force since {{date}}",
+      "paceRun": "= {{pace}} min/km",
+      "paceSwim": "= {{pace}} min/100 m",
+      "rangeHint": "From {{min}} to {{max}} {{unit}}.",
+      "history": {
+        "label": "History: {{kind}}",
+        "inForce": "In force",
+        "showAll": "Show all ({{count}})",
+        "showLess": "Show less",
+        "edit": "Correct",
+        "editLabel": "Correct the value of {{date}}",
+        "remove": "Delete",
+        "removeLabel": "Delete the value of {{date}}",
+        "confirmRemove": "Delete the value of {{date}}? The affected activities will be recalculated.",
+        "confirmRemoveYes": "Yes, delete",
+        "cancel": "Cancel"
+      },
+      "form": {
+        "add": "Add value",
+        "addLabel": "Add value: {{kind}}",
+        "legend": "Value: {{kind}}",
+        "value": "Value ({{unit}})",
+        "valueSex": "Sex",
+        "valueDate": "Date of birth",
+        "validFrom": "In force since",
+        "validFromHint": "Default: today. If a value already exists on this date, it is corrected.",
+        "save": "Save",
+        "saving": "Saving…",
+        "cancel": "Cancel",
+        "failed": "The value could not be saved. Try again.",
+        "limitReached": "You have reached the maximum number of values for this type: delete some before adding more."
+      },
+      "notices": {
+        "saved": "Value saved.",
+        "removed": "Value deleted.",
+        "removeFailed": "The value could not be deleted. Try again.",
+        "removeRestNotBelowMax": "It cannot be deleted: the resting heart rate would no longer be lower than the maximum.",
+        "removeNotFound": "The value no longer exists: the list has been updated."
+      }
+    },
+    "proposals": {
+      "title": "Proposed thresholds",
+      "description": "Estimates calculated from your activities. They become thresholds only if you confirm them; a rejection is not proposed again for the same data.",
+      "disclaimer": "Indicative estimate, not a laboratory test: confirm it only if it seems consistent with your performance.",
+      "proposed": "{{kind}}: {{value}}",
+      "confidence": "Confidence: {{level}}",
+      "levels": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high"
+      },
+      "how": "How it was calculated",
+      "confirm": "Confirm",
+      "confirmLabel": "Confirm the proposal: {{kind}}",
+      "reject": "Reject",
+      "rejectLabel": "Reject the proposal: {{kind}}",
+      "methods": {
+        "ftp-95pct-20min": "Method: 95% of the best 20-minute average power.",
+        "hr-max-observed": "Method: maximum heart rate observed and confirmed by several activities.",
+        "hr-max-activity": "Method: maximum heart rate of a single activity.",
+        "unknown": "Method: estimate from your data."
+      },
+      "facts": {
+        "best20min": "Best 20-minute power: {{value}} W",
+        "bestDate": "Date of that effort: {{date}}",
+        "windowDays": "Window considered: last {{value}} days",
+        "efforts": "Efforts considered: {{value}}",
+        "nearBest": "Efforts close to the best: {{value}}",
+        "activities": "Activities considered: {{value}}",
+        "confirming": "Activities confirming the value: {{value}}",
+        "tolerance": "Tolerance: {{value}} bpm",
+        "sourceDate": "Date of the reference activity: {{date}}"
+      },
+      "notices": {
+        "confirmed": "Proposal confirmed: the threshold applies from today.",
+        "rejected": "Proposal rejected: it will not be proposed again for the same data.",
+        "notPending": "The proposal is no longer pending: the list has been updated.",
+        "valueInvalid": "The proposed value cannot be applied to the profile.",
+        "notFound": "The proposal no longer exists: the list has been updated.",
+        "limitReached": "You have reached the maximum number of values for this type: delete some before confirming.",
+        "failed": "The operation could not be completed. Try again."
+      }
+    },
+    "zones": {
+      "description": "The intensity zones used to calculate the time in zones of each activity. By default they derive from your thresholds; you can replace the limits.",
+      "loading": "Loading the zones…",
+      "metrics": {
+        "hr": "Heart rate",
+        "power": "Power",
+        "run_pace": "Running pace",
+        "swim_pace": "Swimming pace"
+      },
+      "sports": "Sports: {{sports}}",
+      "source": {
+        "default": "Default (from the profile thresholds)",
+        "custom": "Custom"
+      },
+      "methods": {
+        "hr-karvonen-5": "Method: Karvonen, 5 zones",
+        "power-coggan-7": "Method: Coggan, 7 zones",
+        "run-pace-friel-5": "Method: threshold pace, 5 zones",
+        "swim-pace-css-5": "Method: CSS, 5 zones",
+        "custom": "Method: custom limits",
+        "unknown": "Unrecognised method"
+      },
+      "omitted": {
+        "missing-threshold": "The required thresholds are missing: add them in the profile.",
+        "invalid-threshold": "The profile thresholds cannot be used to calculate the zones.",
+        "invalid-limits": "The custom limits are not valid: replace them or restore the defaults.",
+        "unknown": "The zones are not available."
+      },
+      "table": {
+        "label": "Zones: {{metric}}",
+        "zone": "Zone",
+        "from": "From",
+        "to": "To",
+        "open": "no limit"
+      },
+      "names": {
+        "hr": {
+          "1": "Very light",
+          "2": "Light",
+          "3": "Moderate",
+          "4": "Hard",
+          "5": "Maximal"
+        },
+        "power": {
+          "1": "Active recovery",
+          "2": "Endurance",
+          "3": "Tempo",
+          "4": "Threshold",
+          "5": "VO2max",
+          "6": "Anaerobic capacity",
+          "7": "Neuromuscular"
+        },
+        "run_pace": {
+          "1": "Recovery",
+          "2": "Easy",
+          "3": "Tempo",
+          "4": "Threshold",
+          "5": "Fast"
+        },
+        "swim_pace": {
+          "1": "Recovery",
+          "2": "Easy",
+          "3": "Tempo",
+          "4": "Threshold",
+          "5": "Fast"
+        }
+      },
+      "recomputeNote": "Changing the limits recalculates in the background the time in zones of the whole history of the sports that use this metric.",
+      "edit": "Edit limits",
+      "editLabel": "Edit limits: {{metric}}",
+      "legend": "Limits: {{metric}}",
+      "limitLabel": "Limit between zone {{from}} and zone {{to}} ({{unit}})",
+      "hintAscending": "From {{min}} to {{max}} {{unit}}, in ascending order.",
+      "hintDescending": "From {{min}} to {{max}} {{unit}}, from the slowest to the fastest. Format m:ss.",
+      "save": "Save limits",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "reset": "Restore defaults",
+      "resetLabel": "Restore the default zones: {{metric}}",
+      "confirmReset": "Restore the default zones? The time in zones will be recalculated.",
+      "confirmResetYes": "Yes, restore",
+      "notices": {
+        "saved": "Limits saved: the time in zones is being recalculated.",
+        "resetDone": "Default zones restored: the time in zones is being recalculated.",
+        "failed": "The limits could not be saved. Try again.",
+        "resetFailed": "The zones could not be restored. Try again."
+      }
+    },
+    "load": {
+      "description": "CTL (fitness) and ATL (fatigue) are moving averages of the training load: the constants are the number of days they are calculated over. The default is 42 for CTL and 7 for ATL.",
+      "loading": "Loading the constants…",
+      "ctlDays": "CTL constant (days)",
+      "atlDays": "ATL constant (days)",
+      "hint": "Whole number from {{min}} to {{max}}.",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Constants saved. The curve is calculated when read: no recalculation.",
+      "failed": "The constants could not be saved. Try again."
     }
   }
 }

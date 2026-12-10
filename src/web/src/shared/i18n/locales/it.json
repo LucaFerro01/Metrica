@@ -7,6 +7,7 @@
     "sideLabel": "Barra laterale",
     "activities": "Attività",
     "upload": "Carica",
+    "analysis": "Analisi",
     "profile": "Profilo"
   },
   "theme": {
@@ -316,6 +317,261 @@
       "title": "Qualcosa è andato storto",
       "description": "Non è stato possibile completare l'operazione. Controlla la connessione e riprova.",
       "retry": "Riprova"
+    }
+  },
+  "analytics": {
+    "title": "Analisi",
+    "description": "Il tuo profilo fisiologico, le zone di intensità e le costanti di carico usate nei calcoli.",
+    "sections": {
+      "profile": "Profilo fisiologico",
+      "zones": "Zone",
+      "load": "Costanti di carico"
+    },
+    "recomputing": "Dati in aggiornamento: i risultati si stanno ricalcolando e possono cambiare tra poco.",
+    "loading": "Caricamento…",
+    "errors": {
+      "network": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
+      "server": "Il servizio non risponde in questo momento. Riprova tra poco.",
+      "badRequest": "La richiesta non è valida. Riprova.",
+      "unexpected": "Risposta inattesa dal server. Riprova.",
+      "retry": "Riprova",
+      "operationFailed": "Non è stato possibile completare l'operazione. Riprova."
+    },
+    "fieldErrors": {
+      "unknown": "La richiesta non è valida. Controlla i dati e riprova.",
+      "value": {
+        "required": "Inserisci un valore.",
+        "invalid": "Inserisci un numero valido, ad esempio 52,5.",
+        "outOfRange": "Inserisci un valore da {{min}} a {{max}} {{unit}}.",
+        "unknownValue": "Scegli un valore dall'elenco.",
+        "restNotBelowMax": "La frequenza a riposo deve essere inferiore alla frequenza massima in vigore alla stessa data.",
+        "dateInvalid": "Inserisci una data valida.",
+        "dateOutOfRange": "La data di nascita deve essere passata e non più vecchia di {{years}} anni."
+      },
+      "validFrom": {
+        "required": "Indica la data da cui il valore è in vigore.",
+        "invalid": "Inserisci una data valida.",
+        "outOfRange": "La data deve essere compresa tra il {{min}} e il {{max}}."
+      },
+      "limits": {
+        "required": "Inserisci tutti i limiti.",
+        "invalid": "Inserisci numeri validi.",
+        "outOfRange": "Ogni limite deve essere compreso tra {{min}} e {{max}} {{unit}}.",
+        "invalidCount": "Il numero di limiti non è corretto.",
+        "notMonotonicAscending": "I limiti devono essere in ordine crescente: ognuno maggiore del precedente.",
+        "notMonotonicDescending": "I limiti devono andare dal più lento al più veloce: ognuno più veloce (minore) del precedente."
+      },
+      "days": {
+        "required": "Inserisci un numero di giorni.",
+        "invalid": "Inserisci un numero intero.",
+        "outOfRange": "Inserisci un numero di giorni da {{min}} a {{max}}."
+      }
+    },
+    "kinds": {
+      "hr_max": "Frequenza cardiaca massima",
+      "hr_rest": "Frequenza cardiaca a riposo",
+      "ftp": "FTP (soglia di potenza)",
+      "run_threshold_pace": "Soglia di ritmo in corsa",
+      "css": "CSS (velocità critica di nuoto)",
+      "weight": "Peso",
+      "height": "Altezza",
+      "birth_date": "Data di nascita",
+      "sex": "Sesso"
+    },
+    "sex": {
+      "choose": "Scegli…",
+      "male": "Maschio",
+      "female": "Femmina"
+    },
+    "profile": {
+      "description": "Le soglie e i dati personali con cui si calcolano zone, carico e stime. Sono dati sulla salute: restano sul servizio e non vengono salvati nel browser.",
+      "loading": "Caricamento del profilo…",
+      "empty": "Il profilo è vuoto: aggiungi almeno le soglie per ottenere zone, carico e stime.",
+      "retroactiveTitle": "Come valgono le date",
+      "retroactive": "Un valore vale dalla data indicata fino al valore successivo dello stesso tipo. Il primo valore di un tipo vale anche per le date precedenti, così le attività già presenti si calcolano subito. Aggiungere, correggere o cancellare un valore ricalcola in background le attività interessate.",
+      "asOf": "Valori in vigore al {{date}}.",
+      "notSet": "Non impostato",
+      "inForceSince": "In vigore dal {{date}}",
+      "paceRun": "= {{pace}} min/km",
+      "paceSwim": "= {{pace}} min/100 m",
+      "rangeHint": "Da {{min}} a {{max}} {{unit}}.",
+      "history": {
+        "label": "Storico: {{kind}}",
+        "inForce": "In vigore",
+        "showAll": "Mostra tutto ({{count}})",
+        "showLess": "Mostra meno",
+        "edit": "Correggi",
+        "editLabel": "Correggi il valore del {{date}}",
+        "remove": "Cancella",
+        "removeLabel": "Cancella il valore del {{date}}",
+        "confirmRemove": "Cancellare il valore del {{date}}? Le attività interessate verranno ricalcolate.",
+        "confirmRemoveYes": "Sì, cancella",
+        "cancel": "Annulla"
+      },
+      "form": {
+        "add": "Aggiungi valore",
+        "addLabel": "Aggiungi valore: {{kind}}",
+        "legend": "Valore: {{kind}}",
+        "value": "Valore ({{unit}})",
+        "valueSex": "Sesso",
+        "valueDate": "Data di nascita",
+        "validFrom": "In vigore dal",
+        "validFromHint": "Predefinita: oggi. Se esiste già un valore a questa data, viene corretto.",
+        "save": "Salva",
+        "saving": "Salvataggio…",
+        "cancel": "Annulla",
+        "failed": "Non è stato possibile salvare il valore. Riprova.",
+        "limitReached": "Hai raggiunto il numero massimo di valori per questo tipo: cancellane qualcuno prima di aggiungerne altri."
+      },
+      "notices": {
+        "saved": "Valore salvato.",
+        "removed": "Valore cancellato.",
+        "removeFailed": "Non è stato possibile cancellare il valore. Riprova.",
+        "removeRestNotBelowMax": "Non si può cancellare: la frequenza a riposo non sarebbe più inferiore alla frequenza massima.",
+        "removeNotFound": "Il valore non esiste più: l'elenco è stato aggiornato."
+      }
+    },
+    "proposals": {
+      "title": "Soglie proposte",
+      "description": "Stime calcolate dalle tue attività. Diventano soglie solo se le confermi; un rifiuto non viene riproposto per gli stessi dati.",
+      "disclaimer": "Stima indicativa, non un test di laboratorio: confermala solo se ti sembra coerente con le tue prestazioni.",
+      "proposed": "{{kind}}: {{value}}",
+      "confidence": "Confidenza: {{level}}",
+      "levels": {
+        "low": "bassa",
+        "medium": "media",
+        "high": "alta"
+      },
+      "how": "Come è stata calcolata",
+      "confirm": "Conferma",
+      "confirmLabel": "Conferma la proposta: {{kind}}",
+      "reject": "Rifiuta",
+      "rejectLabel": "Rifiuta la proposta: {{kind}}",
+      "methods": {
+        "ftp-95pct-20min": "Metodo: 95% della migliore potenza media su 20 minuti.",
+        "hr-max-observed": "Metodo: frequenza massima osservata e confermata da più attività.",
+        "hr-max-activity": "Metodo: frequenza massima di una singola attività.",
+        "unknown": "Metodo: stima dai tuoi dati."
+      },
+      "facts": {
+        "best20min": "Miglior potenza su 20 minuti: {{value}} W",
+        "bestDate": "Data di quello sforzo: {{date}}",
+        "windowDays": "Finestra considerata: ultimi {{value}} giorni",
+        "efforts": "Sforzi considerati: {{value}}",
+        "nearBest": "Sforzi vicini al migliore: {{value}}",
+        "activities": "Attività considerate: {{value}}",
+        "confirming": "Attività che confermano il valore: {{value}}",
+        "tolerance": "Tolleranza: {{value}} bpm",
+        "sourceDate": "Data dell'attività di riferimento: {{date}}"
+      },
+      "notices": {
+        "confirmed": "Proposta confermata: la soglia vale da oggi.",
+        "rejected": "Proposta rifiutata: non verrà riproposta per gli stessi dati.",
+        "notPending": "La proposta non è più in attesa: l'elenco è stato aggiornato.",
+        "valueInvalid": "Il valore proposto non è applicabile al profilo.",
+        "notFound": "La proposta non esiste più: l'elenco è stato aggiornato.",
+        "limitReached": "Hai raggiunto il numero massimo di valori per questo tipo: cancellane qualcuno prima di confermare.",
+        "failed": "Non è stato possibile completare l'operazione. Riprova."
+      }
+    },
+    "zones": {
+      "description": "Le zone di intensità con cui si calcola il tempo nelle zone di ogni attività. Per impostazione predefinita derivano dalle tue soglie; puoi sostituire i limiti.",
+      "loading": "Caricamento delle zone…",
+      "metrics": {
+        "hr": "Frequenza cardiaca",
+        "power": "Potenza",
+        "run_pace": "Ritmo in corsa",
+        "swim_pace": "Ritmo a nuoto"
+      },
+      "sports": "Sport: {{sports}}",
+      "source": {
+        "default": "Predefinite (dalle soglie del profilo)",
+        "custom": "Personalizzate"
+      },
+      "methods": {
+        "hr-karvonen-5": "Metodo: Karvonen, 5 zone",
+        "power-coggan-7": "Metodo: Coggan, 7 zone",
+        "run-pace-friel-5": "Metodo: ritmo di soglia, 5 zone",
+        "swim-pace-css-5": "Metodo: CSS, 5 zone",
+        "custom": "Metodo: limiti personalizzati",
+        "unknown": "Metodo non riconosciuto"
+      },
+      "omitted": {
+        "missing-threshold": "Mancano le soglie necessarie: aggiungile nel profilo.",
+        "invalid-threshold": "Le soglie del profilo non sono utilizzabili per calcolare le zone.",
+        "invalid-limits": "I limiti personalizzati non sono validi: sostituiscili o ripristina i predefiniti.",
+        "unknown": "Le zone non sono disponibili."
+      },
+      "table": {
+        "label": "Zone: {{metric}}",
+        "zone": "Zona",
+        "from": "Da",
+        "to": "A",
+        "open": "senza limite"
+      },
+      "names": {
+        "hr": {
+          "1": "Molto leggera",
+          "2": "Leggera",
+          "3": "Moderata",
+          "4": "Intensa",
+          "5": "Massimale"
+        },
+        "power": {
+          "1": "Recupero attivo",
+          "2": "Resistenza",
+          "3": "Tempo",
+          "4": "Soglia",
+          "5": "VO2max",
+          "6": "Capacità anaerobica",
+          "7": "Neuromuscolare"
+        },
+        "run_pace": {
+          "1": "Recupero",
+          "2": "Facile",
+          "3": "Tempo",
+          "4": "Soglia",
+          "5": "Veloce"
+        },
+        "swim_pace": {
+          "1": "Recupero",
+          "2": "Facile",
+          "3": "Tempo",
+          "4": "Soglia",
+          "5": "Veloce"
+        }
+      },
+      "recomputeNote": "Cambiare i limiti ricalcola in background il tempo nelle zone di tutto lo storico degli sport che usano questa metrica.",
+      "edit": "Modifica i limiti",
+      "editLabel": "Modifica i limiti: {{metric}}",
+      "legend": "Limiti: {{metric}}",
+      "limitLabel": "Limite tra la zona {{from}} e la zona {{to}} ({{unit}})",
+      "hintAscending": "Da {{min}} a {{max}} {{unit}}, in ordine crescente.",
+      "hintDescending": "Da {{min}} a {{max}} {{unit}}, dal più lento al più veloce. Formato m:ss.",
+      "save": "Salva i limiti",
+      "saving": "Salvataggio…",
+      "cancel": "Annulla",
+      "reset": "Ripristina i predefiniti",
+      "resetLabel": "Ripristina le zone predefinite: {{metric}}",
+      "confirmReset": "Ripristinare le zone predefinite? Il tempo nelle zone verrà ricalcolato.",
+      "confirmResetYes": "Sì, ripristina",
+      "notices": {
+        "saved": "Limiti salvati: il tempo nelle zone si sta ricalcolando.",
+        "resetDone": "Zone predefinite ripristinate: il tempo nelle zone si sta ricalcolando.",
+        "failed": "Non è stato possibile salvare. Riprova.",
+        "resetFailed": "Non è stato possibile ripristinare le zone. Riprova."
+      }
+    },
+    "load": {
+      "description": "CTL (forma) e ATL (fatica) sono medie mobili del carico di allenamento: le costanti sono i giorni su cui si calcolano. Il valore predefinito è 42 per il CTL e 7 per l'ATL.",
+      "loading": "Caricamento delle costanti…",
+      "ctlDays": "Costante CTL (giorni)",
+      "atlDays": "Costante ATL (giorni)",
+      "hint": "Numero intero da {{min}} a {{max}}.",
+      "save": "Salva",
+      "saving": "Salvataggio…",
+      "saved": "Costanti salvate. La curva si calcola alla lettura: nessun ricalcolo.",
+      "failed": "Non è stato possibile salvare le costanti. Riprova."
     }
   }
 }

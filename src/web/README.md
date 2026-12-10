@@ -19,7 +19,7 @@ Dalla radice del repository (`pnpm -C src/web <script>`) o da `src/web`.
 | `pnpm exec tsc -b` | Solo controllo dei tipi. |
 | `pnpm test` | Vitest + Testing Library (jsdom). Esclude `tests/e2e`. |
 | `pnpm test:e2e` | Playwright (`tests/e2e/`: `smoke.spec.ts`, `auth.spec.ts`, `identity-pages.spec.ts`, `upload.spec.ts`, `activities.spec.ts`, `real-stack.spec.ts`), ognuno a 375 px e a 1280 px. **Richiede i browser**: `pnpm exec playwright install chromium` (centinaia di MB, una tantum). Avvia (o riusa) il dev server su 5173. Smoke, auth, upload e activities intercettano `/api/*` (compreso `GET /api/bff/session`) con `page.route` (solo i percorsi che iniziano con `/api/`, non i moduli di Vite): non servono servizi. `real-stack.spec.ts` si salta salvo `E2E_REAL=1` (vedi *Prova sullo stack reale*); usa registrazione e accesso veri (vedi *Prova sullo stack reale*). |
-| `pnpm gen:api` | Rigenera `src/shared/api/ingestion.d.ts`, `activities.d.ts` e `identity.d.ts` dai documenti OpenAPI di `ingestion` (`:5081`), `activities` (`:5082`) e `identity` (`:5083`). Servono i servizi avviati in `Development` (identity ha bisogno del database: infrastruttura di `deploy/compose.yaml`). Si può rigenerare un solo file con `gen:api:ingestion`, `gen:api:activities` o `gen:api:identity`. Da eseguire quando cambiano le API, poi rivedere il diff. |
+| `pnpm gen:api` | Rigenera `src/shared/api/ingestion.d.ts`, `activities.d.ts`, `identity.d.ts` e `analytics.d.ts` dai documenti OpenAPI di `ingestion` (`:5081`), `activities` (`:5082`), `identity` (`:5083`) e `analytics` (`:5084`). Servono i servizi avviati in `Development` (identity ha bisogno del database: infrastruttura di `deploy/compose.yaml`). Si può rigenerare un solo file con `gen:api:ingestion`, `gen:api:activities`, `gen:api:identity` o `gen:api:analytics`. Da eseguire quando cambiano le API, poi rivedere il diff. |
 
 ## Sessione, guardia e CSRF (T12)
 
@@ -119,6 +119,18 @@ src/web/
 |---|---|---|---|
 | activities | `<base>` | `/activities`, `/activities/{id}` | `/api/activities` → `/activities` |
 | ingestion | `<base>/ingestion` | `/uploads` | `/api/ingestion/uploads` → `/uploads` |
+| analytics | `<base>/analytics` | `/profile`, `/zones`, `/load/settings`, `/status` | `/api/analytics/profile` → `/profile` |
+
+## Analisi (`features/analytics`, T17)
+
+Pagina `/analisi` (voce di navigazione «Analisi»), client `analyticsClient` con base `<API_BASE>/analytics` (CSRF e 401 come gli altri). Tipi in `src/shared/api/analytics.d.ts`, generati con `pnpm gen:api:analytics` dal documento OpenAPI del servizio `analytics` avviato in `Development` (`:5084`, serve l'infrastruttura di `deploy/compose.yaml`).
+
+- **Sezioni** (`page/sections.ts`, punto di estensione): profilo fisiologico (valori in vigore e storico per tipo, aggiunta/correzione/cancellazione con data di validità, proposte di soglia da confermare o rifiutare), zone (sostituzione dei limiti per metrica, ripristino dei predefiniti) e costanti di carico (CTL/ATL, 1..365 giorni). Ogni sezione ha i propri stati di caricamento, vuoto ed errore. Le sezioni di lettura (grafici, riepiloghi, record, stime, confronto) si aggiungono come una riga del registro, con `AnalysisSection` e, se leggono dati con `recomputing`, `useReportRecomputing`.
+- **«Dati in aggiornamento»:** `RecomputingProvider` legge `GET /status` (con polling ogni 4 s solo mentre ricalcola) e le sezioni possono segnalarlo; alla fine del ricalcolo si rileggono i dati. L'avviso sta in una regione `role="status"` sempre presente.
+- **Unità:** ritmo di soglia e CSS sono in m/s nell'API e così si inseriscono; il web mostra la conversione leggibile (min/km, min/100 m) come aiuto, senza cambiare l'API. I limiti delle zone di ritmo si scrivono `m:ss` e si inviano in secondi. La data predefinita «in vigore dal» è oggi in UTC (il giorno del servizio).
+- **Errori:** i testi vengono sempre dai codici (`type` del problema e `errors[].type`), mai da `title`/`detail` del server e mai con il valore inserito.
+- **Privacy:** nessun dato di salute in `localStorage`/`sessionStorage`, indirizzo, query string o console (test in `features/analytics/privacy.test.tsx`, compresa una scansione dei sorgenti).
+- **Test:** Vitest con `src/test/fakeAnalyticsApi.ts` (API in memoria) e `mountAnalysis.ts`; Playwright in `tests/e2e/analytics.spec.ts` (375 e 1280 px, italiano e inglese, API intercettata). Recharts è già tra le dipendenze (DEC-013) ma non è ancora usato: servirà ai grafici.
 
 ## Formattazione
 
