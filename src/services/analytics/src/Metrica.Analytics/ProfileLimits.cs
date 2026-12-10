@@ -59,6 +59,13 @@ public static class ProfileLimits
     /// <summary>Limite massimo dei ritmi di nuoto, secondi ogni 100 m.</summary>
     public const double ZoneSwimPaceMax = 600;
 
+    /// <summary>
+    /// Numero massimo di valori per (utente, tipo): lo storico serve a datare le soglie, non a registrare ogni giorno; un tetto di mille e'
+    /// oltre ogni uso reale (quasi tre anni di un valore al giorno) e tiene limitato il costo di ogni verifica, calcolo e lettura del profilo.
+    /// Raggiunto il tetto un valore con una data nuova e' rifiutato (409); uno con una data gia' presente si puo' sempre correggere.
+    /// </summary>
+    public const int MaxValuesPerKind = 1000;
+
     /// <summary>Tipi del profilo nell'ordine con cui si elencano.</summary>
     public static readonly IReadOnlyList<string> KindOrder =
     [
@@ -224,30 +231,34 @@ public static class ProfileLimits
             return true;
         }
 
-        var maxSorted = max.OrderBy(v => v.ValidFrom).ToList();
-        var restSorted = rest.OrderBy(v => v.ValidFrom).ToList();
-        foreach (var date in maxSorted.Concat(restSorted).Select(v => v.ValidFrom).Distinct())
+        // Un solo passaggio sulle due serie ordinate (costo lineare dopo l'ordinamento, anche al tetto di valori per tipo): a ogni data in cui
+        // cambia uno dei due si avanza nelle serie e si confronta il valore in vigore. Prima del primo valore vale il primo (DEC-015).
+        var maxSorted = max.OrderBy(v => v.ValidFrom).ToArray();
+        var restSorted = rest.OrderBy(v => v.ValidFrom).ToArray();
+        int i = 0, j = 0;
+        var maxInForce = maxSorted[0].Value;
+        var restInForce = restSorted[0].Value;
+        while (i < maxSorted.Length || j < restSorted.Length)
         {
-            if (InForce(restSorted, date) >= InForce(maxSorted, date))
+            var date = i < maxSorted.Length && (j >= restSorted.Length || maxSorted[i].ValidFrom <= restSorted[j].ValidFrom)
+                ? maxSorted[i].ValidFrom
+                : restSorted[j].ValidFrom;
+            while (i < maxSorted.Length && maxSorted[i].ValidFrom <= date)
+            {
+                maxInForce = maxSorted[i++].Value;
+            }
+
+            while (j < restSorted.Length && restSorted[j].ValidFrom <= date)
+            {
+                restInForce = restSorted[j++].Value;
+            }
+
+            if (restInForce >= maxInForce)
             {
                 return false;
             }
         }
 
         return true;
-    }
-
-    private static double InForce(List<(DateOnly ValidFrom, double Value)> sorted, DateOnly date)
-    {
-        var chosen = sorted[0];
-        foreach (var candidate in sorted)
-        {
-            if (candidate.ValidFrom <= date)
-            {
-                chosen = candidate;
-            }
-        }
-
-        return chosen.Value;
     }
 }

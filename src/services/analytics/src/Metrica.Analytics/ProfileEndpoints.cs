@@ -55,12 +55,14 @@ public static class ProfileEndpoints
             .WithDescription(
                 "Idempotente per (tipo, validFrom): la stessa richiesta ripetuta non cambia nulla. Ogni modifica, salvo l'altezza, richiede il ricalcolo dello storico interessato. "
                 + "Valori numerici: hr_max e hr_rest in bpm, ftp in W, run_threshold_pace e css in m/s, weight in kg, height in cm; birth_date come data ISO e sex come male|female in stringa. "
-                + "400: corpo non valido (invalid-body) o campi non validi con un errore per campo (validation-failed).")
+                + "400: corpo non valido (invalid-body) o campi non validi con un errore per campo (validation-failed). "
+                + "409: l'utente ha gia' 1000 valori di quel tipo e la data e' nuova (profile-value-limit).")
             .Accepts<ProfileValueRequest>(Json)
             .Produces<ProfileValueEntry>(StatusCodes.Status201Created)
             .Produces<ProfileValueEntry>(StatusCodes.Status200OK)
             .Produces<ValidationProblem>(StatusCodes.Status400BadRequest, "application/problem+json")
-            .Produces(StatusCodes.Status401Unauthorized);
+            .Produces(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         routes.MapDelete("/profile/values/{id:guid}", DeleteValueAsync)
             .RequireAuthorization()
@@ -165,6 +167,7 @@ public static class ProfileEndpoints
         {
             PutStatus.Created => Results.Json(entry, statusCode: StatusCodes.Status201Created),
             PutStatus.Inconsistent => ApiProblems.Validation([ApiProblems.Field("value", ApiErrorCodes.RestNotBelowMax)]),
+            PutStatus.LimitReached => ApiProblems.ProfileValueLimit(),
             _ => TypedResults.Ok(entry),
         };
     }
@@ -210,6 +213,7 @@ public static class ProfileEndpoints
             ConfirmStatus.Confirmed => TypedResults.Ok(result),
             ConfirmStatus.NotPending => ApiProblems.ProposalNotPending(),
             ConfirmStatus.ValueInvalid => ApiProblems.ProposalValueInvalid(),
+            ConfirmStatus.LimitReached => ApiProblems.ProfileValueLimit(),
             _ => ApiProblems.ProposalNotFound(),
         };
     }

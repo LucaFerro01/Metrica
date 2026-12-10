@@ -18,6 +18,9 @@ internal enum PutStatus
 
     /// <summary>La FC a riposo resterebbe non inferiore alla FC massima in vigore.</summary>
     Inconsistent,
+
+    /// <summary>L'utente ha gia' <see cref="ProfileLimits.MaxValuesPerKind"/> valori di quel tipo: un valore nuovo non si accetta (uno alla stessa data si puo' ancora correggere).</summary>
+    LimitReached,
 }
 
 internal enum DeleteStatus
@@ -33,6 +36,7 @@ internal enum ConfirmStatus
     NotFound,
     NotPending,
     ValueInvalid,
+    LimitReached,
 }
 
 internal enum RejectStatus
@@ -105,7 +109,7 @@ internal sealed class ProfileService(AnalyticsDbContext db, TimeProvider clock, 
         var now = Now();
 
         var (status, value) = await ApplyValueAsync(userId, kind, validFrom, number, text, now, ct);
-        if (status == PutStatus.Inconsistent)
+        if (status is PutStatus.Inconsistent or PutStatus.LimitReached)
         {
             return (status, null);
         }
@@ -178,6 +182,11 @@ internal sealed class ProfileService(AnalyticsDbContext db, TimeProvider clock, 
         }
 
         var (status, value) = await ApplyValueAsync(userId, proposal.Kind, Today, proposal.ValueNumber, null, now, ct);
+        if (status == PutStatus.LimitReached)
+        {
+            return (ConfirmStatus.LimitReached, null);
+        }
+
         if (status == PutStatus.Inconsistent)
         {
             return (ConfirmStatus.ValueInvalid, null);
@@ -227,6 +236,12 @@ internal sealed class ProfileService(AnalyticsDbContext db, TimeProvider clock, 
         if (existing is not null && existing.ValueNumber == number && existing.ValueText == text)
         {
             return (PutStatus.Unchanged, existing);
+        }
+
+        // Tetto per (utente, tipo): lo storico di un tipo non cresce senza limite (ogni valore pesa sul costo di ogni calcolo e di ogni lettura).
+        if (existing is null && values.Count >= ProfileLimits.MaxValuesPerKind)
+        {
+            return (PutStatus.LimitReached, null);
         }
 
         var after = values.Where(v => v.ValidFrom != validFrom)

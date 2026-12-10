@@ -100,4 +100,108 @@ public sealed class FreePortAllocatorTests
 
         Assert.Throws<ArgumentOutOfRangeException>(() => FreePortAllocator.Allocate(0));
     }
+
+    [Fact]
+    public void Allocate_NeverReturnsAPortThatIsAlreadyBoundOnLoopback()
+    {
+        // Su Windows legare 0.0.0.0:porta riesce anche se 127.0.0.1:porta e' occupata: l'allocatore prova anche il loopback. Si occupa
+        // un gruppo di porte dell'intervallo su 127.0.0.1 e si verifica che non ne esca nessuna (molte allocazioni).
+        var held = new List<TcpListener>();
+        try
+        {
+            while (held.Count < 2000)
+            {
+                var port = Random.Shared.Next(FreePortAllocator.RangeStart, FreePortAllocator.RangeEnd + 1);
+                var listener = new TcpListener(IPAddress.Loopback, port);
+                try
+                {
+                    listener.Start();
+                    held.Add(listener);
+                }
+                catch (SocketException)
+                {
+                    // gia' presa
+                }
+            }
+
+            var heldPorts = held.Select(l => ((IPEndPoint)l.LocalEndpoint).Port).ToHashSet();
+            var batches = Enumerable.Range(0, 200).Select(_ => FreePortAllocator.Allocate(1)).ToList();
+            try
+            {
+                Assert.DoesNotContain(batches.SelectMany(b => b), heldPorts.Contains);
+            }
+            finally
+            {
+                foreach (var batch in batches)
+                {
+                    FreePortAllocator.Release(batch);
+                }
+            }
+        }
+        finally
+        {
+            held.ForEach(l => l.Stop());
+        }
+    }
+
+    [Fact]
+    public async Task JwksServer_TakesItsPortFromTheOperatingSystem_NeverCollidesAndKeepsItAcrossARestart()
+    {
+        using var issuer = new TestTokenIssuer();
+        var servers = new List<TestJwksServer>();
+        try
+        {
+            for (var i = 0; i < 25; i++)
+            {
+                servers.Add(await TestJwksServer.StartAsync(issuer));
+            }
+
+            Assert.Equal(servers.Count, servers.Select(s => s.BaseAddress).Distinct().Count());
+            using var http = new HttpClient();
+            foreach (var server in servers)
+            {
+                using var response = await http.GetAsync(server.BaseAddress + TestJwksServer.Path);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            }
+
+            var address = servers[0].BaseAddress;
+            await servers[0].StopAsync();
+            await servers[0].RestartAsync();
+            Assert.Equal(address, servers[0].BaseAddress);
+            using var again = await http.GetAsync(address + TestJwksServer.Path);
+            Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        }
+        finally
+        {
+            foreach (var server in servers)
+            {
+                await server.DisposeAsync();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task JwksServer_Restart_RetriesBrieflyWhenThePortIsStillTaken()
+    {
+        using var issuer = new TestTokenIssuer();
+        await using var server = await TestJwksServer.StartAsync(issuer);
+        var port = new Uri(server.BaseAddress).Port;
+        await server.StopAsync();
+
+        // Un altro processo tiene la porta per un attimo: la riaccensione ritenta e riesce appena e' libera.
+        var squatter = new TcpListener(IPAddress.Loopback, port);
+        squatter.Start();
+        var release = Task.Run(async () =>
+        {
+            await Task.Delay(250);
+            squatter.Stop();
+        });
+        await server.RestartAsync();
+        await release;
+
+        using var http = new HttpClient();
+        using var response = await http.GetAsync(server.BaseAddress + TestJwksServer.Path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(port, new Uri(server.BaseAddress).Port);
+    }
 }

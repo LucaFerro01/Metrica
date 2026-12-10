@@ -42,9 +42,14 @@ public static class FreePortAllocator
                         continue;
                     }
 
+                    // Su Windows un socket gia' legato a 127.0.0.1:porta non impedisce di legare 0.0.0.0:porta: i servizi di prova ascoltano
+                    // su 127.0.0.1, quindi si prova prima (e si libera) anche quell'indirizzo, altrimenti "address already in use" al bind vero.
                     var listener = new TcpListener(IPAddress.Any, port);
                     try
                     {
+                        var loopback = new TcpListener(IPAddress.Loopback, port);
+                        loopback.Start();
+                        loopback.Stop();
                         listener.Start();
                     }
                     catch (SocketException)

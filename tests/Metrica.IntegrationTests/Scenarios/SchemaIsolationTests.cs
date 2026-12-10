@@ -126,13 +126,14 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
     /// analytics T07, AC-021 (REQ-025): <c>analytics_svc</c> non legge ne' scrive negli schemi <c>identity</c>, <c>ingestion</c> e
     /// <c>activities</c> (tabelle vere, cronologia delle migrazioni compresa) e gli altri tre ruoli non toccano lo schema <c>analytics</c>
     /// (nemmeno creandovi tabelle, e leggendo e scrivendo quelle che ci fossero); <c>analytics_svc</c> opera invece sul proprio schema (controllo
-    /// positivo con le stesse istruzioni). Il sistema end-to-end non avvia ancora analytics: lo schema puo' non avere tabelle, e allora la prova
-    /// per gli altri ruoli e' la creazione di una tabella.
+    /// positivo con le stesse istruzioni). Con analytics T16 il sistema avvia il servizio vero, che migra il proprio schema: le tabelle ci sono
+    /// davvero e la matrice le prova tutte (anche la cronologia delle migrazioni di analytics).
     /// </summary>
     [Fact]
+    [Trait("Category", AnalyticsSupport.Category)]
     public async Task Ac021_AnalyticsRoleIsIsolated_InBothDirections()
     {
-        await using var system = await EndToEndSystem.StartAsync(db, nats);
+        await using var system = await EndToEndSystem.StartAsync(db, nats, AnalyticsSupport.Options);
         await DropProbeTablesAsync(system);
 
         string[] others = ["identity", "ingestion", "activities"];
@@ -143,6 +144,9 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
         }
 
         Assert.All(others, service => Assert.NotEmpty(tables[service]));   // gli schemi veri hanno tabelle: la matrice non prova il vuoto
+        Assert.Superset(
+            new HashSet<string>(["activities", "activity_metrics", "best_efforts", "profile_values", "recompute_jobs", "__EFMigrationsHistory"]),
+            tables["analytics"].ToHashSet());   // analytics e' partito e ha migrato: anche il suo schema ha le tabelle vere
 
         // Positivo: sul proprio schema analytics_svc legge e scrive (e toglie la tabella di prova).
         await AssertAllowedAsync("analytics", "analytics", tables["analytics"]);
@@ -166,7 +170,8 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
     /// </summary>
     [Fact]
     [Trait("Category", StravaSyncSupport.Category)]
-    public async Task Ac016_TheFeatureMigrationsAreExactlyTheThreeApproved_NoOtherMigrationExists()
+    [Trait("Category", AnalyticsSupport.Category)]
+    public async Task Ac016_AppliedMigrationsAreExactlyTheApprovedOnes_OfAllFourServices_NoOtherMigrationExists()
     {
         var expected = new Dictionary<string, string[]>
         {
@@ -178,14 +183,10 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
                 "20261207150447_AddOutboxAndRepublishState",   // analytics T03: outbox, republish_state, event_clock
             ],
             ["ingestion"] = ["20261113123204_InitialIngestionSchema", "20261202153614_AddStravaSyncSchema"],
-        };
-
-        // analytics (T07): una sola migrazione approvata. Il sistema end-to-end non avvia ancora analytics (l'integrazione e' di un task
-        // successivo): per lui si verificano i file e il ruolo (vedi Ac021_...), non la cronologia nel database.
-        var expectedFiles = new Dictionary<string, string[]>(expected)
-        {
+            // analytics (T07, integrata in T16): una sola migrazione approvata, applicata dal servizio vero.
             ["analytics"] = ["20261209112345_InitialAnalyticsSchema"],
         };
+        var expectedFiles = expected;
 
         // File: ogni servizio ha nella sua cartella Migrations solo questi (esclusi i .Designer e lo snapshot, che non sono migrazioni).
         var root = RepositoryRoot();
@@ -203,7 +204,7 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
         }
 
         // Database: la cronologia applicata dai servizi, per schema, e' la stessa (nessuna migrazione applicata in piu', nessuna in meno).
-        await using var system = await EndToEndSystem.StartAsync(db, nats, StravaSyncSupport.Options);
+        await using var system = await EndToEndSystem.StartAsync(db, nats, StravaSyncSupport.Options with { Analytics = true });
         foreach (var (service, ids) in expected)
         {
             var applied = new List<string>();

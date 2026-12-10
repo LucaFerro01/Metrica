@@ -48,12 +48,30 @@ internal sealed record SystemOptions
     /// pubblica del webhook e' quella reale del gateway (<c>/webhooks/strava/{segreto}</c>, <see cref="EndToEndSystem.Webhook"/>).
     /// </summary>
     public bool StravaSync { get; init; }
+
+    /// <summary>
+    /// Se vero il sistema comprende anche il servizio VERO <c>analytics</c> (quinto servizio, ruolo <c>analytics_svc</c>) e il cluster
+    /// <c>analytics</c> del gateway punta ad esso; se falso il cluster punta a 127.0.0.1:1 (dove non ascolta nessuno: il gateway di prova non
+    /// instrada mai verso la porta di sviluppo 5084) e gli scenari che non lo riguardano restano come prima. Il ricalcolo in background e' ACCESO
+    /// con parametri veloci (vedi <see cref="AnalyticsSettings"/>).
+    /// </summary>
+    public bool Analytics { get; init; }
+
+    /// <summary>
+    /// Con <see cref="Analytics"/>: analytics NON parte con il sistema ma su richiesta (<see cref="EndToEndSystem.StartAnalyticsAsync"/>), sulla porta
+    /// gia' scelta e scritta nel cluster del gateway: serve a provare la ripubblicazione dello storico (le attivita' esistono PRIMA di analytics).
+    /// </summary>
+    public bool AnalyticsDeferred { get; init; }
+
+    /// <summary>Impostazioni aggiuntive di analytics (ad esempio <c>Recompute:BatchSize</c>, <c>Consumers:ActivityStored:MaxDeliver</c>).</summary>
+    public IReadOnlyDictionary<string, string> AnalyticsSettings { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>
-/// Lo scenario di un test: contenitori reali (TimescaleDB, NATS della fixture) e i QUATTRO servizi reali in processo su Kestrel
-/// (identity, ingestion, activities con porta effimera; il gateway su una porta preallocata, perche' l'issuer dei token e l'origine
-/// pubblica la contengono), il gateway con le destinazioni YARP sovrascritte con gli indirizzi reali degli altri tre.
+/// Lo scenario di un test: contenitori reali (TimescaleDB, NATS della fixture) e i servizi reali in processo su Kestrel: QUATTRO di
+/// norma (identity, ingestion, activities con porta effimera; il gateway su una porta preallocata, perche' l'issuer dei token e l'origine
+/// pubblica la contengono) e CINQUE con <see cref="SystemOptions.Analytics"/> (analytics, porta effimera). Il gateway ha le destinazioni YARP
+/// sovrascritte con gli indirizzi reali degli altri.
 /// </summary>
 /// <remarks>
 /// <para><b>Isolamento.</b> La collection xUnit non e' parallela e ogni scenario parte da uno stato noto: NATS riavviato se
@@ -86,6 +104,9 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     private readonly List<StravaAthleteScript> _athletes = [];
     private readonly NatsConnection _connection;
     private readonly Dictionary<string, string> _ingestionSettings;
+    private readonly Dictionary<string, string> _activitiesSettings;
+    private readonly Dictionary<string, string>? _analyticsSettings;
+    private readonly int _analyticsPort;
     private readonly int _gatewayPort;
     private readonly string _scenario;
 
@@ -93,9 +114,14 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         TimescaleFixture db, NatsFixture nats, LogSink logs, NatsConnection connection, TestTokenIssuer tokens, int gatewayPort,
         IdentityService identity, IngestionService ingestion, ActivitiesService activities, GatewayService gateway,
         TestStravaServer? strava, PrivacyProbes secrets, string scenario,
-        Dictionary<string, string> ingestionSettings, StravaWebhookSettings? webhook, string ingestionClientSecret)
+        Dictionary<string, string> ingestionSettings, StravaWebhookSettings? webhook, string ingestionClientSecret,
+        Dictionary<string, string> activitiesSettings, AnalyticsService? analytics, Dictionary<string, string>? analyticsSettings, int analyticsPort)
     {
         _ingestionSettings = ingestionSettings;
+        _activitiesSettings = activitiesSettings;
+        _analyticsSettings = analyticsSettings;
+        _analyticsPort = analyticsPort;
+        Analytics = analytics;
         Webhook = webhook;
         IngestionClientSecret = ingestionClientSecret;
         Strava = strava;
@@ -153,7 +179,10 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     /// <summary>Segreto del client di servizio <c>metrica-ingestion</c> (identity e ingestion lo condividono): vuoto senza <see cref="SystemOptions.StravaSync"/>.</summary>
     public string IngestionClientSecret { get; }
 
-    public ActivitiesService Activities { get; }
+    public ActivitiesService Activities { get; private set; }
+
+    /// <summary>Il servizio analytics (<see cref="SystemOptions.Analytics"/>); <c>null</c> se lo scenario non lo ha chiesto o non e' ancora partito (<see cref="SystemOptions.AnalyticsDeferred"/>).</summary>
+    public AnalyticsService? Analytics { get; private set; }
 
     public GatewayService Gateway { get; }
 
@@ -243,6 +272,9 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         IdentityService? identity = null;
         IngestionService? ingestion = null;
         ActivitiesService? activities = null;
+        AnalyticsService? analytics = null;
+        Dictionary<string, string>? analyticsSettings = null;
+        var analyticsPort = 0;
         GatewayService? gateway = null;
         EndToEndSystem? system = null;
         try
@@ -374,6 +406,8 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 ["Kestrel:Endpoints:Http:Url"] = "http://127.0.0.1:0",
                 ["ConnectionStrings:Activities"] = PooledConnectionString(db.ConnectionStringFor("activities")),
                 ["Nats:Url"] = nats.Url,
+                // Il relay dell'outbox degli eventi sulle attivita' legge spesso: i test non aspettano i 500 ms predefiniti a ogni evento.
+                ["Outbox:PollIntervalMs"] = "100",
                 ["Auth:Issuer"] = issuer,
                 ["Auth:BackchannelAddress"] = identity.Address,
                 ["Auth:ClockSkewSeconds"] = "0",
@@ -381,6 +415,42 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             Apply(activitiesSettings, options.Activities);
             activities = new ActivitiesService(activitiesSettings, logs.ProviderFor("activities"));
             activities.Launch();
+
+            if (options.Analytics)
+            {
+                // analytics: appsettings REALI del servizio, ruolo vero (analytics_svc), il NATS e l'identity della fixture. Il ricalcolo in
+                // background e' ACCESO (nessun host di prova lo spegne qui) con lotti piccoli e controlli ravvicinati: un cambio di soglia si
+                // vede concludere in pochi secondi, e con poche attivita' i lotti sono piu' d'uno.
+                analyticsSettings = ServiceConfiguration.Load("analytics", "Metrica.Analytics");
+                Apply(analyticsSettings, new Dictionary<string, string>
+                {
+                    ["ConnectionStrings:Analytics"] = PooledConnectionString(db.ConnectionStringFor("analytics")),
+                    ["Nats:Url"] = nats.Url,
+                    ["Auth:Issuer"] = issuer,
+                    ["Auth:BackchannelAddress"] = identity.Address,
+                    ["Auth:ClockSkewSeconds"] = "0",
+                    ["Recompute:Enabled"] = "true",
+                    ["Recompute:BatchSize"] = "5",
+                    ["Recompute:PollSeconds"] = "1",
+                });
+                if (options.AnalyticsDeferred)
+                {
+                    // La porta si sceglie ora: il cluster del gateway la contiene e il servizio partira' piu' tardi su di essa.
+                    analyticsPort = FreePortAllocator.Allocate(1)[0];
+                    analyticsSettings["Kestrel:Endpoints:Http:Url"] = $"http://127.0.0.1:{analyticsPort}";
+                }
+                else
+                {
+                    analyticsSettings["Kestrel:Endpoints:Http:Url"] = "http://127.0.0.1:0";
+                }
+
+                Apply(analyticsSettings, options.AnalyticsSettings);
+                if (!options.AnalyticsDeferred)
+                {
+                    analytics = new AnalyticsService(analyticsSettings, logs.ProviderFor("analytics"));
+                    analytics.Launch();
+                }
+            }
 
             var gatewaySettings = ServiceConfiguration.Load("gateway", "Metrica.Gateway");
             // L'override sostituisce la destinazione "primary" del file reale: se non esistesse (o ce ne fossero altre) ne verrebbe
@@ -395,9 +465,10 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 ["ReverseProxy:Clusters:identity:Destinations:primary:Address"] = identity.Address,
                 ["ReverseProxy:Clusters:ingestion:Destinations:primary:Address"] = ingestion.Address,
                 ["ReverseProxy:Clusters:activities:Destinations:primary:Address"] = activities.Address,
-                // analytics non parte in questi scenari (nessuna logica ancora: T06 e' solo lo scheletro): il cluster punta a un indirizzo
-                // locale dove non ascolta nessuno, cosi' il gateway di prova non instrada mai verso la porta di sviluppo 5084.
-                ["ReverseProxy:Clusters:analytics:Destinations:primary:Address"] = "http://127.0.0.1:1",
+                // analytics: il servizio vero se lo scenario lo ha chiesto (anche se parte piu' tardi, sulla porta gia' scelta); altrimenti un
+                // indirizzo locale dove non ascolta nessuno, cosi' il gateway di prova non instrada mai verso la porta di sviluppo 5084.
+                ["ReverseProxy:Clusters:analytics:Destinations:primary:Address"] =
+                    analytics?.Address ?? (analyticsPort != 0 ? $"http://127.0.0.1:{analyticsPort}" : "http://127.0.0.1:1"),
                 ["Auth:Issuer"] = issuer,
                 ["Auth:BackchannelAddress"] = identity.Address,
                 ["Auth:ClockSkewSeconds"] = "0",
@@ -410,7 +481,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
 
             system = new EndToEndSystem(
                 db, nats, logs, connection, tokens, gatewayPort, identity, ingestion, activities, gateway, strava, secrets, scenario,
-                ingestionSettings, webhook, ingestionClientSecret);
+                ingestionSettings, webhook, ingestionClientSecret, activitiesSettings, analytics, analyticsSettings, analyticsPort);
             await system.WaitUntilReadyAsync();
             if (options.StravaSync)
             {
@@ -439,12 +510,13 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                     await DisposeAllAsync(
                         [
                             () => gateway?.DisposeAsync() ?? ValueTask.CompletedTask,
+                            () => analytics?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => activities?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => ingestion?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => identity?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => strava?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => connection?.DisposeAsync() ?? ValueTask.CompletedTask,
-                            () => { tokens.Dispose(); FreePortAllocator.Release([gatewayPort]); return ValueTask.CompletedTask; },
+                            () => { tokens.Dispose(); FreePortAllocator.Release(analyticsPort == 0 ? [gatewayPort] : [gatewayPort, analyticsPort]); return ValueTask.CompletedTask; },
                         ]);
                 }
             }
@@ -490,16 +562,85 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             Eventually.Normal,
             "il relay dell'outbox di ingestion ha completato un ciclo");
 
+        // Anche il relay dell'outbox di activities (gli eventi sulle attivita' per analytics) e' in funzione.
+        var activitiesRelay = Activities.Services.GetRequiredService<OutboxRelayStats>();
+        await Eventually.AssertAsync(
+            () => Task.FromResult(activitiesRelay.Cycles > 0),
+            Eventually.Normal,
+            "il relay dell'outbox di activities ha completato un ciclo");
+
+        if (Analytics is not null)
+        {
+            await WaitUntilAnalyticsReadyAsync();
+        }
+
         foreach (var address in new[] { Identity.Address, Ingestion.Address, Activities.Address, Gateway.Address })
         {
-            using var client = new ServiceClient(address);
-            var ready = await Eventually.ValueAsync(
-                () => client.GetAsync("/health/ready"),
-                r => r.Status == System.Net.HttpStatusCode.OK,
-                Eventually.Normal,
-                $"{address}/health/ready risponde 200");
-            Assert.Equal(System.Net.HttpStatusCode.OK, ready.Status);
+            await WaitUntilHealthyAsync(address);
         }
+    }
+
+    private static async Task WaitUntilHealthyAsync(string address)
+    {
+        using var client = new ServiceClient(address);
+        var ready = await Eventually.ValueAsync(
+            () => client.GetAsync("/health/ready"),
+            r => r.Status == System.Net.HttpStatusCode.OK,
+            Eventually.Normal,
+            $"{address}/health/ready risponde 200");
+        Assert.Equal(System.Net.HttpStatusCode.OK, ready.Status);
+    }
+
+    /// <summary>analytics e' connesso a NATS (stream pronti), i suoi tre consumatori durevoli esistono e risponde pronto.</summary>
+    private async Task WaitUntilAnalyticsReadyAsync()
+    {
+        await Analytics!.Services.GetRequiredService<INatsStreamsReadiness>().WhenReadyAsync(new CancellationTokenSource(Eventually.Normal).Token);
+        foreach (var durable in NatsProbe.AnalyticsDurables)
+        {
+            await Eventually.AssertAsync(
+                () => NatsProbe.ConsumerExistsAsync(durable),
+                Eventually.Normal,
+                $"il consumatore durevole {durable} di analytics esiste");
+        }
+
+        await WaitUntilHealthyAsync(Analytics.Address);
+    }
+
+    /// <summary>
+    /// Avvia analytics (con <see cref="SystemOptions.AnalyticsDeferred"/>) sulla porta gia' scritta nel cluster del gateway, con la
+    /// configurazione di <see cref="SystemOptions.AnalyticsSettings"/>.
+    /// </summary>
+    public async Task StartAnalyticsAsync()
+    {
+        Assert.NotNull(_analyticsSettings);
+        Assert.Null(Analytics);
+        var service = new AnalyticsService(_analyticsSettings!, Logs.ProviderFor("analytics"));
+        service.Launch();
+        Analytics = service;
+        await WaitUntilAnalyticsReadyAsync();
+    }
+
+    /// <summary>
+    /// Riavvia activities (arresto ordinato e nuovo avvio) sullo STESSO indirizzo, con la configurazione di partenza piu' <paramref name="overrides"/>
+    /// (ad esempio <c>Republish:Enabled</c> e <c>Republish:Round</c>): gli stessi database e lo stesso NATS, il gateway continua a raggiungerlo.
+    /// </summary>
+    public async Task RestartActivitiesAsync(IReadOnlyDictionary<string, string>? overrides = null)
+    {
+        var address = Activities.Address;
+        await Activities.DisposeAsync();
+        var settings = new Dictionary<string, string>(_activitiesSettings, StringComparer.OrdinalIgnoreCase)
+        {
+            ["Kestrel:Endpoints:Http:Url"] = address,
+        };
+        Apply(settings, overrides ?? new Dictionary<string, string>());
+        var next = new ActivitiesService(settings, Logs.ProviderFor("activities"));
+        next.Launch();
+        Activities = next;
+        await next.Services.GetRequiredService<INatsStreamsReadiness>().WhenReadyAsync(new CancellationTokenSource(Eventually.Normal).Token);
+        var relay = next.Services.GetRequiredService<OutboxRelayStats>();
+        await Eventually.AssertAsync(
+            () => Task.FromResult(relay.Cycles > 0), Eventually.Normal, "il relay dell'outbox di activities riavviato ha completato un ciclo");
+        await WaitUntilHealthyAsync(next.Address);
     }
 
     /// <summary>
@@ -552,6 +693,9 @@ internal sealed class EndToEndSystem : IAsyncDisposable
 
     public OutboxRelayStats RelayStats => Ingestion.Services.GetRequiredService<OutboxRelayStats>();
 
+    /// <summary>Relay dell'outbox di activities (gli eventi <c>ActivityStored</c>, <c>ActivityUpdated</c>, <c>ActivityRemoved</c>).</summary>
+    public OutboxRelayStats ActivitiesRelayStats => Activities.Services.GetRequiredService<OutboxRelayStats>();
+
     /// <summary>Carica un file dal gateway e ne registra i dati sensibili per il controllo finale dei log.</summary>
     public Task<ApiResponse> UploadAsync(GeneratedFile file)
     {
@@ -563,6 +707,10 @@ internal sealed class EndToEndSystem : IAsyncDisposable
 
     /// <summary>Registra cio che i log non devono contenere (file o eventi costruiti dal test).</summary>
     public void Protect(PrivacyProbes probes) => _probes.Add(probes);
+
+    /// <summary>I servizi che hanno scritto log in questo scenario (quattro, o cinque con analytics partito).</summary>
+    public IReadOnlyList<string> RunningServices =>
+        Analytics is null ? LogLeakLedger.FourServices : [.. LogLeakLedger.FourServices, "analytics"];
 
     /// <summary>
     /// REQ-034: nessun log dei quattro servizi (messaggi, valori di stato, scope, eccezioni) contiene i dati dei file e degli eventi
@@ -655,6 +803,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 () => { ActivitiesClient.Dispose(); return ValueTask.CompletedTask; },
                 // Prima gli host (nessun consumatore vivo alla pulizia), ognuno comunque: un errore non ferma gli altri...
                 () => Gateway.DisposeAsync(),
+                () => Analytics?.DisposeAsync() ?? ValueTask.CompletedTask,
                 () => Activities.DisposeAsync(),
                 () => Ingestion.DisposeAsync(),
                 () => Identity.DisposeAsync(),
@@ -669,7 +818,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                     await NatsProbe.ResetAsync();
                 },
                 () => _connection.DisposeAsync(),
-                () => { Tokens.Dispose(); FreePortAllocator.Release([_gatewayPort]); return ValueTask.CompletedTask; },
+                () => { Tokens.Dispose(); FreePortAllocator.Release(_analyticsPort == 0 ? [_gatewayPort] : [_gatewayPort, _analyticsPort]); return ValueTask.CompletedTask; },
             ]);
 
     /// <summary>

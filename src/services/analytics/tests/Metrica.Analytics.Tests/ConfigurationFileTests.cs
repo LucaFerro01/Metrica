@@ -41,4 +41,26 @@ public sealed class ConfigurationFileTests
         Assert.False(development.TryGetProperty("Dev", out _), "Nessuna identita' fissa (Dev:UserId) nei file.");
         Assert.Equal("http://127.0.0.1:5083", development.GetProperty("Auth").GetProperty("BackchannelAddress").GetString());
     }
+
+    /// <summary>
+    /// Analytics T16: le categorie di EF i cui messaggi di errore riportano il testo dell'errore del database sono spente in produzione:
+    /// <c>Update</c> (salvataggio fallito) e <c>Query</c> (lettura fallita) a <c>None</c>. <c>Database.Command</c> resta a <c>Warning</c>
+    /// (niente testo dei comandi a Information; l'errore del comando non porta i valori, lo prova lo scenario end-to-end
+    /// <c>Ac022_ADatabaseErrorThatCarriesTheValuesInItsMessage...</c>).
+    /// </summary>
+    /// <remarks>
+    /// Difesa IN PROFONDITA': Npgsql di default non mette i valori nei messaggi (il DETAIL di PostgreSQL non e' incluso), quindi il leak provato
+    /// dallo scenario e' il caso peggiore (un errore che riporta i valori nel testo). Residuo NON coperto, da riportare nell'ADR e da non
+    /// modificare qui: <c>Microsoft.EntityFrameworkCore.Database.Transaction</c> e <c>Database.Connection</c> restano a Warning, e le stesse
+    /// categorie (<c>Update</c>, <c>Query</c>) non sono filtrate in activities, ingestion e identity.
+    /// </remarks>
+    [Fact]
+    public void AppSettings_SilenceTheEfCategoriesThatCarryDatabaseErrorText()
+    {
+        var levels = Read("appsettings.json").GetProperty("Logging").GetProperty("LogLevel");
+
+        Assert.Equal("Warning", levels.GetProperty("Microsoft.EntityFrameworkCore.Database.Command").GetString());
+        Assert.Equal("None", levels.GetProperty("Microsoft.EntityFrameworkCore.Update").GetString());
+        Assert.Equal("None", levels.GetProperty("Microsoft.EntityFrameworkCore.Query").GetString());
+    }
 }

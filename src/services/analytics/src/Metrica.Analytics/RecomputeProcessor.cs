@@ -454,8 +454,8 @@ internal sealed class RecomputeProcessor(
                 failed++;
                 job.Failed++;
                 logger.LogWarning(
-                    "Ricalcolo: un'attivita' non e' stata ricalcolata ({ErrorType}, guasto ripetuto: {Repeated}, {Failed} non riuscite nel lavoro).",
-                    exception.GetType().Name, infrastructure, job.Failed);
+                    "Ricalcolo: un'attivita' non e' stata ricalcolata ({ErrorType}, causa {RootCauseType}, guasto ripetuto: {Repeated}, {Failed} non riuscite nel lavoro).",
+                    exception.GetType().Name, exception.GetBaseException().GetType().Name, infrastructure, job.Failed);
                 if (!await AdvanceAsync(job, candidate, increment: 0, ct))
                 {
                     return new BatchResult(BatchOutcome.LeaseLost, processed, skipped, failed);
@@ -602,7 +602,8 @@ internal sealed class RecomputeProcessor(
         }
         catch (Exception exception)
         {
-            logger.LogWarning("Ricalcolo: lavoro non rilasciato ({ErrorType}), riprendera' alla scadenza del lease.", exception.GetType().Name);
+            logger.LogWarning("Ricalcolo: lavoro non rilasciato ({ErrorType}, causa {RootCauseType}), riprendera' alla scadenza del lease.",
+                exception.GetType().Name, exception.GetBaseException().GetType().Name);
         }
     }
 

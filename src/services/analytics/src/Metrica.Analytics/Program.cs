@@ -93,6 +93,10 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();   // /openapi/v1.json: documento dell'API, solo in sviluppo
 }
 
+// Gestore globale delle eccezioni: la PRIMA cosa nella pipeline (dentro la pagina di errore dello sviluppatore, che quindi non mostra
+// mai lo stack): risposta 500 fissa e nei log solo il tipo dell'eccezione.
+app.UseMiddleware<UnhandledErrorMiddleware>();
+
 app.MapServiceDefaults();
 app.MapProfileEndpoints();   // in tutti gli ambienti; fuori da Development lo schema Deny risponde 401
 app.MapZoneEndpoints();

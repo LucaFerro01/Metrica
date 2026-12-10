@@ -74,7 +74,8 @@ internal sealed class RecomputeWorker(
             catch (Exception exception)
             {
                 logger.LogError(
-                    "Ricalcolo: ciclo non riuscito ({ErrorType}), nuovo tentativo tra {Seconds} s.", exception.GetType().Name, ErrorDelay.TotalSeconds);
+                    "Ricalcolo: ciclo non riuscito ({ErrorType}, causa {RootCauseType}), nuovo tentativo tra {Seconds} s.",
+                    exception.GetType().Name, exception.GetBaseException().GetType().Name, ErrorDelay.TotalSeconds);
                 if (job is not null)
                 {
                     using var scope = scopes.CreateScope();
@@ -107,7 +108,8 @@ internal sealed class RecomputeWorker(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogError("Ricalcolo: manutenzione non riuscita ({ErrorType}).", exception.GetType().Name);
+            logger.LogError("Ricalcolo: manutenzione non riuscita ({ErrorType}, causa {RootCauseType}).",
+                exception.GetType().Name, exception.GetBaseException().GetType().Name);
         }
     }
 }

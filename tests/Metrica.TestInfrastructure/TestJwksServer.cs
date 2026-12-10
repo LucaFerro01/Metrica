@@ -1,7 +1,10 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -33,7 +36,7 @@ public enum JwksBehavior
 }
 
 /// <summary>
-/// Piccolo server HTTP in processo (Kestrel su una porta fissa per tutta la vita dell'istanza) che serve
+/// Piccolo server HTTP in processo (Kestrel su una porta scelta dal sistema operativo alla prima partenza e fissa per tutta la vita dell'istanza) che serve
 /// <c>/.well-known/jwks</c> come <c>identity</c>, con contatore delle richieste, cambio delle chiavi (rotazione),
 /// risposte difettose e arresto/riavvio sulla stessa porta (JWKS non raggiungibile).
 /// </summary>
@@ -41,7 +44,9 @@ public sealed class TestJwksServer : IAsyncDisposable
 {
     public const string Path = "/.well-known/jwks";
 
-    private readonly int _port;
+    // 0 finche' il server non e' partito la prima volta: lo sceglie il sistema operativo al momento del bind (nessuna finestra tra la scelta
+    // e l'uso, come con una porta cercata prima: un altro processo poteva prenderla in mezzo, "address already in use"). Poi resta quella.
+    private int _port;
     private readonly object _gate = new();
     private string _json;
     private WebApplication? _app;
@@ -49,9 +54,8 @@ public sealed class TestJwksServer : IAsyncDisposable
     private int _redirectedCount;
     private int _behavior = (int)JwksBehavior.Normal;
 
-    private TestJwksServer(int port, string json)
+    private TestJwksServer(string json)
     {
-        _port = port;
         _json = json;
     }
 
@@ -72,7 +76,7 @@ public sealed class TestJwksServer : IAsyncDisposable
 
     public static async Task<TestJwksServer> StartAsync(params TestTokenIssuer[] keys)
     {
-        var server = new TestJwksServer(FreePortAllocator.Allocate(1)[0], TestTokenIssuer.JwksJsonFor(keys));
+        var server = new TestJwksServer(TestTokenIssuer.JwksJsonFor(keys));
         await server.RestartAsync();
         return server;
     }
@@ -108,14 +112,40 @@ public sealed class TestJwksServer : IAsyncDisposable
             return;
         }
 
+        // Dopo uno spegnimento la porta puo' essere stata presa da un altro processo o non ancora rilasciata dal sistema: poche riprove brevi
+        // (solo se la porta e' gia' fissata; alla prima accensione la sceglie il sistema operativo e non c'e' nulla da ritentare).
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await StartOnceAsync();
+                return;
+            }
+            catch (Exception exception) when (_port != 0 && attempt < RestartAttempts && IsAddressInUse(exception))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(100 * attempt));
+            }
+        }
+    }
+
+    /// <summary>Tentativi di riaccensione sulla stessa porta prima di arrendersi.</summary>
+    internal const int RestartAttempts = 5;
+
+    private static bool IsAddressInUse(Exception exception) =>
+        exception.GetBaseException() is System.Net.Sockets.SocketException { SocketErrorCode: System.Net.Sockets.SocketError.AddressAlreadyInUse };
+
+    private async Task StartOnceAsync()
+    {
+
         var builder = WebApplication.CreateSlimBuilder();
         // Nessuna configurazione ambientale: il progetto di test puo' avere accanto un appsettings.json di un servizio
         // (copiato dai riferimenti di progetto) con `Kestrel:Endpoints`, che vincerebbe su UseUrls e metterebbe il server di
         // prova sulla porta di quel servizio invece che su quella scelta.
         builder.Configuration.Sources.Clear();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["urls"] = BaseAddress });
+        var url = $"http://127.0.0.1:{_port}";
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["urls"] = url });
         builder.Logging.ClearProviders();
-        builder.WebHost.UseUrls(BaseAddress);
+        builder.WebHost.UseUrls(url);
         var app = builder.Build();
         app.MapGet(Path, async (HttpContext context) =>
         {
@@ -156,8 +186,21 @@ public sealed class TestJwksServer : IAsyncDisposable
             context.Response.ContentType = "application/json";
             await context.Response.WriteAsync(CurrentJson());
         });
-        await app.StartAsync();
+        try
+        {
+            await app.StartAsync();
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
+
         _app = app;
+        if (_port == 0)
+        {
+            _port = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First()).Port;
+        }
     }
 
     private string CurrentJson()
@@ -168,9 +211,5 @@ public sealed class TestJwksServer : IAsyncDisposable
         }
     }
 
-    public async ValueTask DisposeAsync()
-    {
-        await StopAsync();
-        FreePortAllocator.Release([_port]);
-    }
+    public async ValueTask DisposeAsync() => await StopAsync();
 }

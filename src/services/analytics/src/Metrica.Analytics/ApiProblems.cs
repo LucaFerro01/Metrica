@@ -28,6 +28,7 @@ public static class ApiErrorCodes
     public const string ProposalNotFound = "proposal-not-found";
     public const string ProposalNotPending = "proposal-not-pending";
     public const string ProposalValueInvalid = "proposal-value-invalid";
+    public const string ProfileValueLimit = "profile-value-limit";
     public const string ActivityNotFound = "activity-not-found";
 
     // Letture: motivi della libreria delle formule (OmissionReasons) che diventano codici di errore con lo stesso nome.
@@ -159,6 +160,13 @@ internal static class ApiProblems
 
     public static IResult ProposalValueInvalid() =>
         Conflict(ApiErrorCodes.ProposalValueInvalid, "Proposta non applicabile", "Il valore proposto non è accettabile per il profilo.");
+
+    /// <summary>409: l'utente ha raggiunto il tetto di valori per quel tipo (testo fisso: non dice quale tipo ne' quanti).</summary>
+    public static IResult ProfileValueLimit() =>
+        Conflict(
+            ApiErrorCodes.ProfileValueLimit,
+            "Troppi valori",
+            "Il profilo ha già il numero massimo di valori per questo tipo: cancellane qualcuno prima di aggiungerne altri.");
 
     public static IResult RestNotBelowMax() =>
         Conflict(
