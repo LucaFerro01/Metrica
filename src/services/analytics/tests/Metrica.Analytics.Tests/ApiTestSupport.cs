@@ -83,7 +83,9 @@ internal sealed class ApiRig : IAsyncDisposable
         NatsFixture nats,
         DateTimeOffset? now = null,
         ILoggerProvider? logs = null,
-        bool traceLogs = false)
+        bool traceLogs = false,
+        IReadOnlyDictionary<string, string?>? extraSettings = null,
+        Action<IServiceCollection>? configureServices = null)
     {
         await MigratedDatabase.EnsureAsync(db);
         var issuer = new TestTokenIssuer();
@@ -96,6 +98,12 @@ internal sealed class ApiRig : IAsyncDisposable
                 ["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] = "Trace",
             }
             : null;
+        foreach (var (key, value) in extraSettings ?? new Dictionary<string, string?>())
+        {
+            settings ??= [];
+            settings[key] = value;
+        }
+
         var host = AnalyticsHost.Development(
             db,
             nats,
@@ -107,6 +115,7 @@ internal sealed class ApiRig : IAsyncDisposable
             {
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(clock);
+                configureServices?.Invoke(services);
             });
         return new ApiRig(issuer, jwks, host, clock);
     }

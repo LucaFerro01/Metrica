@@ -11,10 +11,17 @@ namespace Metrica.Analytics;
 /// consumatore degli eventi, oggi; il ricalcolo in background, poi) e senza una transazione attiva lancia
 /// <see cref="InvalidOperationException"/> prima di scrivere. Il chiamante deve avere gia' preso il blocco consultivo di transazione per
 /// (utente, fonte) dell'attivita' (lo stesso dei gestori degli eventi): cosi' un evento, un ricalcolo e una cancellazione della stessa
-/// attivita' non si sovrappongono e il calcolo parte sempre dai dati confermati piu' recenti. Il calcolatore non prende il blocco da
-/// se': e' il chiamante a conoscere l'ordine dei blocchi e a tenerlo per tutta la transazione. Ordine fisso: prima il blocco (utente, fonte) del
-/// chiamante, poi quello per utente delle proposte, che prende <see cref="ThresholdProposalUpdater"/> alla fine del calcolo o della
-/// cancellazione e tiene fino al commit; mai il blocco per utente prima di quello per fonte (rischio di stallo).</para>
+/// attivita' non si sovrappongono e il calcolo parte sempre dai dati confermati piu' recenti. Il blocco di fonte non lo prende il
+/// calcolatore: e' il chiamante a conoscere l'ordine dei blocchi e a tenerlo per tutta la transazione. Ordine fisso: prima il blocco
+/// (utente, fonte) del chiamante, poi quello per utente (<see cref="UserLocks"/>), che il calcolatore prende SUBITO, prima di leggere
+/// profilo e zone, e tiene fino al commit (lo riprende senza attese <see cref="ThresholdProposalUpdater"/> a fine calcolo); mai il blocco
+/// per utente prima di quello per fonte (rischio di stallo).</para>
+/// <para><b>Corsa con il profilo.</b> Le API del profilo e delle zone scrivono sotto lo stesso blocco per utente (valore e lavoro di
+/// ricalcolo confermati insieme). Prendendolo prima della lettura, un calcolo vede sempre il profilo confermato piu' recente oppure fa
+/// attendere la modifica fino al proprio commit: in quel caso il lavoro di ricalcolo nasce DOPO l'attivita' confermata e la rivede. Senza
+/// questo ordine un calcolo col profilo vecchio, di un'attivita' non ancora visibile al ricalcolo, resterebbe col profilo vecchio per
+/// sempre. Costo: i calcoli dello stesso utente su fonti diverse sono seriali e una modifica del profilo attende al piu' un calcolo in
+/// corso (una sola attivita'); utenti diversi non si influenzano.</para>
 /// <para><b>Sostituzione.</b> I risultati precedenti dell'attivita' (riga di metriche e record) sono tolti e riscritti per intero: un record
 /// che non c'e' piu' sparisce, e rieseguire il calcolo sugli stessi dati da' lo stesso risultato (cambia solo <c>computed_at</c>).</para>
 /// <para><b>Profilo.</b> I valori sono quelli in vigore alla data UTC dell'inizio dell'attivita' (DEC-015, <see cref="ProfileInForce"/>),
@@ -34,6 +41,7 @@ public sealed class ActivityMetricsCalculator(AnalyticsDbContext db, IAlgorithmV
         RequireTransaction();
 
         var userId = activity.UserId;
+        await UserLocks.AcquireAsync(db, userId, ct);   // prima di leggere profilo e zone: vedi "Corsa con il profilo"
         var day = DateOnly.FromDateTime(activity.StartTime.UtcDateTime);
         var values = await db.ProfileValues.AsNoTracking().Where(v => v.UserId == userId).ToListAsync(ct);
         var overrides = (await db.ZoneOverrides.AsNoTracking().Where(z => z.UserId == userId).ToListAsync(ct))

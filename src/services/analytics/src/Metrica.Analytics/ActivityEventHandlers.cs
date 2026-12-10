@@ -222,9 +222,10 @@ internal static class ActivityEventApplier
     /// <summary>
     /// Serializza i gestori sulla stessa coppia (utente, fonte) con un blocco consultivo di TRANSAZIONE di PostgreSQL, rilasciato da solo al
     /// commit o al rollback. La chiave e' un testo (utente in forma "N" a lunghezza fissa e fonte): nessuna ambiguita' tra coppie diverse; il
-    /// prefisso <c>analytics:</c> la distingue da quelle di altri servizi.
+    /// prefisso <c>analytics:</c> la distingue da quelle di altri servizi. Lo stesso blocco lo prende il ricalcolo in background
+    /// (<see cref="RecomputeProcessor"/>) per ogni attivita' che rielabora.
     /// </summary>
-    private static async Task LockSourceAsync(AnalyticsDbContext db, Guid userId, string source, CancellationToken ct)
+    internal static async Task LockSourceAsync(AnalyticsDbContext db, Guid userId, string source, CancellationToken ct)
     {
         var key = $"analytics:{userId:N}:{source}";
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);

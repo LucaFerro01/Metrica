@@ -248,13 +248,16 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider
 {
     public ConcurrentQueue<string> Messages { get; } = new();
 
-    public ILogger CreateLogger(string categoryName) => new CapturingLogger(this);
+    /// <summary>Solo i messaggi delle categorie del ricalcolo (<c>Metrica.Analytics.Recompute*</c>): quelli di EF e dei consumatori sono altro codice.</summary>
+    public ConcurrentQueue<string> RecomputeMessages { get; } = new();
+
+    public ILogger CreateLogger(string categoryName) => new CapturingLogger(this, categoryName.StartsWith("Metrica.Analytics.Recompute", StringComparison.Ordinal));
 
     public void Dispose()
     {
     }
 
-    private sealed class CapturingLogger(CapturingLoggerProvider owner) : ILogger
+    private sealed class CapturingLogger(CapturingLoggerProvider owner, bool recompute) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
@@ -263,7 +266,13 @@ internal sealed class CapturingLoggerProvider : ILoggerProvider
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            owner.Messages.Enqueue(formatter(state, exception));
+            var message = formatter(state, exception);
+            owner.Messages.Enqueue(message);
+            if (recompute)
+            {
+                owner.RecomputeMessages.Enqueue(message);
+            }
+
             if (exception is not null)
             {
                 owner.Messages.Enqueue(exception.ToString());

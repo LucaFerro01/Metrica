@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Metrica.Analytics;
 using Metrica.Contracts;
 using Metrica.Messaging;
@@ -37,6 +38,21 @@ builder.Services.AddScoped<ActivityMetricsCalculator>();
 builder.Services.AddScoped<RecomputeRequests>();
 builder.Services.AddScoped<ProfileService>();
 builder.Services.AddScoped<ZoneSettingsService>();
+
+// Ricalcolo in background (REQ-021, REQ-022; DEC-010): acceso di default (Recompute:Enabled). Il servizio e' sempre registrato e, se spento,
+// termina subito senza toccare il database. Chiavi sconosciute e valori non validi fanno fallire l'avvio; le opzioni si leggono alla prima
+// risoluzione (un override aggiunto dopo la registrazione e' rispettato).
+builder.Services.AddSingleton<IValidateOptions<RecomputeOptions>, RecomputeOptionsValidator>();
+builder.Services.AddOptions<RecomputeOptions>()
+    .BindConfiguration(RecomputeOptions.SectionName, binder => binder.ErrorOnUnknownConfiguration = true)
+    .ValidateOnStart();
+builder.Services.TryAddSingleton<RecomputeInfrastructureFailures>();
+builder.Services.TryAddSingleton<IRecomputeProbe, NoRecomputeProbe>();
+builder.Services.TryAddSingleton<RecomputeWorkerPacing>();
+builder.Services.AddScoped<RecomputeProcessor>();
+builder.Services.AddScoped<RecomputeMaintenance>();
+builder.Services.AddScoped<IRecomputeStatus, RecomputeStatus>();
+builder.Services.AddHostedService<RecomputeWorker>();
 
 // Consumatori durevoli degli eventi di activities (REQ-005; DEC-002): opzioni lette ORA da builder.Configuration (sezioni
 // Consumers:ActivityStored, :ActivityUpdated, :ActivityRemoved; chiavi sconosciute rifiutate all'avvio). Un override aggiunto dopo la
@@ -75,6 +91,7 @@ if (app.Environment.IsDevelopment())
 app.MapServiceDefaults();
 app.MapProfileEndpoints();   // in tutti gli ambienti; fuori da Development lo schema Deny risponde 401
 app.MapZoneEndpoints();
+app.MapStatusEndpoints();
 
 // Il fallback autenticato rende il confine di sicurezza esplicito: senza token valido per l'audience metrica-analytics ogni percorso e' 401
 // (e non rivela quali esistano), con un token valido e' 404, anche per un metodo HTTP sbagliato su un percorso esistente (non 405).

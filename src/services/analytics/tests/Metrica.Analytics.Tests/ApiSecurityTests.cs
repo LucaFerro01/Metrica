@@ -33,6 +33,7 @@ public sealed class ApiSecurityTests(TimescaleFixture db, NatsFixture nats)
         { "DELETE", "/zones/hr" },
         { "GET", "/load/settings" },
         { "PUT", "/load/settings" },
+        { "GET", "/status" },
     };
 
     [Theory]
@@ -149,6 +150,8 @@ public sealed class ApiSecurityTests(TimescaleFixture db, NatsFixture nats)
     [InlineData("GET", "/zones/hr")]
     [InlineData("POST", "/load/settings")]
     [InlineData("DELETE", "/load/settings")]
+    [InlineData("POST", "/status")]
+    [InlineData("DELETE", "/status")]
     [InlineData("GET", "/profile/values/not-a-guid")]
     [InlineData("DELETE", "/profile/values/not-a-guid")]
     [InlineData("PATCH", "/profile/values")]

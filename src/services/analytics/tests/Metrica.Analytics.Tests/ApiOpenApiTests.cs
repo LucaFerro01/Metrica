@@ -26,6 +26,7 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
         ("/zones/{metric}", "delete", "DeleteZones", ["204", "400", "401"]),
         ("/load/settings", "get", "GetLoadSettings", ["200", "401"]),
         ("/load/settings", "put", "PutLoadSettings", ["200", "400", "401"]),
+        ("/status", "get", "GetStatus", ["200", "401"]),
     ];
 
     private async Task<(JsonElement Root, string Raw)> LoadAsync()
@@ -96,7 +97,7 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
         {
             "ProfileResponse", "ProfileKindState", "ProfileValueEntry", "ProposalEntry", "ProposalList", "ProposalConfirmation",
             "ZonesResponse", "ZoneSet", "ZoneBandEntry", "LoadSettingsResponse", "ProfileValueRequest", "ZoneLimitsRequest",
-            "LoadSettingsRequest", "ValidationProblem", "FieldError", "ProblemDetails",
+            "LoadSettingsRequest", "ValidationProblem", "FieldError", "ProblemDetails", "StatusResponse",
         })
         {
             Assert.Contains(name, names);
@@ -106,7 +107,7 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
         foreach (var name in new[]
         {
             "ProfileResponse", "ProfileKindState", "ProfileValueEntry", "ProposalEntry", "ProposalList", "ProposalConfirmation",
-            "ZonesResponse", "ZoneSet", "ZoneBandEntry", "LoadSettingsResponse", "ValidationProblem", "FieldError",
+            "ZonesResponse", "ZoneSet", "ZoneBandEntry", "LoadSettingsResponse", "ValidationProblem", "FieldError", "StatusResponse",
         })
         {
             AssertAllRequired(schemas, name);
@@ -125,6 +126,19 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
                 || (property.TryGetProperty("anyOf", out var anyOf) && anyOf.EnumerateArray().Any(o => TypeNames(o).Contains("null")));
             Assert.True(nullable, $"{schema}.{field} deve ammettere null");
         }
+
+        // GET /status: stato come enumerazione di stringhe (idle|recomputing), conteggio e versione come interi; nessun dato personale.
+        var statusProperties = schemas.GetProperty("StatusResponse").GetProperty("properties");
+        Assert.Equal(["algorithmVersion", "openJobs", "state"], statusProperties.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["integer"], TypeNames(statusProperties.GetProperty("openJobs")));
+        Assert.Equal(["integer"], TypeNames(statusProperties.GetProperty("algorithmVersion")));
+        var stateSchema = statusProperties.GetProperty("state");
+        if (stateSchema.TryGetProperty("$ref", out var stateRef))
+        {
+            stateSchema = schemas.GetProperty(stateRef.GetString()![(stateRef.GetString()!.LastIndexOf('/') + 1)..]);
+        }
+
+        Assert.Equal(["idle", "recomputing"], stateSchema.GetProperty("enum").EnumerateArray().Select(e => e.GetString()!));
 
         Assert.Equal(["string"], TypeNames(schemas.GetProperty("ProfileValueEntry").GetProperty("properties").GetProperty("validFrom")));
         Assert.Equal("date", schemas.GetProperty("ProfileValueEntry").GetProperty("properties").GetProperty("validFrom").GetProperty("format").GetString());
