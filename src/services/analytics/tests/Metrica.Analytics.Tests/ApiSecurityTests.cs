@@ -34,6 +34,12 @@ public sealed class ApiSecurityTests(TimescaleFixture db, NatsFixture nats)
         { "GET", "/load/settings" },
         { "PUT", "/load/settings" },
         { "GET", "/status" },
+        { "GET", "/activities/00000000-0000-0000-0000-000000000001/metrics" },
+        { "GET", "/load?from=2026-08-01&to=2026-08-10" },
+        { "GET", "/summaries?period=week&from=2026-08-01&to=2026-08-10" },
+        { "GET", "/records" },
+        { "GET", "/estimates" },
+        { "GET", "/compare?aFrom=2026-08-01&aTo=2026-08-10&bFrom=2026-08-11&bTo=2026-08-20" },
     };
 
     [Theory]
@@ -155,6 +161,22 @@ public sealed class ApiSecurityTests(TimescaleFixture db, NatsFixture nats)
     [InlineData("GET", "/profile/values/not-a-guid")]
     [InlineData("DELETE", "/profile/values/not-a-guid")]
     [InlineData("PATCH", "/profile/values")]
+    [InlineData("POST", "/load")]
+    [InlineData("PUT", "/load")]
+    [InlineData("DELETE", "/load")]
+    [InlineData("POST", "/summaries")]
+    [InlineData("PUT", "/summaries")]
+    [InlineData("POST", "/records")]
+    [InlineData("DELETE", "/records")]
+    [InlineData("POST", "/estimates")]
+    [InlineData("PUT", "/estimates")]
+    [InlineData("POST", "/compare")]
+    [InlineData("DELETE", "/compare")]
+    [InlineData("POST", "/activities/00000000-0000-0000-0000-000000000001/metrics")]
+    [InlineData("DELETE", "/activities/00000000-0000-0000-0000-000000000001/metrics")]
+    [InlineData("GET", "/activities/00000000-0000-0000-0000-000000000001")]
+    [InlineData("GET", "/activities/not-a-guid/metrics")]
+    [InlineData("GET", "/activities")]
     public async Task AWrongMethodOrAnIdThatIsNotAGuid_Is404WithAToken_AndNeverReachesAHandler(string method, string path)
     {
         var user = Guid.NewGuid();

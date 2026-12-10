@@ -28,6 +28,13 @@ public static class ApiErrorCodes
     public const string ProposalNotFound = "proposal-not-found";
     public const string ProposalNotPending = "proposal-not-pending";
     public const string ProposalValueInvalid = "proposal-value-invalid";
+    public const string ActivityNotFound = "activity-not-found";
+
+    // Letture: motivi della libreria delle formule (OmissionReasons) che diventano codici di errore con lo stesso nome.
+    public const string InvalidRange = "invalid-range";
+    public const string RangeTooLarge = "range-too-large";
+    public const string InvalidConstant = "invalid-constant";
+    public const string InvalidInput = "invalid-input";
 
     // Codici dei campi.
     public const string Required = "required";
@@ -80,6 +87,55 @@ internal static class ApiProblems
             title: "Parametro non valido",
             statusCode: StatusCodes.Status400BadRequest,
             detail: $"Il parametro '{parameter}' deve essere una data nel formato yyyy-MM-dd, indicata una sola volta.");
+
+    /// <summary>400 per un parametro di query enumerato (<c>period</c>, <c>sport</c>): il <c>detail</c> elenca i valori ammessi, mai quello ricevuto.</summary>
+    public static IResult InvalidQuery(string parameter, string allowed) =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.InvalidQuery),
+            title: "Parametro non valido",
+            statusCode: StatusCodes.Status400BadRequest,
+            detail: $"Il parametro '{parameter}' deve essere uno tra: {allowed}; indicato una sola volta.");
+
+    public static IResult ActivityNotFound() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.ActivityNotFound),
+            title: "Attività non trovata",
+            statusCode: StatusCodes.Status404NotFound,
+            detail: "L'attività richiesta non esiste.");
+
+    /// <summary>
+    /// Errore di una lettura dal motivo della libreria: intervallo invertito o nel futuro (<c>invalid-range</c>) o troppo ampio
+    /// (<c>range-too-large</c>), 400; costanti o dati salvati non utilizzabili (<c>invalid-constant</c>, <c>invalid-input</c>), 500 (non
+    /// dipendono dalla richiesta: le scritture li impediscono). <paramref name="interval"/> nomina l'intervallo di un confronto (<c>A</c> o <c>B</c>).
+    /// Testi fissi: mai le date o i valori ricevuti.
+    /// </summary>
+    public static IResult ReadFailure(string reason, string? interval = null)
+    {
+        var which = interval is null ? "L'intervallo" : $"L'intervallo {interval}";
+        return reason switch
+        {
+            ApiErrorCodes.InvalidRange => Results.Problem(
+                type: TypeOf(ApiErrorCodes.InvalidRange),
+                title: "Intervallo non valido",
+                statusCode: StatusCodes.Status400BadRequest,
+                detail: $"{which} non è valido: 'from' non può seguire 'to' e 'to' non può essere nel futuro (oggi UTC)."),
+            ApiErrorCodes.RangeTooLarge => Results.Problem(
+                type: TypeOf(ApiErrorCodes.RangeTooLarge),
+                title: "Intervallo troppo ampio",
+                statusCode: StatusCodes.Status400BadRequest,
+                detail: $"{which} supera il massimo di {Formulas.Fitness.MaxRangeDays} giorni."),
+            ApiErrorCodes.InvalidConstant => Results.Problem(
+                type: TypeOf(ApiErrorCodes.InvalidConstant),
+                title: "Costanti di carico non valide",
+                statusCode: StatusCodes.Status500InternalServerError,
+                detail: "Le costanti di carico salvate non sono utilizzabili."),
+            _ => Results.Problem(
+                type: TypeOf(ApiErrorCodes.InvalidInput),
+                title: "Dati salvati non utilizzabili",
+                statusCode: StatusCodes.Status500InternalServerError,
+                detail: "I dati salvati non sono utilizzabili per il calcolo."),
+        };
+    }
 
     public static IResult ValueNotFound() =>
         Results.Problem(

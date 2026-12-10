@@ -11,8 +11,8 @@ namespace Metrica.Analytics;
 /// l'esito di <see cref="ThresholdProposals.DecideProposal"/> a <c>threshold_proposals</c>. Gira nella transazione del chiamante.
 /// </summary>
 /// <remarks>
-/// <para><b>Dati.</b> FTP: i record <c>power</c>/<c>20min</c> dell'utente (<c>best_efforts</c>, con il giorno UTC dell'attivita') negli ultimi
-/// 90 giorni rispetto a "oggi" (orologio iniettato). FC massima: il massimo per attivita', cioe' <c>max_heart_rate</c> della sintesi e, solo
+/// <para><b>Dati.</b> FTP: i record <c>power</c>/<c>20min</c> dell'utente (<c>best_efforts</c>, con il giorno UTC dell'attivita'; stessa estrazione di
+/// <see cref="PowerRecordQuery"/>, usata anche da <c>GET /estimates</c>) negli ultimi 90 giorni rispetto a "oggi" (orologio iniettato). FC massima: il massimo per attivita', cioe' <c>max_heart_rate</c> della sintesi e, solo
 /// se manca, il massimo valido (30-240 bpm) dello stream calcolato dal database senza leggere gli array; il valore e' quindi lo stesso
 /// per qualunque attivita' sia stata appena calcolata (nessun "sfarfallio" dell'hash). La soglia in vigore (<c>current*</c>) e' quella
 /// del profilo a oggi (DEC-015).</para>
@@ -49,11 +49,7 @@ internal static class ThresholdProposalUpdater
 
         // FTP dai record a 20 minuti degli ultimi 90 giorni (la libreria filtra con precisione; qui si limita solo la lettura).
         var since = now.AddDays(-(Estimates.FtpWindowDays + 1));
-        var efforts = await (
-            from b in db.BestEfforts.AsNoTracking()
-            join a in db.Activities.AsNoTracking() on b.ActivityId equals a.Id
-            where b.UserId == userId && b.Kind == RecordKinds.Power && b.WindowKey == "20min" && a.StartTime >= since
-            select new { a.Id, a.StartTime, b.Value }).ToListAsync(ct);
+        var efforts = await PowerRecordQuery.LoadAsync(db, userId, since, until: null, ct);
         var records = efforts.Select(e => new PowerRecord(e.Id, DateOnly.FromDateTime(e.StartTime.UtcDateTime), e.Value)).ToList();
         var ftpCandidate = ThresholdProposals.ProposeFtp(Estimates.FtpEstimate(records, today), profile.Number(ProfileKinds.Ftp));
         await ApplyAsync(db, userId, ProposalKinds.Ftp, ftpCandidate, now, ct);

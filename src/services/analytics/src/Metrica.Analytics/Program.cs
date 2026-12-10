@@ -39,6 +39,11 @@ builder.Services.AddScoped<RecomputeRequests>();
 builder.Services.AddScoped<ProfileService>();
 builder.Services.AddScoped<ZoneSettingsService>();
 
+// API di lettura (REQ-011..REQ-018, REQ-023): servizi per richiesta, in sola lettura, nessuna opzione.
+builder.Services.AddScoped<ActivityReadService>();
+builder.Services.AddScoped<PeriodReadService>();
+builder.Services.AddScoped<EstimatesReadService>();
+
 // Ricalcolo in background (REQ-021, REQ-022; DEC-010): acceso di default (Recompute:Enabled). Il servizio e' sempre registrato e, se spento,
 // termina subito senza toccare il database. Chiavi sconosciute e valori non validi fanno fallire l'avvio; le opzioni si leggono alla prima
 // risoluzione (un override aggiunto dopo la registrazione e' rispettato).
@@ -92,6 +97,7 @@ app.MapServiceDefaults();
 app.MapProfileEndpoints();   // in tutti gli ambienti; fuori da Development lo schema Deny risponde 401
 app.MapZoneEndpoints();
 app.MapStatusEndpoints();
+app.MapReadEndpoints();
 
 // Il fallback autenticato rende il confine di sicurezza esplicito: senza token valido per l'audience metrica-analytics ogni percorso e' 401
 // (e non rivela quali esistano), con un token valido e' 404, anche per un metodo HTTP sbagliato su un percorso esistente (non 405).

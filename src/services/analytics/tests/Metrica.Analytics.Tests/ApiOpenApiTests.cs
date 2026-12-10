@@ -27,6 +27,12 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
         ("/load/settings", "get", "GetLoadSettings", ["200", "401"]),
         ("/load/settings", "put", "PutLoadSettings", ["200", "400", "401"]),
         ("/status", "get", "GetStatus", ["200", "401"]),
+        ("/activities/{activityId}/metrics", "get", "GetActivityMetrics", ["200", "401", "404"]),
+        ("/load", "get", "GetLoad", ["200", "400", "401", "500"]),
+        ("/summaries", "get", "GetSummaries", ["200", "400", "401", "500"]),
+        ("/records", "get", "GetRecords", ["200", "401"]),
+        ("/estimates", "get", "GetEstimates", ["200", "400", "401"]),
+        ("/compare", "get", "GetComparison", ["200", "400", "401", "500"]),
     ];
 
     private async Task<(JsonElement Root, string Raw)> LoadAsync()
@@ -77,7 +83,7 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
                 Assert.Contains(method == "get" ? "ProblemDetails" : "ValidationProblem", bad.GetRawText());
             }
 
-            foreach (var status in new[] { "404", "409" }.Where(s => responses.TryGetProperty(s, out _)))
+            foreach (var status in new[] { "404", "409", "500" }.Where(s => responses.TryGetProperty(s, out _)))
             {
                 Assert.Contains("ProblemDetails", responses.GetProperty(status).GetRawText());
             }
@@ -98,6 +104,11 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
             "ProfileResponse", "ProfileKindState", "ProfileValueEntry", "ProposalEntry", "ProposalList", "ProposalConfirmation",
             "ZonesResponse", "ZoneSet", "ZoneBandEntry", "LoadSettingsResponse", "ProfileValueRequest", "ZoneLimitsRequest",
             "LoadSettingsRequest", "ValidationProblem", "FieldError", "ProblemDetails", "StatusResponse",
+            "ActivityMetricsResponse", "ActivityLoadEntry", "ActivityZoneEntry", "ActivityRecordEntry", "ActivitySampleEntry", "OmissionEntry",
+            "AnomalyReportEntry", "LoadResponse", "LoadDayEntry", "SummariesResponse", "PeriodSummaryEntry", "SummaryTotalsEntry",
+            "SportSummaryEntry", "CompareResponse", "DateRangeEntry", "TotalsComparisonEntry", "MetricComparisonEntry", "SportComparisonEntry",
+            "RecordsResponse", "RecordEntry", "EstimatesResponse", "Vo2maxEstimateEntry", "Vo2maxPointEntry", "FtpEstimateEntry",
+            "TdeeEstimateEntry", "TdeeDayEntry", "FormulaSport", "SummaryPeriod",
         })
         {
             Assert.Contains(name, names);
@@ -108,6 +119,11 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
         {
             "ProfileResponse", "ProfileKindState", "ProfileValueEntry", "ProposalEntry", "ProposalList", "ProposalConfirmation",
             "ZonesResponse", "ZoneSet", "ZoneBandEntry", "LoadSettingsResponse", "ValidationProblem", "FieldError", "StatusResponse",
+            "ActivityMetricsResponse", "ActivityLoadEntry", "ActivityZoneEntry", "ActivityRecordEntry", "ActivitySampleEntry", "OmissionEntry",
+            "AnomalyReportEntry", "LoadResponse", "LoadDayEntry", "SummariesResponse", "PeriodSummaryEntry", "SummaryTotalsEntry",
+            "SportSummaryEntry", "CompareResponse", "DateRangeEntry", "TotalsComparisonEntry", "MetricComparisonEntry", "SportComparisonEntry",
+            "RecordsResponse", "RecordEntry", "EstimatesResponse", "Vo2maxEstimateEntry", "Vo2maxPointEntry", "FtpEstimateEntry",
+            "TdeeEstimateEntry", "TdeeDayEntry",
         })
         {
             AssertAllRequired(schemas, name);
@@ -118,6 +134,13 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
             ("ProfileKindState", "inForce"), ("ProfileKindState", "unit"), ("ProfileValueEntry", "valueNumber"), ("ProfileValueEntry", "valueText"),
             ("ProposalEntry", "decidedAt"), ("ZoneSet", "method"), ("ZoneSet", "omittedReason"), ("ZoneSet", "zones"),
             ("ZoneBandEntry", "lowerBound"), ("ZoneBandEntry", "upperBound"),
+            ("ActivityMetricsResponse", "load"), ("ActivityMetricsResponse", "normalizedPower"), ("ActivityMetricsResponse", "intensityFactor"),
+            ("ActivityMetricsResponse", "pacePer100m"), ("ActivityMetricsResponse", "vo2maxSample"), ("ActivityMetricsResponse", "energySample"),
+            ("LoadResponse", "sport"), ("LoadResponse", "seriesStart"), ("MetricComparisonEntry", "percentChange"),
+            ("RecordEntry", "value"), ("RecordEntry", "activityId"), ("RecordEntry", "day"), ("RecordEntry", "omittedReason"),
+            ("Vo2maxEstimateEntry", "omittedReason"), ("Vo2maxEstimateEntry", "latest"), ("Vo2maxEstimateEntry", "confidence"),
+            ("FtpEstimateEntry", "omittedReason"), ("FtpEstimateEntry", "watts"), ("FtpEstimateEntry", "sourceActivityId"), ("FtpEstimateEntry", "confidence"),
+            ("TdeeEstimateEntry", "omittedReason"),
         })
         {
             var property = schemas.GetProperty(schema).GetProperty("properties").GetProperty(field);
@@ -169,6 +192,40 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
         var metric = paths.GetProperty("/zones/{metric}").GetProperty("put").GetProperty("parameters").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "metric");
         Assert.Equal("path", metric.GetProperty("in").GetString());
         Assert.Equal(["hr", "power", "run_pace", "swim_pace"], metric.GetProperty("schema").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
+        // Letture: date come `date`, obbligatorie dove la richiesta le esige; periodo e sport come enumerazioni.
+        foreach (var (path, names) in new[]
+        {
+            ("/load", new[] { "from", "to" }),
+            ("/summaries", new[] { "from", "to" }),
+            ("/compare", new[] { "aFrom", "aTo", "bFrom", "bTo" }),
+        })
+        {
+            var parameters = paths.GetProperty(path).GetProperty("get").GetProperty("parameters").EnumerateArray().ToList();
+            foreach (var name in names)
+            {
+                var parameter = parameters.Single(p => p.GetProperty("name").GetString() == name);
+                Assert.Equal("query", parameter.GetProperty("in").GetString());
+                Assert.True(parameter.TryGetProperty("required", out var isRequired) && isRequired.GetBoolean(), $"{path}?{name} deve essere obbligatorio");
+                Assert.Equal("date", parameter.GetProperty("schema").GetProperty("format").GetString());
+            }
+        }
+
+        var estimates = paths.GetProperty("/estimates").GetProperty("get").GetProperty("parameters").EnumerateArray().ToList();
+        Assert.Equal(["from", "to"], estimates.Select(p => p.GetProperty("name").GetString()!).Order(StringComparer.Ordinal));
+        Assert.All(estimates, p =>
+        {
+            Assert.True(!p.TryGetProperty("required", out var optional) || !optional.GetBoolean());
+            Assert.Equal("date", p.GetProperty("schema").GetProperty("format").GetString());
+        });
+        var period = paths.GetProperty("/summaries").GetProperty("get").GetProperty("parameters").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "period");
+        Assert.True(period.GetProperty("required").GetBoolean());
+        Assert.Equal(["week", "month"], period.GetProperty("schema").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
+        var sport = paths.GetProperty("/load").GetProperty("get").GetProperty("parameters").EnumerateArray().Single(p => p.GetProperty("name").GetString() == "sport");
+        Assert.True(!sport.TryGetProperty("required", out var sportRequired) || !sportRequired.GetBoolean());
+        Assert.Equal(["run", "ride", "swim", "other"], sport.GetProperty("schema").GetProperty("enum").EnumerateArray().Select(e => e.GetString()));
+        var activity = paths.GetProperty("/activities/{activityId}/metrics").GetProperty("get").GetProperty("parameters").EnumerateArray().Single();
+        Assert.Equal(("activityId", "path", "uuid"), (activity.GetProperty("name").GetString(), activity.GetProperty("in").GetString(), activity.GetProperty("schema").GetProperty("format").GetString()));
+
         foreach (var path in new[] { "/profile/values/{id}", "/profile/proposals/{id}/confirm", "/profile/proposals/{id}/reject" })
         {
             var id = paths.GetProperty(path).EnumerateObject().Single().Value.GetProperty("parameters").EnumerateArray().Single();

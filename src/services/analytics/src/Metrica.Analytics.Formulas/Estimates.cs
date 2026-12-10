@@ -137,6 +137,26 @@ public static class Estimates
         var basalKj = bmr.Value!.Value * KilojoulesPerKilocalorie;
         var activityKj = activities.Sum(a => a.Kj);
         var keytel = activities.Any(a => a.Method.StartsWith("energy-hr-keytel", StringComparison.Ordinal));
+
+        // Limiti: quelli del giorno piu' quelli dei metodi delle attivita' presenti (potenza = efficienza assunta, ritmo = costo di corsa
+        // piatto, Keytel = errore ampio), ciascuno una volta e in ordine fisso.
+        var limits = new List<string> { LimitIndicative, LimitMifflinPopulation };
+        if (activities.Any(a => a.Method == MethodEnergyPower))
+        {
+            limits.Add(LimitEfficiencyAssumed);
+        }
+
+        if (activities.Any(a => a.Method == MethodEnergyPace))
+        {
+            limits.Add(LimitPaceNoGrade);
+        }
+
+        if (keytel)
+        {
+            limits.Add(LimitKeytelHeartRate);
+        }
+
+        limits.Add(LimitNetEnergyApprox);
         return Result.Ok(
             new DailyEnergyValue(
                 basalKj + activityKj,
@@ -144,7 +164,7 @@ public static class Estimates
                 activityKj,
                 keytel ? ConfidenceLevels.Low : ConfidenceLevels.Medium,
                 ["bmr=mifflin-st-jeor", $"activities={activities.Count}"],
-                [LimitIndicative, LimitMifflinPopulation, LimitNetEnergyApprox]),
+                limits),
             MethodDaily);
     }
 
@@ -220,7 +240,20 @@ public static class Estimates
 
         var last = points[^1];
         var confidence = last.WindowCount >= 5 ? ConfidenceLevels.High : last.WindowCount >= 2 ? ConfidenceLevels.Medium : ConfidenceLevels.Low;
-        var limits = new List<string> { LimitIndicative, LimitNoLabTest };
+        // Limiti dei metodi presenti (come dichiarati per il campione: corsa = niente pendenza e scala sulla riserva di FC, bici = sforzo assunto massimale).
+        var limits = new List<string> { LimitIndicative };
+        if (points.Any(p => p.Method == MethodVo2Run))
+        {
+            limits.Add(LimitNoGrade);
+            limits.Add(LimitHrReserveScaling);
+        }
+
+        if (points.Any(p => p.Method == MethodVo2Ride))
+        {
+            limits.Add(LimitMaximalEffortAssumed);
+        }
+
+        limits.Add(LimitNoLabTest);
         if (points.Select(p => p.Method).Distinct().Count() > 1)
         {
             limits.Add(LimitMixedMethods);

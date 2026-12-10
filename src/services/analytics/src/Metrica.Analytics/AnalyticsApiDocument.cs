@@ -6,15 +6,25 @@ using Microsoft.OpenApi;
 namespace Metrica.Analytics;
 
 /// <summary>
-/// Completa il documento OpenAPI per il client generato: la data del parametro <c>on</c> (che gli handler leggono come testo per rispondere con
-/// i propri errori), l'elenco delle metriche nel parametro di percorso <c>metric</c> e il tipo del campo <c>value</c> della richiesta di
-/// scrittura del profilo (numero o stringa). Nessun esempio: il documento descrive la forma, mai dati del profilo.
+/// Completa il documento OpenAPI per il client generato: le date dei parametri di query (<c>on</c>, <c>from</c>, <c>to</c>, <c>aFrom</c>, ...:
+/// gli handler le leggono come testo per rispondere con i propri errori) con il formato <c>date</c> e l'obbligatorieta' dove la richiesta la esige,
+/// le enumerazioni di <c>period</c> e <c>sport</c>, l'elenco delle metriche nel parametro di percorso <c>metric</c> e il tipo del campo
+/// <c>value</c> della richiesta di scrittura del profilo (numero o stringa). Nessun esempio: il documento descrive la forma, mai dati del profilo.
 /// </summary>
 public static class AnalyticsApiDocument
 {
     private static readonly string[] OnOperations = [ProfileEndpoints.GetProfileOperation, ZoneEndpoints.GetZonesOperation];
 
     private static readonly string[] MetricOperations = [ZoneEndpoints.PutZonesOperation, ZoneEndpoints.DeleteZonesOperation];
+
+    // Parametri di data delle letture per operazione; l'elenco dice quali sono obbligatori (gli altri sono facoltativi).
+    private static readonly Dictionary<string, (string[] Required, string[] Optional)> DateParameters = new()
+    {
+        [ReadEndpoints.GetLoadOperation] = (["from", "to"], []),
+        [ReadEndpoints.GetSummariesOperation] = (["from", "to"], []),
+        [ReadEndpoints.GetEstimatesOperation] = ([], ["from", "to"]),
+        [ReadEndpoints.GetComparisonOperation] = (["aFrom", "aTo", "bFrom", "bTo"], []),
+    };
 
     public static OpenApiOptions AddAnalyticsApiDocument(this OpenApiOptions options)
     {
@@ -47,17 +57,34 @@ public static class AnalyticsApiDocument
                 {
                     parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "date" };
                 }
+                else if (DateParameters.TryGetValue(name, out var dates) && (dates.Required.Contains(parameter.Name) || dates.Optional.Contains(parameter.Name)))
+                {
+                    parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "date" };
+                    parameter.Required = dates.Required.Contains(parameter.Name);
+                }
+                else if (parameter.Name == "period" && name == ReadEndpoints.GetSummariesOperation)
+                {
+                    parameter.Schema = EnumSchema(ReadQuery.Periods);
+                    parameter.Required = true;
+                }
+                else if (parameter.Name == "sport" && name == ReadEndpoints.GetLoadOperation)
+                {
+                    parameter.Schema = EnumSchema(ReadQuery.Sports);
+                    parameter.Required = false;
+                }
                 else if (parameter.Name == "metric" && MetricOperations.Contains(name))
                 {
-                    parameter.Schema = new OpenApiSchema
-                    {
-                        Type = JsonSchemaType.String,
-                        Enum = [.. ZoneMetricCatalog.All.Select(m => (JsonNode)JsonValue.Create(m.Metric)!)],
-                    };
+                    parameter.Schema = EnumSchema(ZoneMetricCatalog.All.Select(m => m.Metric));
                 }
             }
 
             return Task.CompletedTask;
         });
     }
+
+    private static OpenApiSchema EnumSchema(IEnumerable<string> values) => new()
+    {
+        Type = JsonSchemaType.String,
+        Enum = [.. values.Select(v => (JsonNode)JsonValue.Create(v)!)],
+    };
 }

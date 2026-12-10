@@ -449,6 +449,51 @@ public sealed class EstimatesTests
         var r = Estimates.DailyEnergyExpenditure(Day([new ActivityEnergySample(2000, Estimates.MethodEnergyKeytelMale)]));
 
         Assert.Equal(ConfidenceLevels.Low, r.Value!.Confidence);
+        Assert.Contains(Estimates.LimitKeytelHeartRate, r.Value.Limits);
+        Assert.DoesNotContain(Estimates.LimitEfficiencyAssumed, r.Value.Limits);
+        Assert.DoesNotContain(Estimates.LimitPaceNoGrade, r.Value.Limits);
+    }
+
+    [Fact]
+    public void DailyEnergy_Limits_FollowTheMethodsOfTheDayActivities()
+    {
+        var none = Estimates.DailyEnergyExpenditure(Day()).Value!.Limits;
+        var power = Estimates.DailyEnergyExpenditure(Day([new ActivityEnergySample(1000, Estimates.MethodEnergyPower)])).Value!.Limits;
+        var pace = Estimates.DailyEnergyExpenditure(Day([new ActivityEnergySample(1000, Estimates.MethodEnergyPace), new ActivityEnergySample(500, Estimates.MethodEnergyPace)])).Value!.Limits;
+        var all = Estimates.DailyEnergyExpenditure(Day(
+            [
+                new ActivityEnergySample(1, Estimates.MethodEnergyKeytelFemale), new ActivityEnergySample(1, Estimates.MethodEnergyPace),
+                new ActivityEnergySample(1, Estimates.MethodEnergyPower),
+            ])).Value!.Limits;
+
+        Assert.Equal([Estimates.LimitIndicative, Estimates.LimitMifflinPopulation, Estimates.LimitNetEnergyApprox], none);
+        Assert.Equal(
+            [Estimates.LimitIndicative, Estimates.LimitMifflinPopulation, Estimates.LimitEfficiencyAssumed, Estimates.LimitNetEnergyApprox], power);
+        Assert.Equal([Estimates.LimitIndicative, Estimates.LimitMifflinPopulation, Estimates.LimitPaceNoGrade, Estimates.LimitNetEnergyApprox], pace);
+        Assert.Equal(
+            [
+                Estimates.LimitIndicative, Estimates.LimitMifflinPopulation, Estimates.LimitEfficiencyAssumed, Estimates.LimitPaceNoGrade,
+                Estimates.LimitKeytelHeartRate, Estimates.LimitNetEnergyApprox,
+            ],
+            all);
+    }
+
+    [Fact]
+    public void Vo2maxTrend_Limits_FollowTheMethodsPresent()
+    {
+        var day = new DateOnly(2026, 1, 1);
+        var run = Estimates.Vo2maxTrend([new Vo2maxPoint(day, 50, Estimates.MethodVo2Run)]).Value!.Limits;
+        var ride = Estimates.Vo2maxTrend([new Vo2maxPoint(day, 50, Estimates.MethodVo2Ride)]).Value!.Limits;
+        var both = Estimates.Vo2maxTrend([new Vo2maxPoint(day, 50, Estimates.MethodVo2Run), new Vo2maxPoint(day, 52, Estimates.MethodVo2Ride)]).Value!.Limits;
+
+        Assert.Equal([Estimates.LimitIndicative, Estimates.LimitNoGrade, Estimates.LimitHrReserveScaling, Estimates.LimitNoLabTest], run);
+        Assert.Equal([Estimates.LimitIndicative, Estimates.LimitMaximalEffortAssumed, Estimates.LimitNoLabTest], ride);
+        Assert.Equal(
+            [
+                Estimates.LimitIndicative, Estimates.LimitNoGrade, Estimates.LimitHrReserveScaling, Estimates.LimitMaximalEffortAssumed,
+                Estimates.LimitNoLabTest, Estimates.LimitMixedMethods,
+            ],
+            both);
     }
 
     [Fact]

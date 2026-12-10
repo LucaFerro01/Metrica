@@ -24,7 +24,7 @@ public sealed class AlgorithmGoldenTests
     private const int GoldenVersion = 1;
 
     /// <summary>Hash dei risultati sui dati di riferimento alla versione <see cref="GoldenVersion"/>.</summary>
-    private const string GoldenHash = "004eabafffea5101f05d763ceeaa06e322336c04b73780bb6582bd5d27c56644";
+    private const string GoldenHash = "45bd8d25dc2c1b8f1a71cb63e6ee376472435f1e674112620964a5a2baa3180b";
 
     [Fact]
     public void ResultsOnTheReferenceData_MatchTheGoldenHash_ForTheCurrentAlgorithmVersion()
@@ -96,9 +96,9 @@ public sealed class AlgorithmGoldenTests
         results.Add(ThresholdProposals.ProposeFtp(ftpEstimate, 200));
         results.Add(ThresholdProposals.ProposeFtp(ftpEstimate, 219));
         results.Add(Estimates.Vo2maxTrend(
-            Enumerable.Range(0, 12).Select(k => new Vo2maxPoint(new DateOnly(2026, 1, 1).AddDays(k * 4), 50 + k % 4 * 1.5, k % 3 == 0 ? "acsm-run-hrr" : "acsm-ride-5min")).ToList()));
+            Enumerable.Range(0, 12).Select(k => new Vo2maxPoint(new DateOnly(2026, 1, 1).AddDays(k * 4), 50 + k % 4 * 1.5, k % 3 == 0 ? Estimates.MethodVo2Run : Estimates.MethodVo2Ride)).ToList()));
         results.Add(Estimates.BasalMetabolicRateKcal(172, 68.5, 40.7, FormulaSex.Female));
-        results.Add(Estimates.DailyEnergyExpenditure(new DailyEnergyInput(172, 68.5, 40.7, FormulaSex.Female, [new ActivityEnergySample(1500, "power-eff24"), new ActivityEnergySample(600, "hr-keytel-female")])));
+        results.Add(Estimates.DailyEnergyExpenditure(new DailyEnergyInput(172, 68.5, 40.7, FormulaSex.Female, [new ActivityEnergySample(1500, Estimates.MethodEnergyPower), new ActivityEnergySample(600, Estimates.MethodEnergyKeytelFemale)])));
         results.Add(ThresholdProposals.ProposeMaxHeartRate(
             Enumerable.Range(0, 5).Select(k => new ObservedHeartRate(Guid.Parse($"00000000-0000-0000-0000-00000000010{k}"), new DateOnly(2026, 1, 1).AddDays(k), 180 + k % 3 * 2)).ToList(),
             175));

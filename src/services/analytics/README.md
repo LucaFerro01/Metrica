@@ -8,7 +8,7 @@ Calcolo di metriche, carico, zone, stime fisiologiche e riepiloghi.
 - **Consuma:** `ActivityStored`, `ActivityUpdated`, `ActivityRemoved` (nessun `UserDeleted`, vedi DEC-014).
 - **Origine nel PoC:** `metrics.service.ts`, `metrics.routes.ts`, pagina `Analytics.tsx`.
 - **Principio:** le formule sono funzioni pure, testate con dati di riferimento.
-- **Stato:** host `Metrica.Analytics` con autenticazione per audience (`AddServiceAuthentication(ApiAudiences.Analytics)`: token firmati da `identity` con audience `metrica-analytics`), `/health/live` e `/health/ready` (database), OpenAPI in `Development`, schema `analytics` (migrazione `InitialAnalyticsSchema`), consumo idempotente degli eventi di `activities`, calcolo e conservazione delle metriche per attività, proposte di soglia e la libreria `Metrica.Analytics.Formulas`. Un token con un'altra audience o senza token ottiene 401 su ogni percorso; un percorso o un metodo che non esistono ottengono 404 (non 405) con l'audience giusta. Il ricalcolo in background e `GET /status` ci sono; le API di lettura di metriche, carico, riepiloghi, record, stime e confronto non ci sono ancora.
+- **Stato:** host `Metrica.Analytics` con autenticazione per audience (`AddServiceAuthentication(ApiAudiences.Analytics)`: token firmati da `identity` con audience `metrica-analytics`), `/health/live` e `/health/ready` (database), OpenAPI in `Development`, schema `analytics` (migrazione `InitialAnalyticsSchema`), consumo idempotente degli eventi di `activities`, calcolo e conservazione delle metriche per attività, proposte di soglia e la libreria `Metrica.Analytics.Formulas`. Un token con un'altra audience o senza token ottiene 401 su ogni percorso; un percorso o un metodo che non esistono ottengono 404 (non 405) con l'audience giusta. Il ricalcolo in background e `GET /status` ci sono; le API di lettura (metriche di un'attività, carico, riepiloghi, record, stime e confronto) ci sono, descritte qui sotto.
 - **API del profilo e delle zone** (percorsi senza prefisso: il gateway toglie `/api/analytics`; JSON in camelCase; nessuna versione nel percorso, come negli altri servizi; l'utente viene solo dal token):
   - `GET /profile?on=<data>`: per ogni tipo il valore in vigore alla data (oggi UTC se assente) e lo storico, più le proposte di soglia in attesa.
   - `PUT /profile/values` (`{kind, validFrom, value}`): crea o sostituisce il valore di un tipo a una data, idempotente per `(utente, tipo, validFrom)` (201 se nuovo, 200 se sostituito o identico). Tipi e unità: `hr_max`, `hr_rest` (bpm), `ftp` (W), `run_threshold_pace`, `css` (m/s), `weight` (kg), `height` (cm) come numeri; `birth_date` (`yyyy-MM-dd`) e `sex` (`male|female`) come stringhe. Intervalli plausibili in `ProfileLimits`; la FC a riposo deve restare sotto la FC massima in vigore a ogni data. `DELETE /profile/values/{id}`.
@@ -28,3 +28,20 @@ Calcolo di metriche, carico, zone, stime fisiologiche e riepiloghi.
 - **Host:** `dotnet run --project src/services/analytics/src/Metrica.Analytics` (il profilo di avvio imposta `ASPNETCORE_ENVIRONMENT=Development`); Kestrel solo su `http://127.0.0.1:5084`, raggiungibile dal web attraverso il gateway (`/api/analytics`).
 
 Vedi [`08-analytics.md`](../../../ARCHITECTURE/08-analytics.md).
+
+## API di lettura
+
+Tutte richiedono il token (401 altrimenti), usano solo l'utente del token (`sub`) e non bloccano né leggono mai gli stream; JSON camelCase, giorni UTC. Ogni risposta riporta `recomputing` (ricalcolo in coda o in corso) e la versione dell'algoritmo. Mai valori del profilo, dello stream o l'id utente nelle risposte, nei log o nei ProblemDetails.
+
+| Percorso | Contenuto |
+| --- | --- |
+| `GET /activities/{activityId}/metrics` | `activityId` = id in `activities`. Carico (TSS e metodo), NP, IF, ritmo/100 m, tempo nelle zone per metrica, record, campioni di VO2max ed energia con metodo, omissioni (codici), anomalie, `algorithmVersion`, `computedAt`. 404 identico se sconosciuta o di un altro utente. |
+| `GET /load?from&to[&sport]` | Per ogni giorno di `[from, to]` (anche vuoto): carico, CTL, ATL, TSB (costanti dell'utente, predefinite 42/7, `PUT /load/settings`); le medie partono dal primo giorno con carico (`seriesStart`), quindi non dipendono da `from`. |
+| `GET /summaries?period=week\|month&from&to` | Periodi (anche vuoti, con zeri): distanza, tempo in movimento, dislivello, carico, conteggio; totali e per sport. |
+| `GET /records` | 13 finestre (corsa 1 km..maratona, bici 5 s..60 min, nuoto 100 m..1500 m) con valore, attività e giorno, o `omittedReason: insufficient-data`. |
+| `GET /estimates[?from&to]` | VO2max (andamento, media 28 giorni), FTP (95% del migliore 20 min nei 90 giorni fino a `to`) e TDEE giornaliero; metodo, dati usati, confidenza, limiti (codici), oppure il motivo dell'assenza. Predefinito: `to` = oggi UTC, `from` = `to` − 29. |
+| `GET /compare?aFrom&aTo&bFrom&bTo` | Differenza assoluta e percentuale (assente se la base A è zero), totali e per sport. |
+
+Errori (ProblemDetails, `type` `urn:metrica:problem:<codice>`): parametri mancanti, ripetuti o malformati `invalid-query`; `from` dopo `to` o `to` nel futuro `invalid-range`; più di 1830 giorni `range-too-large` (in `/compare` il `detail` dice A o B); dati o costanti salvati inutilizzabili `invalid-constant` / `invalid-input` (500). I metodi esposti sono quelli delle formule (`MethodCodes.Decode`), non le sigle abbreviate salvate.
+
+Note per i client: in `/summaries` la prima e l'ultima settimana o mese possono sporgere dall'intervallo richiesto (`start` ed `end` sono quelli del calendario), ma contano solo le attività dell'intervallo. Gli intervalli sono in giorni UTC e `to` non può superare oggi UTC: un client in un fuso a est di UTC, nelle prime ore del giorno locale, può avere un "oggi" locale che per il servizio è ancora domani e ottenere 400 `invalid-range`; basta usare la data UTC (o il giorno prima).
