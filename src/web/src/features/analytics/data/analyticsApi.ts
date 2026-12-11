@@ -39,6 +39,10 @@ export type CompareResponse = components['schemas']['CompareResponse'];
 export type TotalsComparison = components['schemas']['TotalsComparisonEntry'];
 export type MetricComparison = components['schemas']['MetricComparisonEntry'];
 export type FormulaSport = components['schemas']['FormulaSport'];
+export type ActivityMetrics = components['schemas']['ActivityMetricsResponse'];
+export type ActivityZone = components['schemas']['ActivityZoneEntry'];
+export type ActivityAnomaly = components['schemas']['AnomalyReportEntry'];
+export type ActivityOmission = components['schemas']['OmissionEntry'];
 
 export type RequestErrorKind = 'network' | 'bad-request' | 'not-found' | 'server' | 'unexpected';
 
@@ -205,6 +209,39 @@ export function isCompare(value: unknown): value is CompareResponse {
   );
 }
 
+function isActivityZone(value: unknown): value is ActivityZone {
+  return (
+    isRecord(value) &&
+    isString(value.metric) &&
+    isArrayOf(value.limits, isNumber) &&
+    isArrayOf(value.seconds, isNumber) &&
+    isNumber(value.totalSeconds)
+  );
+}
+
+const isOmission = (value: unknown): value is ActivityOmission => isRecord(value) && isString(value.key) && isString(value.reason);
+
+function isAnomaly(value: unknown): value is ActivityAnomaly {
+  return isRecord(value) && isString(value.stream) && isString(value.kind) && isNumber(value.count) && isNumber(value.affectedSeconds);
+}
+
+/** Metriche di un'attività: solo la forma che la sezione del dettaglio usa; i valori mancanti (`null`) sono ammessi dove il servizio li prevede. */
+export function isActivityMetrics(value: unknown): value is ActivityMetrics {
+  return (
+    isRecord(value) &&
+    isString(value.sport) &&
+    (value.load === null || (isRecord(value.load) && isNumber(value.load.tss) && isString(value.load.method))) &&
+    (value.normalizedPower === null || isNumber(value.normalizedPower)) &&
+    (value.intensityFactor === null || isNumber(value.intensityFactor)) &&
+    (value.pacePer100m === null || isNumber(value.pacePer100m)) &&
+    isArrayOf(value.zones, isActivityZone) &&
+    isArrayOf(value.omitted, isOmission) &&
+    isArrayOf(value.anomalies, isAnomaly) &&
+    isNumber(value.algorithmVersion) &&
+    typeof value.recomputing === 'boolean'
+  );
+}
+
 interface RawResult {
   data?: unknown;
   error?: unknown;
@@ -250,6 +287,11 @@ const isConfirmation = (value: unknown): value is { proposal: ProposalEntry; val
   isRecord(value) && isRecord(value.proposal) && isEntry(value.value);
 const isZoneSet = (value: unknown): value is ZoneSet => isRecord(value) && typeof value.metric === 'string';
 const isNothing = (value: unknown): value is undefined => value === undefined || value === null || value === '';
+
+/** Metriche di un'attività (zone, carico, omissioni, anomalie). 404 (`not-found`): sconosciuta, altrui o non ancora calcolata. */
+export function fetchActivityMetrics(activityId: string, signal?: AbortSignal): Promise<ActivityMetrics> {
+  return read(() => analyticsClient.GET('/activities/{activityId}/metrics', { params: { path: { activityId } }, signal }), isActivityMetrics);
+}
 
 export function fetchProfile(signal?: AbortSignal): Promise<ProfileResponse> {
   return read(() => analyticsClient.GET('/profile', { signal }), isProfile);
@@ -343,5 +385,7 @@ export const analyticsKeys = {
   summaries: (period: SummaryPeriod, range: DateRange) => [...analyticsKeys.all, 'summaries', period, range.from, range.to] as const,
   records: () => [...analyticsKeys.all, 'records'] as const,
   estimates: (range: DateRange | undefined) => [...analyticsKeys.all, 'estimates', range?.from ?? 'default', range?.to ?? 'default'] as const,
+  // L'id dell'attività non è un dato sulla salute (compare già nell'indirizzo del dettaglio).
+  activityMetrics: (activityId: string) => [...analyticsKeys.all, 'activity-metrics', activityId] as const,
   compare: (a: DateRange, b: DateRange) => [...analyticsKeys.all, 'compare', a.from, a.to, b.from, b.to] as const,
 };

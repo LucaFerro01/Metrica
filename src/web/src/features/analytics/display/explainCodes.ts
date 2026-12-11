@@ -12,6 +12,11 @@ export const KNOWN_METHODS = [
   'ftp-95pct-20min',
   'vo2max-trend-sma-28d',
   'tdee-mifflin-plus-activities',
+  // Metodi del carico di un'attività (TSS): le varianti per sesso del TRIMP si riportano a `hr-banister-trimp` prima di arrivare qui.
+  'power-np-coggan',
+  'pace-run-rtss',
+  'pace-swim-stss',
+  'hr-banister-trimp',
 ] as const;
 export type KnownMethod = (typeof KNOWN_METHODS)[number];
 
@@ -33,10 +38,11 @@ const LIMIT_CODES = [
   'mifflin-population-average',
   'net-energy-approximation',
   'methods-not-comparable',
+  'fallback-heart-rate',
 ] as const;
 
 const STREAMS = ['power', 'speed', 'heart-rate'] as const;
-const PROFILE_FIELDS = ['weight', 'height', 'age', 'sex', 'resting-hr', 'max-hr'] as const;
+const PROFILE_FIELDS = ['weight', 'height', 'age', 'sex', 'resting-hr', 'max-hr', 'ftp', 'run-pace', 'css'] as const;
 const NUMERIC_KEYS = [
   'window-days',
   'efforts',

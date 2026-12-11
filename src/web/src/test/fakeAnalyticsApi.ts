@@ -23,6 +23,8 @@ export type EstimatesResponse = components['schemas']['EstimatesResponse'];
 export type CompareResponse = components['schemas']['CompareResponse'];
 export type TotalsComparisonEntry = components['schemas']['TotalsComparisonEntry'];
 export type MetricComparisonEntry = components['schemas']['MetricComparisonEntry'];
+export type ActivityMetricsResponse = components['schemas']['ActivityMetricsResponse'];
+export type ActivityZoneEntry = components['schemas']['ActivityZoneEntry'];
 
 export interface Call {
   method: string;
@@ -150,6 +152,8 @@ export interface FakeState {
   zones: ZonesResponse;
   load: LoadSettings;
   status: { state: 'idle' | 'recomputing'; openJobs: number; algorithmVersion: number };
+  /** Metriche per attività (chiave: id dell'attività); un'attività senza voce dà 404, come il servizio. */
+  activityMetrics: Record<string, ActivityMetricsResponse>;
   nextId: number;
 }
 
@@ -462,6 +466,52 @@ export function compareResponse(
   };
 }
 
+// ------------------------------------------------------------------ Metriche di un'attività (dettaglio)
+
+/** Tempo nelle zone di una metrica: `limits` sono i limiti interni (uno in meno delle zone), in bpm, W o m/s. */
+export function activityZone(metric: string, limits: number[], seconds: number[], overrides: Partial<ActivityZoneEntry> = {}): ActivityZoneEntry {
+  const methods: Record<string, string> = { hr: 'hr-karvonen-5', power: 'power-coggan-7', run_pace: 'run-pace-friel-5', swim_pace: 'swim-pace-css-5' };
+  const units: Record<string, string> = { hr: 'bpm', power: 'W', run_pace: 'm/s', swim_pace: 'm/s' };
+  return {
+    metric,
+    unit: units[metric] ?? 'm/s',
+    method: methods[metric] ?? 'custom',
+    limits,
+    seconds,
+    totalSeconds: seconds.reduce((sum, value) => sum + value, 0),
+    ...overrides,
+  };
+}
+
+/**
+ * Metriche sintetiche di un'uscita in bici con potenza e frequenza cardiaca (giorno e istante di calcolo FISSI: i test non dipendono
+ * dalla data odierna). I valori NON sono quelli di un utente vero. I test sostituiscono le parti che li riguardano.
+ */
+export function activityMetrics(activityId: string, overrides: Partial<ActivityMetricsResponse> = {}): ActivityMetricsResponse {
+  return {
+    activityId,
+    sport: 'ride',
+    day: '2026-11-18',
+    load: { tss: 85.4, method: 'power-np-coggan' },
+    normalizedPower: 212.4,
+    intensityFactor: 0.853,
+    pacePer100m: null,
+    zones: [
+      activityZone('hr', [120, 130, 140, 150], [600, 1200, 1800, 900, 300]),
+      activityZone('power', [110, 150, 180, 210, 240, 300], [300, 600, 1500, 1200, 600, 300, 300]),
+    ],
+    records: [],
+    vo2maxSample: null,
+    energySample: null,
+    omitted: [],
+    anomalies: [],
+    algorithmVersion: 1,
+    computedAt: '2026-11-18T10:00:00+00:00',
+    recomputing: false,
+    ...overrides,
+  };
+}
+
 /** Il giorno UTC corrente: gli intervalli predefiniti delle sezioni sono relativi a oggi. */
 export const todayUtc = () => isoDay(new Date());
 export { addDays as addDaysIso };
@@ -527,6 +577,10 @@ const defaultHandlers: Record<string, Handler> = {
     return json(state.load);
   },
   'GET /status': (_call, state) => json(state.status),
+  'GET /activities/{id}/metrics': (call, state) => {
+    const found = state.activityMetrics[call.path.split('/').at(-2)!];
+    return found ? json(found) : problem('activity-not-found', 404);
+  },
   'GET /load': (call) => {
     const { from = todayUtc(), to = todayUtc() } = queryOf(call);
     return json(loadResponse({ from, to }));
@@ -559,6 +613,8 @@ export interface StubOptions {
   zones?: ZonesResponse;
   load?: LoadSettings;
   recomputing?: boolean;
+  /** Metriche per attività, per chiave (id dell'attività). */
+  activityMetrics?: Record<string, ActivityMetricsResponse>;
   /** Sostituisce la risposta a una rotta (`'PUT /profile/values'`, `'GET /zones'`, …); si può modificare anche lo stato. */
   handlers?: Partial<Record<string, Handler>>;
 }
@@ -571,6 +627,7 @@ export function stubAnalyticsApi(options: StubOptions = {}) {
     zones: options.zones ?? defaultZones(),
     load: options.load ?? { ctlDays: 42, atlDays: 7 },
     status: { state: options.recomputing ? 'recomputing' : 'idle', openJobs: options.recomputing ? 1 : 0, algorithmVersion: 1 },
+    activityMetrics: options.activityMetrics ?? {},
     nextId: 100,
   };
   const calls: Call[] = [];

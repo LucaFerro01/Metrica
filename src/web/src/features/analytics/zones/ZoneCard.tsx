@@ -1,4 +1,3 @@
-import type { TFunction } from 'i18next';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/shared/ui';
@@ -11,8 +10,8 @@ import { Notice } from '../display/Notice';
 import { useAnalyticsFormat } from '../display/useAnalyticsFormat';
 import { useNotice } from '../display/useNotice';
 import { ZoneLimitsForm } from './ZoneLimitsForm';
+import { knownZoneMethod, zoneName } from './zoneNames';
 
-const KNOWN_METHODS = ['hr-karvonen-5', 'power-coggan-7', 'run-pace-friel-5', 'swim-pace-css-5', 'custom'] as const;
 const KNOWN_OMISSIONS = ['missing-threshold', 'invalid-threshold', 'invalid-limits'] as const;
 const KNOWN_SPORTS = ['run', 'ride', 'swim', 'other'] as const;
 
@@ -49,7 +48,7 @@ export function ZoneCard({ metric, set }: ZoneCardProps) {
 
   const label = t(`analytics.zones.metrics.${metric}`);
   const custom = set.source === 'custom';
-  const method = KNOWN_METHODS.find((known) => known === set.method);
+  const method = knownZoneMethod(set.method);
   const omission = KNOWN_OMISSIONS.find((known) => known === set.omittedReason);
   const sports = KNOWN_SPORTS.filter((sport) => set.sports.includes(sport)).map((sport) => t(`activities.sport.${sport}`));
   const bands: readonly ZoneBandEntry[] | null = set.zones && set.zones.length === zoneCount(metric) ? set.zones : null;
@@ -173,40 +172,4 @@ export function ZoneCard({ metric, set }: ZoneCardProps) {
       ) : null}
     </article>
   );
-}
-
-function zoneName(metric: ZoneMetric, number: number, t: TFunction): string {
-  const names: Record<ZoneMetric, Record<number, string>> = {
-    hr: {
-      1: t('analytics.zones.names.hr.1'),
-      2: t('analytics.zones.names.hr.2'),
-      3: t('analytics.zones.names.hr.3'),
-      4: t('analytics.zones.names.hr.4'),
-      5: t('analytics.zones.names.hr.5'),
-    },
-    power: {
-      1: t('analytics.zones.names.power.1'),
-      2: t('analytics.zones.names.power.2'),
-      3: t('analytics.zones.names.power.3'),
-      4: t('analytics.zones.names.power.4'),
-      5: t('analytics.zones.names.power.5'),
-      6: t('analytics.zones.names.power.6'),
-      7: t('analytics.zones.names.power.7'),
-    },
-    run_pace: {
-      1: t('analytics.zones.names.run_pace.1'),
-      2: t('analytics.zones.names.run_pace.2'),
-      3: t('analytics.zones.names.run_pace.3'),
-      4: t('analytics.zones.names.run_pace.4'),
-      5: t('analytics.zones.names.run_pace.5'),
-    },
-    swim_pace: {
-      1: t('analytics.zones.names.swim_pace.1'),
-      2: t('analytics.zones.names.swim_pace.2'),
-      3: t('analytics.zones.names.swim_pace.3'),
-      4: t('analytics.zones.names.swim_pace.4'),
-      5: t('analytics.zones.names.swim_pace.5'),
-    },
-  };
-  return names[metric][number] ?? '';
 }

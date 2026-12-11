@@ -1,4 +1,5 @@
 import { Activity, ChartLine, Upload, User, type LucideIcon } from 'lucide-react';
+import { ANALYSIS_ROUTE } from '@/shared/lib/routes';
 
 export interface NavItem {
   to: '/activities' | '/upload' | '/analisi' | '/profilo';
@@ -11,6 +12,6 @@ export interface NavItem {
 export const navItems: readonly NavItem[] = [
   { to: '/activities', labelKey: 'nav.activities', icon: Activity },
   { to: '/upload', labelKey: 'nav.upload', icon: Upload },
-  { to: '/analisi', labelKey: 'nav.analysis', icon: ChartLine },
+  { to: ANALYSIS_ROUTE, labelKey: 'nav.analysis', icon: ChartLine },
   { to: '/profilo', labelKey: 'nav.profile', icon: User },
 ];

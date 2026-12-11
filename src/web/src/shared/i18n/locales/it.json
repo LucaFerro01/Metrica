@@ -902,6 +902,34 @@
           "source": "Mifflin et al. (1990); Margaria et al. (1963); Keytel et al. (2005).",
           "data": "Altezza, peso, età e sesso del profilo (non mostrati qui) e l'energia delle attività del giorno.",
           "limit": "Il TDEE è un'approssimazione: senza il profilo completo il giorno non si calcola."
+        },
+        "power-np-coggan": {
+          "name": "Potenza normalizzata (Coggan)",
+          "how": "La potenza normalizzata (NP) è la radice quarta della media della quarta potenza della potenza mediata su 30 secondi, senza le pause. L'IF è la NP divisa per l'FTP e il TSS è durata × NP × IF diviso (FTP × 3600), per 100: un'ora all'FTP vale 100.",
+          "source": "Coggan e Allen, Training and Racing with a Power Meter.",
+          "data": "La potenza registrata nell'attività e l'FTP del profilo in vigore quel giorno.",
+          "limit": "Il TSS dipende dall'FTP del profilo: se cambia, il carico si ricalcola. Le pause sono escluse e i valori fuori scala scartati."
+        },
+        "pace-run-rtss": {
+          "name": "Ritmo di corsa (rTSS)",
+          "how": "L'intensità (IF) è la velocità media in movimento divisa per la velocità di soglia; il carico è durata in ore × IF² × 100: un'ora alla soglia vale 100.",
+          "source": "Coggan, rTSS di TrainingPeaks.",
+          "data": "La velocità registrata nell'attività e la soglia di ritmo in corsa del profilo.",
+          "limit": "Senza correzione per la pendenza: sottostima i percorsi in salita e sovrastima le discese."
+        },
+        "pace-swim-stss": {
+          "name": "Ritmo di nuoto (sTSS)",
+          "how": "L'intensità (IF) è la velocità media in movimento divisa per la velocità critica di nuoto (CSS); il carico è durata in ore × IF³ × 100, cubico perché la resistenza dell'acqua cresce col cubo della velocità.",
+          "source": "Coggan, sTSS di TrainingPeaks; CSS: Wakayoshi et al. (1992).",
+          "data": "La velocità registrata nell'attività e la CSS del profilo.",
+          "limit": "Dipende dalla CSS del profilo; la durata è quella in movimento."
+        },
+        "hr-banister-trimp": {
+          "name": "Frequenza cardiaca (TRIMP di Banister)",
+          "how": "Per ogni intervallo si pesano i minuti con l'intensità relativa alla riserva di FC (FC meno FC a riposo, sulla differenza tra FC massima e a riposo): è il TRIMP. Il carico è il TRIMP diviso quello di un'ora all'85% della riserva, per 100. I coefficienti dipendono dal sesso del profilo; se manca valgono quelli maschili.",
+          "source": "Banister (1991); riferimento di un'ora all'85% della riserva scelto dal progetto.",
+          "data": "La frequenza cardiaca registrata nell'attività, la FC massima e a riposo del profilo.",
+          "limit": "Il carico da FC è meno preciso di quello da potenza o ritmo: dipende da caldo, fatica e stress."
         }
       },
       "dataCodes": {
@@ -916,7 +944,10 @@
           "age": "L'età ricavata dal profilo",
           "sex": "Il sesso del profilo",
           "resting-hr": "La FC a riposo del profilo",
-          "max-hr": "La FC massima del profilo"
+          "max-hr": "La FC massima del profilo",
+          "ftp": "L'FTP del profilo",
+          "run-pace": "La soglia di ritmo in corsa del profilo",
+          "css": "La CSS del profilo"
         },
         "keys": {
           "window": "Finestra dello sforzo: {{value}}",
@@ -955,7 +986,8 @@
         "keytel-wide-error": "La stima dalla frequenza cardiaca (Keytel) ha un errore ampio, soprattutto a frequenze basse.",
         "mifflin-population-average": "L'equazione di Mifflin-St Jeor è una media sulla popolazione: il tuo metabolismo reale può differire.",
         "net-energy-approximation": "L'energia delle attività è netta, sopra il metabolismo a riposo: è un'approssimazione.",
-        "methods-not-comparable": "Nel periodo ci sono campioni di metodi diversi, non confrontabili tra loro."
+        "methods-not-comparable": "Nel periodo ci sono campioni di metodi diversi, non confrontabili tra loro.",
+        "fallback-heart-rate": "Il carico è stimato dalla frequenza cardiaca perché manca il dato principale (potenza o ritmo, o la relativa soglia): è meno preciso di quello da potenza o ritmo."
       },
       "params": {
         "ctl-days": "Costante CTL: {{value}} giorni",
@@ -966,6 +998,93 @@
       "periodTokens": {
         "week": "settimane",
         "month": "mesi"
+      }
+    },
+    "activity": {
+      "title": "Zone e carico",
+      "description": "Il tempo trascorso in ogni zona di intensità e il carico di allenamento di questa attività, calcolati dalle tue soglie.",
+      "loading": "Caricamento delle metriche…",
+      "notReady": "Le metriche di questa attività non sono ancora disponibili: si calcolano poco dopo l'importazione. Riprova tra poco.",
+      "load": {
+        "label": "Carico (TSS)",
+        "method": "Metodo: {{method}}",
+        "np": "Potenza normalizzata (NP)",
+        "if": "Fattore di intensità (IF)",
+        "pace": "Ritmo per 100 m",
+        "paceValue": "{{pace}} min/100 m"
+      },
+      "zones": {
+        "title": "Tempo nelle zone: {{metric}}",
+        "time": "Tempo",
+        "share": "Quota",
+        "total": "Tempo totale con dati: {{time}}",
+        "unnamed": "Zona {{number}}"
+      },
+      "missing": {
+        "title": "Dati mancanti",
+        "description": "Per queste metriche mancano dei dati, quindi non sono state calcolate.",
+        "item": "{{label}}: {{reason}}",
+        "labels": {
+          "tss": "Carico (TSS)",
+          "tssPrimary": {
+            "ride": "Carico da potenza",
+            "run": "Carico da ritmo",
+            "swim": "Carico da ritmo di nuoto",
+            "other": "Carico dal dato principale"
+          },
+          "intensityFactor": "Fattore di intensità (IF)",
+          "normalizedPower": "Potenza normalizzata (NP)",
+          "pace": "Ritmo per 100 m",
+          "other": "Un altro valore"
+        },
+        "reasons": {
+          "missing-stream": "Nell'attività non è registrato il dato necessario.",
+          "missing-threshold": "Manca la soglia necessaria.",
+          "unsupported-sport": "Il calcolo non è previsto per questo sport.",
+          "missing-distance": "Mancano la distanza o la durata.",
+          "insufficient-data": "I dati validi non bastano.",
+          "invalid-threshold": "La soglia del profilo non è utilizzabile.",
+          "invalid-limits": "I limiti di zona personalizzati non sono validi.",
+          "invalid-input": "I dati registrati sono incoerenti.",
+          "range-too-large": "Il calcolo è stato interrotto per parametri di calcolo non validi.",
+          "invalid-range": "Il calcolo è stato interrotto per parametri di calcolo non validi.",
+          "invalid-constant": "Il calcolo è stato interrotto per parametri di calcolo non validi.",
+          "unchanged-threshold": "Il calcolo è stato interrotto per parametri di calcolo non validi.",
+          "unknown": "Motivo non descritto."
+        },
+        "invites": {
+          "stream": "Importa un'attività da un dispositivo o da un file che registri questo dato.",
+          "threshold": "Imposta la soglia nel profilo: i valori si ricalcolano da soli.",
+          "thresholdInvalid": "Correggi la soglia nel profilo: i valori si ricalcolano da soli.",
+          "limits": "Correggi i limiti delle zone o ripristina quelli predefiniti."
+        },
+        "links": {
+          "threshold": "Imposta le soglie nella pagina Analisi",
+          "limits": "Correggi i limiti nella pagina Analisi"
+        }
+      },
+      "anomalies": {
+        "title": "Avvisi sui dati",
+        "description": "Alcuni valori registrati erano anomali e sono stati trattati con regole documentate.",
+        "item": "{{stream}}: {{kind}}",
+        "details": "Occorrenze: {{count}}. Tempo coinvolto: {{time}}.",
+        "streams": {
+          "heart_rate": "Frequenza cardiaca",
+          "power": "Potenza",
+          "speed": "Velocità",
+          "altitude": "Quota",
+          "position": "Posizione GPS",
+          "unknown": "Altro dato"
+        },
+        "kinds": {
+          "out-of-range": "Valori fuori dall'intervallo plausibile: scartati.",
+          "pause": "Pause: gli intervalli di pausa sono esclusi dal calcolo.",
+          "altitude-jump": "Salti di quota incompatibili: non contano come dislivello.",
+          "time-not-monotonic": "Istanti di tempo che tornano indietro: intervallo scartato.",
+          "heart-rate-above-max": "Frequenza cardiaca sopra la FC massima del profilo: nel carico si usa la FC massima.",
+          "position-jump": "Spostamenti GPS implausibili: intervalli scartati.",
+          "unknown": "Anomalia non descritta."
+        }
       }
     }
   }

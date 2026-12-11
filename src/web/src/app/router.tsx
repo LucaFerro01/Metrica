@@ -7,7 +7,7 @@ import {
   redirect,
   type RouterHistory,
 } from '@tanstack/react-router';
-import { AnalisiPage } from '@/features/analytics';
+import { ActivityMetricsSection, AnalisiPage } from '@/features/analytics';
 import { ActivityDetailPage, ActivityListPage, parseActivitiesSearch, UploadPage } from '@/features/activities';
 import { LoginPage, parseLoginSearch, parseProfileSearch, ProfilePage, RegisterPage, sessionGuard } from '@/features/auth';
 import { AppShell } from './layout/AppShell';
@@ -95,7 +95,8 @@ const activityDetailRoute = createRoute({
   component: function ActivityDetailRoute() {
     const { activityId } = activityDetailRoute.useParams();
     const backSearch = activityDetailRoute.useSearch();
-    return <ActivityDetailPage activityId={activityId} backSearch={backSearch} />;
+    // Zone e carico vengono da `analytics`: la composizione le passa al dettaglio, che non importa dalla loro feature.
+    return <ActivityDetailPage activityId={activityId} backSearch={backSearch} metricsSection={ActivityMetricsSection} />;
   },
 });
 

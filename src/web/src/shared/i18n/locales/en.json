@@ -902,6 +902,34 @@
           "source": "Mifflin et al. (1990); Margaria et al. (1963); Keytel et al. (2005).",
           "data": "Height, weight, age and sex from the profile (not shown here) and the energy of the day's activities.",
           "limit": "TDEE is an approximation: without the complete profile the day is not calculated."
+        },
+        "power-np-coggan": {
+          "name": "Normalized power (Coggan)",
+          "how": "Normalized power (NP) is the fourth root of the average of the fourth power of the 30-second rolling power, with pauses removed. IF is NP divided by FTP and TSS is duration × NP × IF divided by (FTP × 3600), times 100: one hour at FTP is worth 100.",
+          "source": "Coggan and Allen, Training and Racing with a Power Meter.",
+          "data": "The power recorded in the activity and the FTP in your profile that day.",
+          "limit": "TSS depends on the FTP in your profile: if it changes, the load is recalculated. Pauses are excluded and out-of-range values discarded."
+        },
+        "pace-run-rtss": {
+          "name": "Running pace (rTSS)",
+          "how": "Intensity (IF) is the average moving speed divided by the threshold speed; load is duration in hours × IF² × 100: one hour at threshold is worth 100.",
+          "source": "Coggan, TrainingPeaks' rTSS.",
+          "data": "The speed recorded in the activity and the running threshold pace in your profile.",
+          "limit": "No gradient correction: it underestimates uphill routes and overestimates downhill ones."
+        },
+        "pace-swim-stss": {
+          "name": "Swimming pace (sTSS)",
+          "how": "Intensity (IF) is the average moving speed divided by the critical swim speed (CSS); load is duration in hours × IF³ × 100, cubic because water resistance grows with the cube of speed.",
+          "source": "Coggan, TrainingPeaks' sTSS; CSS: Wakayoshi et al. (1992).",
+          "data": "The speed recorded in the activity and the CSS in your profile.",
+          "limit": "It depends on the CSS in your profile; duration is the moving time."
+        },
+        "hr-banister-trimp": {
+          "name": "Heart rate (Banister's TRIMP)",
+          "how": "Each interval weights the minutes by the intensity relative to the heart-rate reserve (heart rate minus resting, over the difference between maximum and resting): this is the TRIMP. Load is the TRIMP divided by that of one hour at 85% of the reserve, times 100. The coefficients depend on the sex in your profile; if missing, the male ones apply.",
+          "source": "Banister (1991); the one-hour reference at 85% of the reserve is a project convention.",
+          "data": "The heart rate recorded in the activity, and the maximum and resting heart rate in your profile.",
+          "limit": "Load from heart rate is less precise than from power or pace: it depends on heat, fatigue and stress."
         }
       },
       "dataCodes": {
@@ -916,7 +944,10 @@
           "age": "The age derived from the profile",
           "sex": "The profile sex",
           "resting-hr": "The profile resting heart rate",
-          "max-hr": "The profile maximum heart rate"
+          "max-hr": "The profile maximum heart rate",
+          "ftp": "The FTP in your profile",
+          "run-pace": "The running threshold pace in your profile",
+          "css": "The CSS in your profile"
         },
         "keys": {
           "window": "Effort window: {{value}}",
@@ -955,7 +986,8 @@
         "keytel-wide-error": "The estimate from heart rate (Keytel) has a wide error, especially at low heart rates.",
         "mifflin-population-average": "The Mifflin-St Jeor equation is a population average: your real metabolism may differ.",
         "net-energy-approximation": "The activities' energy is net, above resting metabolism: it is an approximation.",
-        "methods-not-comparable": "The period has samples from different methods, which are not comparable."
+        "methods-not-comparable": "The period has samples from different methods, which are not comparable.",
+        "fallback-heart-rate": "The load is estimated from heart rate because the main data (power or pace, or its threshold) is missing: it is less precise than load from power or pace."
       },
       "params": {
         "ctl-days": "CTL constant: {{value}} days",
@@ -966,6 +998,93 @@
       "periodTokens": {
         "week": "weeks",
         "month": "months"
+      }
+    },
+    "activity": {
+      "title": "Zones and load",
+      "description": "The time spent in each intensity zone and the training load of this activity, calculated from your thresholds.",
+      "loading": "Loading metrics…",
+      "notReady": "The metrics for this activity are not available yet: they are calculated shortly after the import. Try again in a moment.",
+      "load": {
+        "label": "Load (TSS)",
+        "method": "Method: {{method}}",
+        "np": "Normalized power (NP)",
+        "if": "Intensity factor (IF)",
+        "pace": "Pace per 100 m",
+        "paceValue": "{{pace}} min/100 m"
+      },
+      "zones": {
+        "title": "Time in zones: {{metric}}",
+        "time": "Time",
+        "share": "Share",
+        "total": "Total time with data: {{time}}",
+        "unnamed": "Zone {{number}}"
+      },
+      "missing": {
+        "title": "Missing data",
+        "description": "Some data is missing for these metrics, so they were not calculated.",
+        "item": "{{label}}: {{reason}}",
+        "labels": {
+          "tss": "Load (TSS)",
+          "tssPrimary": {
+            "ride": "Load from power",
+            "run": "Load from pace",
+            "swim": "Load from swim pace",
+            "other": "Load from the main data"
+          },
+          "intensityFactor": "Intensity factor (IF)",
+          "normalizedPower": "Normalized power (NP)",
+          "pace": "Pace per 100 m",
+          "other": "Another value"
+        },
+        "reasons": {
+          "missing-stream": "The activity does not record the necessary data.",
+          "missing-threshold": "The necessary threshold is missing.",
+          "unsupported-sport": "The calculation is not provided for this sport.",
+          "missing-distance": "Distance or duration is missing.",
+          "insufficient-data": "There is not enough valid data.",
+          "invalid-threshold": "The threshold in your profile cannot be used.",
+          "invalid-limits": "The custom zone limits are not valid.",
+          "invalid-input": "The recorded data is inconsistent.",
+          "range-too-large": "The calculation stopped because of invalid calculation parameters.",
+          "invalid-range": "The calculation stopped because of invalid calculation parameters.",
+          "invalid-constant": "The calculation stopped because of invalid calculation parameters.",
+          "unchanged-threshold": "The calculation stopped because of invalid calculation parameters.",
+          "unknown": "Reason not described."
+        },
+        "invites": {
+          "stream": "Import an activity from a device or a file that records this data.",
+          "threshold": "Set the threshold in your profile: the values are recalculated automatically.",
+          "thresholdInvalid": "Fix the threshold in your profile: the values are recalculated automatically.",
+          "limits": "Fix the zone limits or restore the defaults."
+        },
+        "links": {
+          "threshold": "Set the thresholds on the Analysis page",
+          "limits": "Fix the limits on the Analysis page"
+        }
+      },
+      "anomalies": {
+        "title": "Data warnings",
+        "description": "Some recorded values were anomalous and were handled with documented rules.",
+        "item": "{{stream}}: {{kind}}",
+        "details": "Occurrences: {{count}}. Time involved: {{time}}.",
+        "streams": {
+          "heart_rate": "Heart rate",
+          "power": "Power",
+          "speed": "Speed",
+          "altitude": "Altitude",
+          "position": "GPS position",
+          "unknown": "Other data"
+        },
+        "kinds": {
+          "out-of-range": "Values outside the plausible range: discarded.",
+          "pause": "Pauses: pause intervals are excluded from the calculation.",
+          "altitude-jump": "Impossible altitude jumps: they do not count as elevation gain.",
+          "time-not-monotonic": "Timestamps going backwards: interval discarded.",
+          "heart-rate-above-max": "Heart rate above the maximum in your profile: the load uses the maximum.",
+          "position-jump": "Implausible GPS jumps: intervals discarded.",
+          "unknown": "Anomaly not described."
+        }
       }
     }
   }

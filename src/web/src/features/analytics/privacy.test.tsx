@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { entry, proposal } from '@/test/fakeAnalyticsApi';
+import { activityMetrics, entry, proposal } from '@/test/fakeAnalyticsApi';
+import { DETAIL_ID, mountActivityDetail } from '@/test/mountActivityDetail';
 import { mountAnalysis } from '@/test/mountAnalysis';
 import { resetPersistedPreferences } from '@/test/resetPreferences';
 import { storedKeys, storedText } from '@/test/storedText';
@@ -183,6 +184,47 @@ describe('nessun dato sulla salute fuori dalla pagina', () => {
     expect(beacon).not.toHaveBeenCalled();
     // Nessuna richiesta di scrittura da parte delle sezioni di lettura.
     expect(api.calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
+  });
+
+  it('zone e carico nel dettaglio dell\'attività non scrivono nulla in storage, indirizzo o console e non leggono né scrivono il profilo', async () => {
+    const user = userEvent.setup();
+    const consoleSpies = spyOnConsole();
+    const beacon = vi.fn();
+    Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true });
+    const { api, router, disposeTheme: dispose } = await mountActivityDetail({
+      values: SENTINEL_VALUES,
+      activityMetrics: {
+        [DETAIL_ID]: activityMetrics(DETAIL_ID, {
+          anomalies: [{ stream: 'heart_rate', kind: 'heart-rate-above-max', count: 2, firstOffsetSeconds: 0, lastOffsetSeconds: 5, affectedSeconds: 5 }],
+          omitted: [{ key: 'zones.power', reason: 'missing-threshold' }],
+        }),
+      },
+    });
+    disposeTheme = dispose;
+
+    const section = await screen.findByRole('region', { name: 'Zone e carico' });
+    await within(section).findByRole('table', { name: 'Tempo nelle zone: Potenza' });
+    await user.click(within(section).getByRole('button', { name: 'Come si calcola: Carico (TSS)' }));
+    // Finché si resta nel dettaglio la sezione chiede solo le metriche (senza query) e lo stato del ricalcolo: non legge né scrive il profilo.
+    const analyticsCalls = api.calls.filter((call) => call.path.startsWith('/api/analytics'));
+    expect(analyticsCalls.every((call) => call.method === 'GET')).toBe(true);
+    expect(new Set(analyticsCalls.map((call) => call.path))).toEqual(new Set([`/api/analytics/activities/${DETAIL_ID}/metrics`, '/api/analytics/status']));
+    for (const call of analyticsCalls) expect(call.search).toBe('');
+
+    await user.click(within(section).getByRole('link', { name: 'Imposta le soglie nella pagina Analisi' }));
+    await screen.findByRole('heading', { level: 1, name: 'Analisi' });
+
+    const stored = storedText();
+    for (const secret of SECRETS) expect(stored, `storage contiene ${secret}`).not.toContain(secret);
+    const keys = storedKeys();
+    expect(keys.session).toHaveLength(0);
+    for (const key of keys.local) expect(['metrica.language', 'metrica.theme']).toContain(key);
+    for (const secret of SECRETS) {
+      expect(router.state.location.href).not.toContain(secret);
+      expect(window.location.href).not.toContain(secret);
+    }
+    for (const secret of SECRETS) expect(consoleText(consoleSpies), `console con ${secret}`).not.toContain(secret);
+    expect(beacon).not.toHaveBeenCalled();
   });
 
   it('un errore di validazione non riporta il valore né in pagina né in console', async () => {
