@@ -36,6 +36,21 @@ function spyOnConsole() {
   return (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => undefined));
 }
 
+const CALENDAR_PARAMS = new Set(['from', 'to', 'period', 'aFrom', 'aTo', 'bFrom', 'bTo']);
+
+/** Le richieste non hanno query, salvo le letture di analisi: solo date `yyyy-MM-dd` e il periodo `week|month`, mai dati del profilo. */
+function expectOnlyCalendarQueries(calls: { method: string; path: string; search: string }[]) {
+  for (const call of calls) {
+    const label = `${call.method} ${call.path}`;
+    const params = [...new URLSearchParams(call.search)];
+    if (call.method !== 'GET') expect(params, label).toEqual([]);
+    for (const [key, value] of params) {
+      expect(CALENDAR_PARAMS.has(key), `${label}: parametro ${key}`).toBe(true);
+      expect(value, `${label}: ${key}`).toMatch(/^(\d{4}-\d{2}-\d{2}|week|month)$/);
+    }
+  }
+}
+
 function consoleText(spies: ReturnType<typeof spyOnConsole>): string {
   return JSON.stringify(spies.flatMap((spy) => spy.mock.calls.map((args) => args.map((arg) => String(arg)))));
 }
@@ -109,9 +124,10 @@ describe('nessun dato sulla salute fuori dalla pagina', () => {
     }
     expect(router.state.location.search).toEqual({});
 
-    // Richieste: i valori viaggiano solo nel corpo di PUT, mai in percorso o query; le letture non hanno query.
+    // Richieste: i valori viaggiano solo nel corpo di PUT, mai in percorso o query; le uniche query sono le date e il periodo
+    // delle letture di analisi (parametri di calendario).
+    expectOnlyCalendarQueries(api.calls);
     for (const call of api.calls) {
-      expect(call.search, `${call.method} ${call.path}`).toBe('');
       for (const secret of SECRETS) expect(call.path).not.toContain(secret);
     }
     for (const call of api.calls.filter((c) => c.method === 'GET')) expect(call.body).toBeUndefined();
@@ -119,6 +135,54 @@ describe('nessun dato sulla salute fuori dalla pagina', () => {
     // Console e telemetria.
     for (const secret of SECRETS) expect(consoleText(consoleSpies), `console con ${secret}`).not.toContain(secret);
     expect(beacon).not.toHaveBeenCalled();
+  });
+
+  it('le sezioni di lettura (forma, riepiloghi, record, stime, confronto) non scrivono nulla in storage, indirizzo o console, e non leggono il profilo', async () => {
+    const user = userEvent.setup();
+    const consoleSpies = spyOnConsole();
+    const beacon = vi.fn();
+    Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true });
+    const { api, router, disposeTheme: dispose } = await mountAnalysis({ values: SENTINEL_VALUES });
+    disposeTheme = dispose;
+
+    // Forma: preimpostato, tabella, spiegazione.
+    const fitness = await screen.findByRole('region', { name: 'Curva di forma' });
+    await within(fitness).findByRole('img', { name: /^Curva di forma dal/ });
+    await user.click(within(fitness).getByRole('button', { name: 'Ultimi 30 giorni' }));
+    await user.click(await within(fitness).findByRole('button', { name: 'Mostra la tabella dei valori' }));
+    await user.click(within(fitness).getByRole('button', { name: 'Come si calcola: CTL, ATL e TSB' }));
+    // Riepiloghi: mesi e sport.
+    const summaries = screen.getByRole('region', { name: 'Riepiloghi' });
+    await within(summaries).findByRole('table', { name: 'Riepiloghi per settimana' });
+    await user.selectOptions(within(summaries).getByLabelText('Periodo'), 'month');
+    await within(summaries).findByRole('table', { name: 'Riepiloghi per mese' });
+    // Stime e confronto: spiegazioni e intervalli.
+    const estimates = screen.getByRole('region', { name: 'Stime fisiologiche' });
+    await user.click(await within(estimates).findByRole('button', { name: 'Come si calcola: FTP stimata' }));
+    await user.click(within(estimates).getByRole('button', { name: 'Ultimi 90 giorni' }));
+    const compare = screen.getByRole('region', { name: 'Confronto tra periodi' });
+    await within(compare).findByRole('table', { name: 'Confronto: Totale' });
+    await user.click(within(compare).getByRole('button', { name: 'Ultimi 30 giorni rispetto ai 30 precedenti' }));
+    await screen.findByRole('region', { name: 'Record personali' });
+
+    const stored = storedText();
+    for (const secret of SECRETS) expect(stored, `storage contiene ${secret}`).not.toContain(secret);
+    const keys = storedKeys();
+    expect(keys.session).toHaveLength(0);
+    for (const key of keys.local) expect(['metrica.language', 'metrica.theme']).toContain(key);
+    for (const secret of SECRETS) {
+      expect(router.state.location.href).not.toContain(secret);
+      expect(window.location.href).not.toContain(secret);
+    }
+    // Gli intervalli scelti stanno nello stato dei componenti: l'indirizzo della pagina non cambia.
+    expect(router.state.location.search).toEqual({});
+    expect(router.state.location.pathname).toBe('/analisi');
+    expectOnlyCalendarQueries(api.calls);
+    expect(api.to('GET /load').length).toBeGreaterThan(1);
+    for (const secret of SECRETS) expect(consoleText(consoleSpies), `console con ${secret}`).not.toContain(secret);
+    expect(beacon).not.toHaveBeenCalled();
+    // Nessuna richiesta di scrittura da parte delle sezioni di lettura.
+    expect(api.calls.filter((c) => c.method !== 'GET')).toHaveLength(0);
   });
 
   it('un errore di validazione non riporta il valore né in pagina né in console', async () => {

@@ -321,11 +321,16 @@
   },
   "analytics": {
     "title": "Analysis",
-    "description": "Your physiological profile, intensity zones and the load constants used in the calculations.",
+    "description": "Fitness curve, summaries, records, estimates and period comparison, your physiological profile, the intensity zones and the load constants used in the calculations.",
     "sections": {
       "profile": "Physiological profile",
       "zones": "Zones",
-      "load": "Load constants"
+      "load": "Load constants",
+      "fitness": "Fitness curve",
+      "summaries": "Summaries",
+      "records": "Personal records",
+      "estimates": "Physiological estimates",
+      "compare": "Period comparison"
     },
     "recomputing": "Data updating: results are being recalculated and may change shortly.",
     "loading": "Loading…",
@@ -335,7 +340,17 @@
       "badRequest": "The request is not valid. Try again.",
       "unexpected": "Unexpected response from the server. Try again.",
       "retry": "Try again",
-      "operationFailed": "The operation could not be completed. Try again."
+      "operationFailed": "The operation could not be completed. Try again.",
+      "codes": {
+        "range-too-large": "The range is too large: 1830 days at most. Choose a shorter one.",
+        "invalid-range": "The range is not valid: the start date cannot be after the end date and the end date cannot be in the future (today, in UTC).",
+        "invalid-query": "The requested dates are not valid. Choose the range again."
+      },
+      "compareCodes": {
+        "range-too-large": "One of the two ranges is too large: 1830 days at most. Choose shorter periods.",
+        "invalid-range": "One of the two ranges is not valid: the start date cannot be after the end date and the end date cannot be in the future (today, in UTC).",
+        "invalid-query": "The requested periods are not valid. Choose the dates again."
+      }
     },
     "fieldErrors": {
       "unknown": "The request is not valid. Check the data and try again.",
@@ -572,6 +587,386 @@
       "saving": "Saving…",
       "saved": "Constants saved. The curve is calculated when read: no recalculation.",
       "failed": "The constants could not be saved. Try again."
+    },
+    "range": {
+      "group": "Range",
+      "last": "Last {{count}} days",
+      "short": "{{count}} days",
+      "custom": "Custom range",
+      "customShort": "Custom",
+      "legend": "Custom range (dates in UTC)",
+      "from": "From",
+      "to": "To",
+      "apply": "Apply",
+      "hint": "Dates in UTC, {{max}} days at most.",
+      "errors": {
+        "required": "Enter the date.",
+        "invalidDate": "Enter a valid date.",
+        "inverted": "The start date cannot be after the end date.",
+        "futureFrom": "The start date cannot be in the future (today, in UTC).",
+        "future": "The end date cannot be in the future (today, in UTC).",
+        "tooLarge": "The range is too large: {{max}} days at most."
+      }
+    },
+    "chart": {
+      "loading": "Loading the chart…",
+      "showTable": "Show the table of values",
+      "hideTable": "Hide the table of values",
+      "legend": "Legend",
+      "tableHint": "The values are also in the table: use “Show the table of values”.",
+      "day": "Day (UTC)"
+    },
+    "fitness": {
+      "description": "CTL (fitness), ATL (fatigue) and TSB (freshness) day by day, calculated from the load of your activities. Dates are in UTC.",
+      "loading": "Loading the fitness curve…",
+      "empty": "No load recorded up to {{date}}: there is no curve to show yet.",
+      "chartLabel": "Fitness curve from {{from}} to {{to}}: CTL, ATL and TSB day by day.",
+      "summary": "On {{date}}: fitness (CTL) {{ctl}}, fatigue (ATL) {{atl}}, freshness (TSB) {{tsb}}.",
+      "constants": "Constants used: CTL {{ctl}} days, ATL {{atl}} days.",
+      "seriesStart": "The averages start on {{date}}, the first day with load; before that they are 0.",
+      "axisY": "Load (TSS points)",
+      "series": {
+        "ctl": "CTL (fitness)",
+        "atl": "ATL (fatigue)",
+        "tsb": "TSB (freshness)"
+      },
+      "table": {
+        "label": "Fitness curve values",
+        "day": "Day",
+        "load": "Load (TSS)",
+        "ctl": "CTL",
+        "atl": "ATL",
+        "tsb": "TSB"
+      },
+      "explainSubject": "CTL, ATL and TSB"
+    },
+    "summaries": {
+      "description": "Distance, moving time, elevation gain and load by week or by month, in total and by sport.",
+      "loading": "Loading the summaries…",
+      "empty": "No activities in the chosen range.",
+      "period": "Period",
+      "periods": {
+        "week": "Weeks",
+        "month": "Months"
+      },
+      "periodNames": {
+        "week": "week",
+        "month": "month"
+      },
+      "sport": "Sport",
+      "chart": "Chart",
+      "chartOptions": {
+        "tss": "Load (TSS)",
+        "distance": "Distance",
+        "none": "None"
+      },
+      "chartMetric": {
+        "tss": "of load",
+        "distance": "of distance"
+      },
+      "chartLabel": "Bar chart {{metric}} by {{period}}, from {{from}} to {{to}}.",
+      "chartDescription": "The value of each bar is in the summaries table.",
+      "axisY": {
+        "tss": "Load (TSS)",
+        "distance": "Distance (km)"
+      },
+      "tableLabel": {
+        "week": "Summaries by week",
+        "month": "Summaries by month"
+      },
+      "sportsTableLabel": "Totals by sport in the range",
+      "columns": {
+        "period": "Period",
+        "sport": "Sport",
+        "count": "Activities",
+        "distance": "Distance",
+        "moving": "Moving time",
+        "elevation": "Elevation gain",
+        "tss": "Load (TSS)"
+      },
+      "total": "Total",
+      "partial": "Partial",
+      "partialNote": "“Partial” marks a period that extends beyond the chosen range: only the part inside the range counts.",
+      "explainSubject": "Summaries"
+    },
+    "records": {
+      "description": "Your best result for each duration or distance, with the date and the activity it comes from.",
+      "loading": "Loading the records…",
+      "none": "There are no records yet: upload activities with power, position or speed.",
+      "tableLabel": "Records: {{sport}}",
+      "columns": {
+        "window": "Window",
+        "value": "Record",
+        "date": "Date",
+        "activity": "Activity"
+      },
+      "view": "View activity",
+      "viewLabel": "View activity: {{window}} ({{sport}})",
+      "windows": {
+        "1km": "1 km",
+        "5km": "5 km",
+        "10km": "10 km",
+        "half": "Half marathon",
+        "marathon": "Marathon",
+        "5s": "5 seconds",
+        "1min": "1 minute",
+        "5min": "5 minutes",
+        "20min": "20 minutes",
+        "60min": "60 minutes",
+        "100m": "100 m",
+        "400m": "400 m",
+        "1500m": "1500 m"
+      },
+      "reasons": {
+        "insufficient-data": "Not enough data for this record.",
+        "unknown": "Record not available."
+      }
+    },
+    "estimates": {
+      "description": "Values calculated from your activities and profile. Every estimate is indicative: not medical advice and not a laboratory test.",
+      "loading": "Loading the estimates…",
+      "disclaimer": "Indicative estimate: not medical advice and not a laboratory test.",
+      "confidence": "Confidence: {{level}}",
+      "reasons": {
+        "insufficient-data": "Estimate not available: not enough data. More activities with the required data are needed.",
+        "missing-threshold": "Estimate not available: profile data is missing. Add it in the profile.",
+        "invalid-threshold": "Estimate not available: the profile data cannot be used.",
+        "missing-stream": "Estimate not available: the activities lack the required data (power, speed or heart rate).",
+        "unknown": "Estimate not available."
+      },
+      "vo2max": {
+        "title": "VO2max",
+        "latest": "Latest value (28-day average)",
+        "value": "{{value}} ml/kg/min",
+        "chartLabel": "VO2max trend from {{from}} to {{to}}.",
+        "axisY": "VO2max (ml/kg/min)",
+        "series": {
+          "sample": "Sample from one activity",
+          "smoothed": "28-day average"
+        },
+        "tableLabel": "VO2max trend values",
+        "columns": {
+          "day": "Day",
+          "sample": "Sample (ml/kg/min)",
+          "smoothed": "28-day average (ml/kg/min)",
+          "window": "Samples in the average",
+          "method": "Method"
+        },
+        "methods": {
+          "vo2max-acsm-run-hrr": "Run (ACSM, heart rate reserve)",
+          "vo2max-acsm-cycling-5min": "Ride (ACSM, 5 minutes)",
+          "unknown": "Other method"
+        }
+      },
+      "ftp": {
+        "title": "Estimated FTP",
+        "value": "{{value}} W",
+        "best": "Best 20-minute effort: {{watts}} W, on {{date}}",
+        "efforts": "Efforts considered: {{count}} ({{near}} close to the best)",
+        "view": "View activity",
+        "viewLabel": "View activity: best 20-minute effort"
+      },
+      "tdee": {
+        "title": "Daily energy expenditure (TDEE)",
+        "average": "{{kj}} kJ per day ({{kcal}} kcal)",
+        "averageNote": "Average of the days calculated in the period.",
+        "days": "Days calculated: {{calculated}}; days not computable: {{omitted}}",
+        "tableLabel": "Daily TDEE values",
+        "columns": {
+          "day": "Day",
+          "total": "Total (kJ)",
+          "basal": "Basal metabolism (kJ)",
+          "activity": "Activities (kJ)",
+          "confidence": "Confidence"
+        }
+      }
+    },
+    "compare": {
+      "description": "Compare two periods: period A is the base, the difference is B − A and the percentage change is relative to A.",
+      "loading": "Loading the comparison…",
+      "empty": "No activities in either period.",
+      "presets": "Quick comparisons",
+      "preset": {
+        "weeks4": "Last 4 weeks versus the previous 4",
+        "days30": "Last 30 days versus the previous 30",
+        "weeks12": "Last 12 weeks versus the previous 12"
+      },
+      "legendA": "Period A (the base of the comparison)",
+      "legendB": "Period B",
+      "fromA": "From (A)",
+      "toA": "To (A)",
+      "fromB": "From (B)",
+      "toB": "To (B)",
+      "submit": "Compare",
+      "ranges": "Period A ({{a}}) and period B ({{b}})",
+      "periodRange": "{{from}} – {{to}}",
+      "total": "Total",
+      "tableLabel": "Comparison: {{scope}}",
+      "columns": {
+        "measure": "Quantity",
+        "a": "Period A",
+        "b": "Period B",
+        "difference": "Difference",
+        "change": "Change"
+      },
+      "measures": {
+        "distance": "Distance",
+        "movingTime": "Moving time",
+        "elevation": "Elevation gain",
+        "tss": "Load (TSS)"
+      },
+      "direction": {
+        "up": "increase",
+        "down": "decrease",
+        "flat": "unchanged"
+      },
+      "notComputable": "not computable: period A is zero",
+      "notComputableNote": "“—” means the percentage change cannot be computed when period A is zero.",
+      "errors": {
+        "required": "Period {{period}}: enter the date.",
+        "invalidDate": "Period {{period}}: enter a valid date.",
+        "inverted": "Period {{period}}: the start date cannot be after the end date.",
+        "futureFrom": "Period {{period}}: the start date cannot be in the future (today, in UTC).",
+        "future": "Period {{period}}: the end date cannot be in the future (today, in UTC).",
+        "tooLarge": "Period {{period}}: the range is too large, {{max}} days at most."
+      },
+      "explainSubject": "Period comparison"
+    },
+    "explain": {
+      "button": "How it is calculated: {{subject}}",
+      "region": "Explanation: {{subject}}",
+      "method": "Method",
+      "source": "Source",
+      "data": "Data used",
+      "limits": "Limits",
+      "version": "Algorithm version: {{version}}",
+      "genericData": "Other data used, not described",
+      "genericLimit": "Other limit, not described",
+      "methods": {
+        "unknown": {
+          "name": "Unrecognised calculation method",
+          "how": "The method used for this value is not described in this version of the app."
+        },
+        "ctl-atl-ema-1-over-n": {
+          "name": "Exponential moving averages",
+          "how": "Each day's load is the sum of the TSS of that day's activities (UTC). CTL (fitness) and ATL (fatigue) are exponential moving averages of the load with factor 1/N, where N is the number of days in the load constants; TSB (freshness) is CTL minus the previous day's ATL.",
+          "source": "Banister (1991); Coggan, TrainingPeaks and WKO.",
+          "data": "The TSS calculated for each activity, summed by day; days without activities count as 0.",
+          "limit": "TSS depends on the profile thresholds; without power or pace, heart rate is used. With duplicate activities across sources the load counts twice."
+        },
+        "calendar-summaries-utc": {
+          "name": "Sum by calendar period",
+          "how": "The activities in the range are summed by period: Monday-Sunday weeks or calendar months, always in UTC days. Distance, moving time, elevation gain and load (sum of TSS) apply to all activities and, separately, by sport.",
+          "source": "ISO 8601 calendar for weeks.",
+          "data": "Distance, moving time, elevation gain and TSS of each activity; a missing elevation gain counts as 0.",
+          "limit": "Empty periods appear with zeros; the first and last may extend beyond the range and only count activities inside the range."
+        },
+        "period-comparison": {
+          "name": "Comparison between ranges",
+          "how": "For each summary quantity (total and by sport) the values of the two ranges are compared: difference B − A and percentage change relative to A, absent if A is zero.",
+          "source": "Plain difference and percentage change.",
+          "data": "The same distance, moving time, elevation gain and load summaries, calculated for each range.",
+          "limit": "The ranges may overlap; a sport present in only one period counts as 0 in the other."
+        },
+        "best-power-sliding-window": {
+          "name": "Sliding window on power",
+          "how": "For each duration (5 seconds, 1, 5, 20 and 60 minutes) it is the best average power over a continuous stretch of that duration, across all your rides.",
+          "source": "Allen and Coggan, Training and Racing with a Power Meter.",
+          "data": "The power recorded in each activity.",
+          "limit": "The record does not cross pauses, missing or out-of-range values: a sensor dropout breaks the window and can underestimate the record."
+        },
+        "best-time-sliding-window": {
+          "name": "Sliding window on distance",
+          "how": "For each distance it is the best time over a continuous stretch of that length, across all your runs or swims.",
+          "source": "Distance from GPS position with the haversine formula, or from speed.",
+          "data": "Position or speed recorded in each activity, from which the distance is rebuilt.",
+          "limit": "The record does not cross pauses, missing values or position jumps; the rebuilt distance has an error below about 0.5%."
+        },
+        "ftp-95pct-20min": {
+          "name": "FTP from the 20-minute effort",
+          "how": "Estimated FTP is 95% of the best average power over 20 minutes in the last 90 days.",
+          "source": "Allen and Coggan, Training and Racing with a Power Meter.",
+          "data": "The 20-minute power records of your rides.",
+          "limit": "Confidence depends on the number of efforts close to the best and on how recent it is."
+        },
+        "vo2max-trend-sma-28d": {
+          "name": "VO2max trend (ACSM)",
+          "how": "For each activity with the required data a VO2max sample is estimated (running: ACSM pace equation scaled by the percentage of heart rate reserve; cycling: ACSM equation on the best 5-minute effort with body weight). The trend is the 28-day moving average of samples from the same method.",
+          "source": "ACSM, Guidelines for Exercise Testing and Prescription; Swain and Leutholtz (1997).",
+          "data": "Pace and heart rate when running, power and weight when cycling, plus the profile thresholds (maximum and resting heart rate).",
+          "limit": "Running and cycling are not comparable: the average does not mix methods."
+        },
+        "tdee-mifflin-plus-activities": {
+          "name": "Basal metabolism plus activities",
+          "how": "Basal metabolism (Mifflin-St Jeor equation, from the profile in force that day) plus the net energy of the day's activities: cycling from power (24% efficiency), running from pace (Margaria), otherwise from heart rate (Keytel).",
+          "source": "Mifflin et al. (1990); Margaria et al. (1963); Keytel et al. (2005).",
+          "data": "Height, weight, age and sex from the profile (not shown here) and the energy of the day's activities.",
+          "limit": "TDEE is an approximation: without the complete profile the day is not calculated."
+        }
+      },
+      "dataCodes": {
+        "stream": {
+          "power": "The activity's power",
+          "speed": "The activity's speed",
+          "heart-rate": "The activity's heart rate"
+        },
+        "profile": {
+          "weight": "The profile weight",
+          "height": "The profile height",
+          "age": "The age derived from the profile",
+          "sex": "The profile sex",
+          "resting-hr": "The profile resting heart rate",
+          "max-hr": "The profile maximum heart rate"
+        },
+        "keys": {
+          "window": "Effort window: {{value}}",
+          "window-days": "Period considered: {{value}} days",
+          "efforts": "20-minute efforts considered: {{value}}",
+          "near-best": "Efforts close to the best (within 90%): {{value}}",
+          "best-age-days": "Age of the best effort: {{value}} days",
+          "samples": "VO2max samples: {{value}}",
+          "latest-window-samples": "Samples in the latest point's window: {{value}}",
+          "steady-blocks": "Steady-pace blocks: {{value}}",
+          "block-seconds": "Block length: {{value}} s",
+          "efficiency": "Pedalling efficiency: {{value}}",
+          "distance-method": "Distance rebuilt from: {{value}}",
+          "best-effort": "Best effort: {{value}}",
+          "activities": "The day's activities: {{value}}",
+          "bmr": "Basal metabolism: {{value}}"
+        },
+        "tokens": {
+          "20min": "20 minutes",
+          "5min": "5 minutes",
+          "mifflin-st-jeor": "Mifflin-St Jeor",
+          "haversine": "GPS position",
+          "speed-integration": "speed"
+        }
+      },
+      "limitTexts": {
+        "indicative": "Indicative estimate: the values are approximate.",
+        "no-lab-test": "Not medical advice and not a laboratory test.",
+        "no-grade": "Grade is missing: uphill, the running estimate is lower than the real value.",
+        "hr-reserve-scaling": "The percentage of heart rate reserve is assumed equal to that of VO2 reserve.",
+        "maximal-effort-assumed": "The 5-minute effort is assumed maximal: if it is not, VO2max is underestimated.",
+        "beyond-acsm-power-range": "Above 200 W the ACSM equation is an extrapolation.",
+        "20min-may-not-be-maximal": "A 20-minute training effort may not be maximal: the estimate may come out lower than the real FTP.",
+        "efficiency-assumed": "Pedalling efficiency is assumed at 24%, not measured.",
+        "run-cost-flat": "The cost of running does not account for elevation gain.",
+        "keytel-wide-error": "The estimate from heart rate (Keytel) has a wide error, especially at low heart rates.",
+        "mifflin-population-average": "The Mifflin-St Jeor equation is a population average: your real metabolism may differ.",
+        "net-energy-approximation": "The activities' energy is net, above resting metabolism: it is an approximation.",
+        "methods-not-comparable": "The period has samples from different methods, which are not comparable."
+      },
+      "params": {
+        "ctl-days": "CTL constant: {{value}} days",
+        "atl-days": "ATL constant: {{value}} days",
+        "series-start": "The averages start on {{date}}",
+        "period": "Period: {{value}}"
+      },
+      "periodTokens": {
+        "week": "weeks",
+        "month": "months"
+      }
     }
   }
 }

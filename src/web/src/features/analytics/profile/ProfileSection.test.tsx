@@ -58,7 +58,7 @@ function gate() {
 describe('valori correnti e storico', () => {
   it("mostra una scheda per ognuno dei nove tipi, nell'ordine del profilo, con unità e «non impostato»", async () => {
     await mount();
-    const names = screen.getAllByRole('article').map((el) => within(el).getByRole('heading', { level: 3 }).textContent);
+    const names = within(screen.getByRole('region', { name: 'Profilo fisiologico' })).getAllByRole('article').map((el) => within(el).getByRole('heading', { level: 3 }).textContent);
     expect(names.slice(0, 9)).toEqual([
       'Frequenza cardiaca massima',
       'Frequenza cardiaca a riposo',

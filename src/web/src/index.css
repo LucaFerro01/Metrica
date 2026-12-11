@@ -20,6 +20,10 @@
   --accent: #2563eb;
   --accent-foreground: #ffffff;
   --danger: #dc2626;
+  /* Serie dei grafici (contrasto 3:1 o più sullo sfondo): si distinguono anche per tratteggio, non solo per colore. */
+  --chart-1: #2563eb;
+  --chart-2: #b45309;
+  --chart-3: #15803d;
 }
 
 .dark {
@@ -32,6 +36,9 @@
   --accent: #60a5fa;
   --accent-foreground: #0b0b0d;
   --danger: #f87171;
+  --chart-1: #60a5fa;
+  --chart-2: #fbbf24;
+  --chart-3: #4ade80;
 }
 
 /* Espone le variabili come colori di Tailwind: bg-background, bg-surface, text-foreground, text-muted,

@@ -13,6 +13,16 @@ export type ZoneSet = components['schemas']['ZoneSet'];
 export type ZonesResponse = components['schemas']['ZonesResponse'];
 export type LoadSettings = components['schemas']['LoadSettingsResponse'];
 export type ProfileResponse = components['schemas']['ProfileResponse'];
+export type LoadResponse = components['schemas']['LoadResponse'];
+export type SummariesResponse = components['schemas']['SummariesResponse'];
+export type PeriodSummaryEntry = components['schemas']['PeriodSummaryEntry'];
+export type SummaryTotalsEntry = components['schemas']['SummaryTotalsEntry'];
+export type RecordsResponse = components['schemas']['RecordsResponse'];
+export type RecordEntry = components['schemas']['RecordEntry'];
+export type EstimatesResponse = components['schemas']['EstimatesResponse'];
+export type CompareResponse = components['schemas']['CompareResponse'];
+export type TotalsComparisonEntry = components['schemas']['TotalsComparisonEntry'];
+export type MetricComparisonEntry = components['schemas']['MetricComparisonEntry'];
 
 export interface Call {
   method: string;
@@ -182,7 +192,8 @@ function routeOf(call: Call): string {
 }
 
 function profileOf(state: FakeState): ProfileResponse {
-  const today = '2026-12-10';
+  // Il «oggi» del servizio è il giorno UTC corrente: un valore con data di oggi (predefinita nel modulo) è subito in vigore.
+  const today = new Date().toISOString().slice(0, 10);
   return {
     asOf: today,
     kinds: KIND_ORDER.map((kind) => {
@@ -193,6 +204,267 @@ function profileOf(state: FakeState): ProfileResponse {
     pendingProposals: state.proposals.filter((p) => p.status === 'pending') as unknown as ProfileResponse['pendingProposals'],
   };
 }
+
+// ------------------------------------------------------------------ Letture di analisi (curva, riepiloghi, record, stime, confronto)
+
+/** Parametri di query di una chiamata come oggetto semplice (`?from=…&to=…`). */
+export function queryOf(call: Call): Record<string, string> {
+  return Object.fromEntries(new URLSearchParams(call.search));
+}
+
+const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+const utcDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
+const addDays = (iso: string, days: number) => isoDay(new Date(utcDate(iso).getTime() + days * 86_400_000));
+
+/** I giorni di `[from, to]`, estremi inclusi. */
+export function daysBetween(from: string, to: string): string[] {
+  const days: string[] = [];
+  for (let day = from; day <= to; day = addDays(day, 1)) days.push(day);
+  return days;
+}
+
+/**
+ * Curva sintetica: ogni terzo giorno un carico di 60, medie esponenziali con fattore 1/N come il servizio (i valori NON sono quelli
+ * di un utente vero). `seriesStart` è il primo giorno con carico. Per valori esatti, i test passano i propri `days`.
+ */
+export function loadResponse(range: { from: string; to: string }, overrides: Partial<LoadResponse> = {}): LoadResponse {
+  const ctlDays = 42;
+  const atlDays = 7;
+  let ctl = 0;
+  let atl = 0;
+  let seriesStart: string | null = null;
+  const days = daysBetween(range.from, range.to).map((day, index) => {
+    const load = index % 3 === 1 ? 60 : 0;
+    if (load > 0) seriesStart ??= day;
+    const tsb = ctl - atl;
+    ctl += (load - ctl) / ctlDays;
+    atl += (load - atl) / atlDays;
+    return { day, load, ctl, atl, tsb };
+  });
+  return {
+    from: range.from,
+    to: range.to,
+    sport: null,
+    method: 'ctl-atl-ema-1-over-n',
+    ctlDays,
+    atlDays,
+    seriesStart,
+    days,
+    algorithmVersion: 1,
+    recomputing: false,
+    ...overrides,
+  };
+}
+
+export function totals(overrides: Partial<SummaryTotalsEntry> = {}): SummaryTotalsEntry {
+  return { distanceMeters: 0, movingSeconds: 0, elevationGainMeters: 0, tss: 0, activityCount: 0, ...overrides };
+}
+
+const sumTotals = (items: SummaryTotalsEntry[]): SummaryTotalsEntry =>
+  totals({
+    distanceMeters: items.reduce((n, t) => n + t.distanceMeters, 0),
+    movingSeconds: items.reduce((n, t) => n + t.movingSeconds, 0),
+    elevationGainMeters: items.reduce((n, t) => n + t.elevationGainMeters, 0),
+    tss: items.reduce((n, t) => n + t.tss, 0),
+    activityCount: items.reduce((n, t) => n + t.activityCount, 0),
+  });
+
+/** Riepiloghi sintetici: tutti i periodi che intersecano `[from, to]`, ciascuno con una corsa e una uscita in bici. */
+export function summariesResponse(
+  period: 'week' | 'month',
+  range: { from: string; to: string },
+  overrides: Partial<SummariesResponse> = {},
+): SummariesResponse {
+  const periods: PeriodSummaryEntry[] = [];
+  const first = utcDate(range.from);
+  let start: string;
+  if (period === 'week') start = addDays(range.from, -((first.getUTCDay() + 6) % 7));
+  else start = `${range.from.slice(0, 8)}01`;
+  for (let index = 0; start <= range.to; index += 1) {
+    let end: string;
+    let next: string;
+    if (period === 'week') {
+      end = addDays(start, 6);
+      next = addDays(start, 7);
+    } else {
+      const date = utcDate(start);
+      next = isoDay(new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)));
+      end = addDays(next, -1);
+    }
+    const run = totals({ distanceMeters: 10_000 + index * 500, movingSeconds: 3000 + index * 60, elevationGainMeters: 50, tss: 60 + index, activityCount: 1 });
+    const ride = totals({ distanceMeters: 40_000, movingSeconds: 5400, elevationGainMeters: 300, tss: 80, activityCount: 1 });
+    periods.push({
+      start,
+      end,
+      total: sumTotals([run, ride]),
+      bySport: [
+        { sport: 'run', totals: run },
+        { sport: 'ride', totals: ride },
+      ],
+    });
+    start = next;
+  }
+  const run = sumTotals(periods.map((p) => p.bySport[0]!.totals));
+  const ride = sumTotals(periods.map((p) => p.bySport[1]!.totals));
+  return {
+    period,
+    from: range.from,
+    to: range.to,
+    method: 'calendar-summaries-utc',
+    periods,
+    total: sumTotals([run, ride]),
+    bySport: [
+      { sport: 'run', totals: run },
+      { sport: 'ride', totals: ride },
+    ],
+    algorithmVersion: 1,
+    recomputing: false,
+    ...overrides,
+  };
+}
+
+const RECORD_WINDOWS: [sport: string, kind: string, key: string, unit: string][] = [
+  ['run', 'time', '1km', 's'],
+  ['run', 'time', '5km', 's'],
+  ['run', 'time', '10km', 's'],
+  ['run', 'time', 'half', 's'],
+  ['run', 'time', 'marathon', 's'],
+  ['ride', 'power', '5s', 'W'],
+  ['ride', 'power', '1min', 'W'],
+  ['ride', 'power', '5min', 'W'],
+  ['ride', 'power', '20min', 'W'],
+  ['ride', 'power', '60min', 'W'],
+  ['swim', 'time', '100m', 's'],
+  ['swim', 'time', '400m', 's'],
+  ['swim', 'time', '1500m', 's'],
+];
+
+/** Le 13 voci dei record; `values` associa `sport:finestra` a `[valore, giorno, id attività]`, le altre sono assenti. */
+export function recordsResponse(
+  values: Record<string, [value: number, day: string, activityId: string]> = {},
+  overrides: Partial<RecordsResponse> = {},
+): RecordsResponse {
+  return {
+    items: RECORD_WINDOWS.map(([sport, kind, windowKey, unit]) => {
+      const found = values[`${sport}:${windowKey}`];
+      return {
+        sport: sport as RecordEntry['sport'],
+        kind,
+        windowKey,
+        unit,
+        value: found?.[0] ?? null,
+        activityId: found?.[2] ?? null,
+        day: found?.[1] ?? null,
+        omittedReason: found ? null : 'insufficient-data',
+      };
+    }),
+    algorithmVersion: 1,
+    recomputing: false,
+    ...overrides,
+  };
+}
+
+export const DEFAULT_RECORDS: Record<string, [number, string, string]> = {
+  'run:1km': [215, '2026-10-04', uuid(501)],
+  'run:5km': [1180, '2026-10-04', uuid(501)],
+  'ride:5s': [910, '2026-09-12', uuid(502)],
+  'ride:20min': [301, '2026-11-02', uuid(503)],
+};
+
+/** Stime sintetiche complete (FTP, VO2max con tre punti e TDEE di due giorni); i test sostituiscono le parti che li riguardano. */
+export function estimatesResponse(range: { from: string; to: string }, overrides: Partial<EstimatesResponse> = {}): EstimatesResponse {
+  return {
+    from: range.from,
+    to: range.to,
+    vo2max: {
+      method: 'vo2max-trend-sma-28d',
+      unit: 'ml/kg/min',
+      indicative: true,
+      omittedReason: null,
+      latest: 52.3,
+      confidence: 'medium',
+      points: [
+        { day: addDays(range.to, -10), value: 51.2, method: 'vo2max-acsm-run-hrr', smoothed: 51.2, windowCount: 1 },
+        { day: addDays(range.to, -5), value: 53.1, method: 'vo2max-acsm-run-hrr', smoothed: 52.15, windowCount: 2 },
+        { day: addDays(range.to, -1), value: 52.6, method: 'vo2max-acsm-run-hrr', smoothed: 52.3, windowCount: 3 },
+      ],
+      dataUsed: ['samples=3', 'window-days=28', 'latest-window-samples=3'],
+      limits: ['indicative', 'no-lab-test', 'no-grade', 'hr-reserve-scaling'],
+      algorithmVersion: 1,
+    },
+    ftp: {
+      method: 'ftp-95pct-20min',
+      unit: 'W',
+      indicative: true,
+      omittedReason: null,
+      watts: 286,
+      best20MinWatts: 301,
+      sourceActivityId: uuid(503),
+      sourceDay: '2026-11-02',
+      effortCount: 4,
+      nearBestCount: 3,
+      confidence: 'high',
+      dataUsed: ['window=20min', 'window-days=90', 'efforts=4', 'near-best=3', 'best-age-days=12'],
+      limits: ['indicative', '20min-may-not-be-maximal', 'no-lab-test'],
+      algorithmVersion: 1,
+    },
+    tdee: {
+      method: 'tdee-mifflin-plus-activities',
+      unit: 'kJ',
+      indicative: true,
+      omittedReason: null,
+      omittedDays: 1,
+      days: [
+        { day: addDays(range.to, -2), totalKj: 9000, basalKj: 7500, activityKj: 1500, confidence: 'medium', dataUsed: ['bmr=mifflin-st-jeor', 'activities=1'], limits: ['indicative', 'mifflin-population-average', 'net-energy-approximation'] },
+        { day: addDays(range.to, -1), totalKj: 8000, basalKj: 7500, activityKj: 500, confidence: 'low', dataUsed: ['bmr=mifflin-st-jeor', 'activities=1'], limits: ['indicative', 'keytel-wide-error', 'net-energy-approximation'] },
+      ],
+      algorithmVersion: 1,
+    },
+    algorithmVersion: 1,
+    recomputing: false,
+    ...overrides,
+  };
+}
+
+export function metricComparison(a: number, b: number): MetricComparisonEntry {
+  return { a, b, difference: b - a, percentChange: a === 0 ? null : ((b - a) / a) * 100 };
+}
+
+export function totalsComparison(a: SummaryTotalsEntry, b: SummaryTotalsEntry): TotalsComparisonEntry {
+  return {
+    distance: metricComparison(a.distanceMeters, b.distanceMeters),
+    movingTime: metricComparison(a.movingSeconds, b.movingSeconds),
+    elevation: metricComparison(a.elevationGainMeters, b.elevationGainMeters),
+    tss: metricComparison(a.tss, b.tss),
+  };
+}
+
+export function compareResponse(
+  a: { from: string; to: string },
+  b: { from: string; to: string },
+  overrides: Partial<CompareResponse> = {},
+): CompareResponse {
+  const aRun = totals({ distanceMeters: 40_000, movingSeconds: 14_400, elevationGainMeters: 0, tss: 200, activityCount: 4 });
+  const bRun = totals({ distanceMeters: 50_000, movingSeconds: 16_200, elevationGainMeters: 120, tss: 250, activityCount: 5 });
+  const bSwim = totals({ distanceMeters: 2000, movingSeconds: 2400, elevationGainMeters: 0, tss: 30, activityCount: 1 });
+  return {
+    a,
+    b,
+    method: 'period-comparison',
+    total: totalsComparison(aRun, sumTotals([bRun, bSwim])),
+    bySport: [
+      { sport: 'run', comparison: totalsComparison(aRun, bRun) },
+      { sport: 'swim', comparison: totalsComparison(totals(), bSwim) },
+    ],
+    algorithmVersion: 1,
+    recomputing: false,
+    ...overrides,
+  };
+}
+
+/** Il giorno UTC corrente: gli intervalli predefiniti delle sezioni sono relativi a oggi. */
+export const todayUtc = () => isoDay(new Date());
+export { addDays as addDaysIso };
 
 const defaultHandlers: Record<string, Handler> = {
   'GET /profile': (_call, state) => json(profileOf(state)),
@@ -255,6 +527,30 @@ const defaultHandlers: Record<string, Handler> = {
     return json(state.load);
   },
   'GET /status': (_call, state) => json(state.status),
+  'GET /load': (call) => {
+    const { from = todayUtc(), to = todayUtc() } = queryOf(call);
+    return json(loadResponse({ from, to }));
+  },
+  'GET /summaries': (call) => {
+    const { period = 'week', from = todayUtc(), to = todayUtc() } = queryOf(call);
+    return json(summariesResponse(period === 'month' ? 'month' : 'week', { from, to }));
+  },
+  'GET /records': () => json(recordsResponse(DEFAULT_RECORDS)),
+  'GET /estimates': (call) => {
+    const today = todayUtc();
+    const { from = addDays(today, -29), to = today } = queryOf(call);
+    return json(estimatesResponse({ from, to }));
+  },
+  'GET /compare': (call) => {
+    const q = queryOf(call);
+    const today = todayUtc();
+    return json(
+      compareResponse(
+        { from: q.aFrom ?? today, to: q.aTo ?? today },
+        { from: q.bFrom ?? today, to: q.bTo ?? today },
+      ),
+    );
+  },
 };
 
 export interface StubOptions {

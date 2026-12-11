@@ -1,6 +1,11 @@
 import type { ComponentType } from 'react';
+import { CompareSection } from '../compare/CompareSection';
+import { EstimatesSection } from '../estimates/EstimatesSection';
+import { FitnessSection } from '../fitness/FitnessSection';
 import { LoadSettingsSection } from '../load/LoadSettingsSection';
 import { ProfileSection } from '../profile/ProfileSection';
+import { RecordsSection } from '../records/RecordsSection';
+import { SummariesSection } from '../summaries/SummariesSection';
 import { ZonesSection } from '../zones/ZonesSection';
 
 /** Una sezione della pagina Analisi: un componente senza proprietà che mostra una regione (`AnalysisSection`). */
@@ -17,6 +22,11 @@ export interface AnalysisSectionDefinition {
  * record, stime, confronto) vanno prima del profilo; le impostazioni (profilo, zone, costanti) restano in fondo.
  */
 export const analysisSections: readonly AnalysisSectionDefinition[] = [
+  { id: 'fitness', Component: FitnessSection },
+  { id: 'summaries', Component: SummariesSection },
+  { id: 'records', Component: RecordsSection },
+  { id: 'estimates', Component: EstimatesSection },
+  { id: 'compare', Component: CompareSection },
   { id: 'profile', Component: ProfileSection },
   { id: 'zones', Component: ZonesSection },
   { id: 'load', Component: LoadSettingsSection },

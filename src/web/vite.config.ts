@@ -23,6 +23,8 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}'],
     // I test end-to-end (Playwright) hanno un proprio runner: Vitest non deve raccoglierli.
     exclude: [...configDefaults.exclude, 'tests/e2e/**'],
+    // La pagina Analisi monta otto sezioni con i loro grafici: sotto carico (file in parallelo) 5 s di default non bastano.
+    testTimeout: 20_000,
     unstubEnvs: true,
     unstubGlobals: true,
     restoreMocks: true,

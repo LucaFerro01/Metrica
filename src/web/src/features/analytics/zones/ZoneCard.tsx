@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/shared/ui';
@@ -174,7 +175,7 @@ export function ZoneCard({ metric, set }: ZoneCardProps) {
   );
 }
 
-function zoneName(metric: ZoneMetric, number: number, t: ReturnType<typeof useTranslation>['t']): string {
+function zoneName(metric: ZoneMetric, number: number, t: TFunction): string {
   const names: Record<ZoneMetric, Record<number, string>> = {
     hr: {
       1: t('analytics.zones.names.hr.1'),

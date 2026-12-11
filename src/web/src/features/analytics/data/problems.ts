@@ -6,12 +6,16 @@ export const PROBLEM_CODES = [
   'validation-failed',
   'invalid-body',
   'invalid-query',
+  'invalid-range',
+  'range-too-large',
+  'invalid-constant',
   'profile-value-not-found',
   'proposal-not-found',
   'proposal-not-pending',
   'proposal-value-invalid',
   'profile-value-limit',
   'hr-rest-not-below-hr-max',
+  'invalid-input',
   'internal-error',
 ] as const;
 
