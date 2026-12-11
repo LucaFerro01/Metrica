@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { i18n } from '@/shared/i18n';
@@ -30,7 +30,14 @@ async function mount(...args: Parameters<typeof mountActivityDetail>) {
   return view;
 }
 
-const region = () => screen.findByRole('region', { name: 'Zone e carico' });
+// La sezione si carica a richiesta (chunk lazy): `rawRegion` aspetta che compaia (con il suo stato di caricamento), `region`
+// anche che le metriche abbiano risposto (caricamento finito), come serve alle verifiche sui dati.
+const rawRegion = () => screen.findByRole('region', { name: 'Zone e carico' });
+const region = async () => {
+  const section = await rawRegion();
+  await waitFor(() => expect(within(section).queryByText('Caricamento delle metriche…')).not.toBeInTheDocument());
+  return section;
+};
 
 /** Il valore sotto un'etichetta (`dt` → `dd` successivo) dentro la regione. */
 function stat(container: HTMLElement, label: string): HTMLElement {
@@ -392,7 +399,7 @@ describe('stati', () => {
         },
       },
     });
-    const section = await region();
+    const section = await rawRegion();
     const loading = within(section).getByText('Caricamento delle metriche…');
     expect(loading.closest('[role="status"]')).toHaveAttribute('aria-live', 'polite');
     gate.resolve();

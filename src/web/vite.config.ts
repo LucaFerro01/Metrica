@@ -17,6 +17,17 @@ export default defineConfig({
     strictPort: true,
     proxy: { '/api': GATEWAY },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        // Le librerie condivise (React, router, query, i18next, icone) in un chunk proprio: il codice dell'app e le librerie
+        // si scaricano e si mettono in cache separatamente. Recharts resta fuori: si carica solo con i grafici.
+        codeSplitting: {
+          groups: [{ name: 'vendor', test: /node_modules[\\/](?:react|react-dom|scheduler|@tanstack|i18next|react-i18next|lucide-react)[\\/]/ }],
+        },
+      },
+    },
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

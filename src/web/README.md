@@ -2,7 +2,7 @@
 
 Frontend dell'applicazione: **React 19 + TypeScript (strict) + Vite**, con Tailwind CSS 4, TanStack Router e Query, `openapi-fetch` con tipi generati, `i18next`, `lucide-react`. Un'unica app responsiva con due layout (telefono sotto 768 px, desktop da 768 px), predisposta per un guscio nativo Capacitor che si aggiunge dopo lo scheletro (T21); nessuna PWA né service worker (DEC-015, DEC-016).
 
-- **Stato:** scaffold (T16), pagina Carica (T17) ed elenco e dettaglio delle attività con righe «in elaborazione» (T18): lo scheletro del web è completo, vedi le sezioni sotto. Gli altri ambiti (analisi, pianificazione, profilo, accesso) non esistono ancora.
+- **Stato:** scaffold (T16), pagina Carica (T17) ed elenco e dettaglio delle attività con righe «in elaborazione» (T18): lo scheletro del web è completo, vedi le sezioni sotto. Poi accesso e Profilo (feature `identity`), sincronizzazione Strava e la pagina **Analisi** con le zone e il carico nel dettaglio attività (feature `analytics`, T17-T19). Pianificazione e mappe non esistono ancora.
 - **Prerequisiti:** Node 22 o più recente, pnpm 12 (`packageManager` è fissato in `package.json`).
 - **Dialoga solo con il gateway** (`/api`, inoltrato dal dev server a `http://127.0.0.1:5080`).
 
@@ -130,7 +130,7 @@ Pagina `/analisi` (voce di navigazione «Analisi»), client `analyticsClient` co
 - **Unità:** ritmo di soglia e CSS sono in m/s nell'API e così si inseriscono; il web mostra la conversione leggibile (min/km, min/100 m) come aiuto, senza cambiare l'API. I limiti delle zone di ritmo si scrivono `m:ss` e si inviano in secondi. La data predefinita «in vigore dal» è oggi in UTC (il giorno del servizio).
 - **Errori:** i testi vengono sempre dai codici (`type` del problema e `errors[].type`), mai da `title`/`detail` del server e mai con il valore inserito.
 - **Privacy:** nessun dato di salute in `localStorage`/`sessionStorage`, indirizzo, query string o console (test in `features/analytics/privacy.test.tsx`, compresa una scansione dei sorgenti).
-- **Test:** Vitest con `src/test/fakeAnalyticsApi.ts` (API in memoria) e `mountAnalysis.ts`; Playwright in `tests/e2e/analytics.spec.ts` (375 e 1280 px, italiano e inglese, API intercettata). Recharts è già tra le dipendenze (DEC-013) ma non è ancora usato: servirà ai grafici.
+- **Test:** Vitest con `src/test/fakeAnalyticsApi.ts` (API in memoria) e `mountAnalysis.ts`; Playwright in `tests/e2e/analytics.spec.ts` (375 e 1280 px, italiano e inglese, API intercettata). I grafici (curva CTL/ATL/TSB, riepiloghi, tendenze) usano Recharts (DEC-013) in componenti `lazy`, ognuno con una tabella accessibile equivalente; le altre specifiche sono `analytics-readings.spec.ts` (curva, riepiloghi, record, stime, confronto) e `analytics-activity.spec.ts` (zone e carico nel dettaglio). Pagina e sezione di Analisi si caricano a richiesta (`src/app/analyticsLoader.ts`, `lazyAnalytics.tsx`): `vite build` non dà più l'avviso sulla dimensione dei chunk (`index-*.js` 163 kB, `vendor-*.js` 395 kB, `analytics-*.js` 93 kB); vedi `ARCHITECTURE/04-frontend.md` (*Prestazioni*).
 
 ## Formattazione
 

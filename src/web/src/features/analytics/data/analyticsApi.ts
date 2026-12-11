@@ -12,11 +12,7 @@ import type { ZoneMetric } from './zoneRules';
 export type ProfileResponse = components['schemas']['ProfileResponse'];
 export type ProfileKindState = components['schemas']['ProfileKindState'];
 export type ProfileValueEntry = components['schemas']['ProfileValueEntry'];
-/**
- * Il generatore tipa `explanation` (un oggetto libero chiave-valore) come `Record<string, never>`: qui lo si riporta a `unknown`,
- * che obbliga a controllare ogni valore prima di mostrarlo.
- */
-export type ProposalEntry = Omit<components['schemas']['ProposalEntry'], 'explanation'> & { explanation: Record<string, unknown> };
+export type ProposalEntry = components['schemas']['ProposalEntry'];
 export type ZonesResponse = components['schemas']['ZonesResponse'];
 export type ZoneSet = components['schemas']['ZoneSet'];
 export type ZoneBandEntry = components['schemas']['ZoneBandEntry'];

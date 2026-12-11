@@ -569,7 +569,9 @@ export interface components {
             value: number;
             confidence: string;
             status: string;
-            explanation: Record<string, never>;
+            explanation: {
+                [key: string]: number | string;
+            };
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

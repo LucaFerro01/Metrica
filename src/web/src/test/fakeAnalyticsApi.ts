@@ -7,8 +7,7 @@ import type { components } from '@/shared/api/analytics';
 // per provare che il web non li mostra mai.
 
 export type ProfileValueEntry = components['schemas']['ProfileValueEntry'];
-// Il generatore tipa `explanation` come `Record<string, never>`: qui è un oggetto libero.
-export type ProposalEntry = Omit<components['schemas']['ProposalEntry'], 'explanation'> & { explanation: Record<string, unknown> };
+export type ProposalEntry = components['schemas']['ProposalEntry'];
 export type ZoneSet = components['schemas']['ZoneSet'];
 export type ZonesResponse = components['schemas']['ZonesResponse'];
 export type LoadSettings = components['schemas']['LoadSettingsResponse'];

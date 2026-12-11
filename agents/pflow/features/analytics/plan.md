@@ -593,7 +593,7 @@ Recorded in `decisions.md`. Le decisioni vincolanti sono citate dai task.
 
 ### T20: verifica finale, ADR e documentazione
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-030, REQ-031; DEC-014
 **Depends on:** T16, T18, T19
 **Tier:** standard — verifica complessiva e allineamento documentale.

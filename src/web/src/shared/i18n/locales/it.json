@@ -334,6 +334,7 @@
     },
     "recomputing": "Dati in aggiornamento: i risultati si stanno ricalcolando e possono cambiare tra poco.",
     "loading": "Caricamento…",
+    "pageLoading": "Caricamento dell'analisi…",
     "errors": {
       "network": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
       "server": "Il servizio non risponde in questo momento. Riprova tra poco.",

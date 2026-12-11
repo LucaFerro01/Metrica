@@ -9,7 +9,7 @@ namespace Metrica.Analytics;
 /// Completa il documento OpenAPI per il client generato: le date dei parametri di query (<c>on</c>, <c>from</c>, <c>to</c>, <c>aFrom</c>, ...:
 /// gli handler le leggono come testo per rispondere con i propri errori) con il formato <c>date</c> e l'obbligatorieta' dove la richiesta la esige,
 /// le enumerazioni di <c>period</c> e <c>sport</c>, l'elenco delle metriche nel parametro di percorso <c>metric</c> e il tipo del campo
-/// <c>value</c> della richiesta di scrittura del profilo (numero o stringa). Nessun esempio: il documento descrive la forma, mai dati del profilo.
+/// <c>value</c> della richiesta di scrittura del profilo (numero o stringa) e dei valori della spiegazione di una proposta (numero o stringa). Nessun esempio: il documento descrive la forma, mai dati del profilo.
 /// </summary>
 public static class AnalyticsApiDocument
 {
@@ -38,6 +38,19 @@ public static class AnalyticsApiDocument
                     new OpenApiSchema { Type = JsonSchemaType.Number },
                     new OpenApiSchema { Type = JsonSchemaType.String },
                 ];
+            }
+
+            // La spiegazione di una proposta e' un oggetto libero di codici: ogni valore e' un numero o un testo.
+            if (context.JsonPropertyInfo?.DeclaringType == typeof(ProposalEntry) && context.JsonPropertyInfo.Name == "explanation")
+            {
+                schema.AdditionalProperties = new OpenApiSchema
+                {
+                    OneOf =
+                    [
+                        new OpenApiSchema { Type = JsonSchemaType.Number },
+                        new OpenApiSchema { Type = JsonSchemaType.String },
+                    ],
+                };
             }
 
             return Task.CompletedTask;

@@ -2,7 +2,7 @@
 
 Come avviare Metrica sul proprio computer, provarlo a mano, eseguire i test e risolvere i problemi più comuni. Il comando di avvio è uno solo per sistema operativo: gli script `scripts/dev.ps1` (Windows) e `scripts/dev.sh` (Linux, macOS, Git Bash) hanno le stesse opzioni e gli stessi messaggi.
 
-> **Stato:** scheletro del sistema con accesso e sincronizzazione Strava. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente (con la fonte e, per Strava, i segmenti) e, **solo se la accendi** (`Sync__Enabled=true`, vedi *Webhook di Strava*), la sincronizzazione delle attività da Strava: storico di 12 mesi, webhook, stato nel Profilo. Mancano ancora analisi, pianificazione e Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
+> **Stato:** scheletro del sistema con accesso e sincronizzazione Strava. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente (con la fonte e, per Strava, i segmenti) e, **solo se la accendi** (`Sync__Enabled=true`, vedi *Webhook di Strava*), la sincronizzazione delle attività da Strava: storico di 12 mesi, webhook, stato nel Profilo. Con i servizi `activities` e `analytics` c'è anche la pagina **Analisi** (profilo fisiologico, zone, carico, forma, record, stime; vedi *Provare l'analisi*). Mancano ancora pianificazione e Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
 
 ## Prerequisiti
 
@@ -111,7 +111,7 @@ curl.exe http://localhost:5173/api/identity/external/providers    # {"strava":fa
 | `identity` | http://127.0.0.1:5083 | solo `127.0.0.1`. Utenti, accesso, token, Strava; il browser lo vede come `/api/identity` sull'origine del web. |
 | `ingestion` | http://127.0.0.1:5081 | solo `127.0.0.1` |
 | `activities` | http://127.0.0.1:5082 | solo `127.0.0.1` |
-| `analytics` | http://127.0.0.1:5084 | solo `127.0.0.1`. Scheletro: per ora solo health e OpenAPI, nessun endpoint di dominio (risponde 404 con un token valido, 401 senza token o con un'altra audience). |
+| `analytics` | http://127.0.0.1:5084 | solo `127.0.0.1`. API di profilo, zone, metriche e letture (dietro il gateway: `/api/analytics`); consuma gli eventi di `activities`. 401 senza token o con un'altra audience, 404 per un percorso che non esiste. |
 | PostgreSQL | `127.0.0.1:5432` (database `metrica`, uno schema e un ruolo per servizio) | solo `127.0.0.1` (compose) |
 | NATS | `nats://127.0.0.1:4222`, monitoraggio http://127.0.0.1:8222 (`/healthz`) | solo `127.0.0.1` (compose) |
 
@@ -238,7 +238,24 @@ $env:Dev__UserId = '00000000-0000-4000-8000-000000000001'   # PowerShell; poi sc
 Dev__UserId=00000000-0000-4000-8000-000000000001 bash scripts/dev.sh    # bash
 ```
 
-Con `Dev:UserId` impostato `ingestion` e `activities` autenticano **ogni** richiesta come quell'utente, senza token: vale quindi se chiami i servizi direttamente (`curl http://127.0.0.1:5082/activities`, `curl -F "file=@percorso/del/file.gpx" http://127.0.0.1:5081/uploads`). Il **gateway e il web continuano a chiedere la sessione**: dal web serve comunque l'accesso. Ricordati di togliere la variabile (`Remove-Item Env:Dev__UserId`, o riapri il terminale): resta attiva nella sessione e, chiunque raggiunga quelle porte dalla tua macchina, agisce come quell'utente. Fuori da `Development` `Dev:UserId` viene ignorato del tutto e la richiesta senza token riceve 401.
+Con `Dev:UserId` impostato `ingestion`, `activities` e `analytics` autenticano **ogni** richiesta come quell'utente, senza token: vale quindi se chiami i servizi direttamente (`curl http://127.0.0.1:5082/activities`, `curl -F "file=@percorso/del/file.gpx" http://127.0.0.1:5081/uploads`). Il **gateway e il web continuano a chiedere la sessione**: dal web serve comunque l'accesso. Ricordati di togliere la variabile (`Remove-Item Env:Dev__UserId`, o riapri il terminale): resta attiva nella sessione e, chiunque raggiunga quelle porte dalla tua macchina, agisce come quell'utente. Fuori da `Development` `Dev:UserId` viene ignorato del tutto e la richiesta senza token riceve 401.
+
+## Provare l'analisi
+
+1. **Nuovo accesso.** Il gateway chiede ora anche lo scope `analytics`: una sessione aperta prima dell'aggiornamento non lo ha. Esci e accedi di nuovo (o riavvia tutto con lo script), altrimenti la pagina Analisi risponde 401.
+2. Apri **Analisi** e inserisci il profilo (FC massima e a riposo, FTP, soglia di ritmo, CSS, peso, altezza, data di nascita, sesso). Senza i valori necessari le metriche sono omesse e il motivo è scritto (per esempio `missing-threshold`). Ogni modifica di un valore (salvo l'altezza) avvia un **ricalcolo** in background dello storico (`Recompute:*`, acceso di default); finché dura, la pagina mostra che i numeri stanno cambiando.
+3. Le attività caricate da ora in poi arrivano da sole ad `analytics`. Per quelle **già presenti** prima della feature serve la **ripubblicazione dello storico** da parte di `activities`, spenta di default: avvia il servizio con `Republish__Enabled=true` (il giro è `Republish__Round`, intero da 1; per ripetere la ripubblicazione dopo averla fatta aumentalo; `Republish__BatchSize` e `Republish__MaxBatchBytes` regolano il lotto, quest'ultimo deve essere almeno quanto la più grande attività), poi togli la variabile e riavvia.
+
+```powershell
+$env:Republish__Enabled = 'true'; $env:Republish__Round = '1'; scripts\dev.ps1     # PowerShell
+Remove-Item Env:Republish__Enabled; Remove-Item Env:Republish__Round               # poi, dopo il giro
+```
+
+```bash
+Republish__Enabled=true Republish__Round=1 bash scripts/dev.sh    # bash
+```
+
+Il lavoro e i limiti sono descritti nel [README di `activities`](../src/services/activities/README.md) e in [ADR 0011](../ARCHITECTURE/adr/0011-analisi-e-metriche.md).
 
 ## Test
 
@@ -285,7 +302,7 @@ Attenzione: **ogni esecuzione aggiunge tre attività al database di sviluppo** (
 
 ## Rigenerare i tipi dell'API
 
-I tipi TypeScript del web sono generati dai documenti OpenAPI dei servizi e sono committati. Dopo aver cambiato le API, con `ingestion`, `activities` e `identity` avviati in `Development` (basta lo script):
+I tipi TypeScript del web sono generati dai documenti OpenAPI dei servizi e sono committati. Dopo aver cambiato le API, con `ingestion`, `activities`, `analytics` e `identity` avviati in `Development` (basta lo script, che li avvia tutti e cinque con il gateway):
 
 ```bash
 pnpm -C src/web gen:api

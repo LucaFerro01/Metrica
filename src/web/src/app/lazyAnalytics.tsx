@@ -1,0 +1,56 @@
+import { Component, lazy, Suspense, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+import { LoaderCircle } from 'lucide-react';
+import { loadAnalytics } from './analyticsLoader';
+
+// Il codice della feature `analytics` (tranne i grafici, già a parte) resta fuori dal grafo iniziale: si scarica quando
+// serve, dalla pagina Analisi o dal dettaglio di un'attività. Il barrel `@/features/analytics` si importa SOLO in `analyticsLoader.ts` e in modo
+// dinamico: un import statico da qualunque altro punto riporterebbe tutta la feature nel chunk indice.
+
+const LazyActivityMetricsSection = lazy(() => loadAnalytics().then((m) => ({ default: m.ActivityMetricsSection })));
+
+/** Stato di caricamento annunciato agli screen reader, nello stesso stile degli altri stati di caricamento. */
+function LoadingFallback({ labelKey }: { labelKey: 'analytics.pageLoading' | 'analytics.activity.loading' }) {
+  const { t } = useTranslation();
+  return (
+    <div role="status" aria-live="polite" className="flex items-center gap-3 py-8 text-muted">
+      <LoaderCircle aria-hidden="true" className="size-5 shrink-0 animate-spin motion-reduce:animate-none" />
+      <span>{t(labelKey)}</span>
+    </div>
+  );
+}
+
+export function AnalisiPageFallback() {
+  return <LoadingFallback labelKey="analytics.pageLoading" />;
+}
+
+/** Se il chunk non si carica, la sezione (opzionale) mostra un avviso al suo posto e il resto del dettaglio resta intatto. */
+class SectionBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+function SectionLoadError() {
+  const { t } = useTranslation();
+  return (
+    <p role="alert" className="mt-8 text-muted">
+      {t('errors.route.description')}
+    </p>
+  );
+}
+
+/** «Zone e carico» caricata a richiesta: stessa firma di `ActivityMetricsSection`, da passare come `metricsSection`. */
+export function ActivityMetricsSectionLazy({ activityId }: { activityId: string }) {
+  return (
+    <SectionBoundary fallback={<SectionLoadError />}>
+      <Suspense fallback={<LoadingFallback labelKey="analytics.activity.loading" />}>
+        <LazyActivityMetricsSection activityId={activityId} />
+      </Suspense>
+    </SectionBoundary>
+  );
+}

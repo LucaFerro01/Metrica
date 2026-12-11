@@ -178,6 +178,17 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db, NatsFixture nat
     }
 
     [Fact]
+    public async Task ProposalExplanation_IsAnObjectWhoseValuesAreNumbersOrStrings()
+    {
+        var (root, _) = await LoadAsync();
+        var explanation = root.GetProperty("components").GetProperty("schemas").GetProperty("ProposalEntry").GetProperty("properties").GetProperty("explanation");
+
+        Assert.Equal(["object"], TypeNames(explanation));
+        var values = explanation.GetProperty("additionalProperties");
+        Assert.Equal(["number", "string"], values.GetProperty("oneOf").EnumerateArray().Select(o => TypeNames(o).Single()).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Parameters_AreTyped_AndNoOperationTakesAUserIdentity()
     {
         var (root, raw) = await LoadAsync();
