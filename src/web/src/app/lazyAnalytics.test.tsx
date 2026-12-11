@@ -1,4 +1,5 @@
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { activityId, jsonResponse, listBody, makeDetail, stubActivitiesApi } from '@/test/fakeActivitiesApi';
 import { installFakeMatchMedia } from '@/test/matchMedia';
@@ -22,6 +23,8 @@ vi.mock('./analyticsLoader', async (importOriginal) => {
     },
   };
 });
+
+import { SectionBoundary } from './lazyAnalytics';
 
 const ID = activityId(7);
 let disposeTheme: (() => void) | undefined;
@@ -70,6 +73,16 @@ describe('caricamento a richiesta di analytics', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Non è stato possibile completare l\'operazione');
     expect(screen.getByText('Distanza', { selector: 'dt' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Zone e carico' })).not.toBeInTheDocument();
+    // React.lazy conserva il rifiuto: l'avviso offre di ricaricare la pagina.
+    const reload = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, reload } });
+    try {
+      await userEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Ricarica la pagina' }));
+      expect(reload).toHaveBeenCalledOnce();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
   });
 
   it('se il chunk della pagina Analisi non si carica, mostra l\'errore di rotta dentro il guscio, con la navigazione', async () => {
@@ -79,5 +92,37 @@ describe('caricamento a richiesta di analytics', () => {
     expect(alert).toHaveTextContent('Non è stato possibile completare l\'operazione');
     expect(screen.getByRole('heading', { level: 1, name: 'Qualcosa è andato storto' })).toBeInTheDocument();
     expect(within(screen.getByRole('navigation', { name: 'Barra laterale' })).getByRole('link', { name: 'Attività' })).toBeInTheDocument();
+  });
+});
+
+describe('SectionBoundary', () => {
+  function Boom(): never {
+    throw new Error('rotto');
+  }
+
+  it('si azzera al cambio di attività: l\'errore di una non resta sulla successiva', () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { rerender } = render(
+        <SectionBoundary resetKey="a" fallback={<p>avviso</p>}>
+          <Boom />
+        </SectionBoundary>,
+      );
+      expect(screen.getByText('avviso')).toBeInTheDocument();
+      rerender(
+        <SectionBoundary resetKey="a" fallback={<p>avviso</p>}>
+          <p>sezione</p>
+        </SectionBoundary>,
+      );
+      expect(screen.getByText('avviso')).toBeInTheDocument();
+      rerender(
+        <SectionBoundary resetKey="b" fallback={<p>avviso</p>}>
+          <p>sezione</p>
+        </SectionBoundary>,
+      );
+      expect(screen.getByText('sezione')).toBeInTheDocument();
+    } finally {
+      quiet.mockRestore();
+    }
   });
 });

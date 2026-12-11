@@ -107,10 +107,20 @@ internal sealed class EstimatesReadService(AnalyticsDbContext db, IRecomputeStat
         var days = new List<TdeeDayEntry>();
         string? firstReason = null;
         var omitted = 0;
+        var changeDates = values.Select(v => v.ValidFrom).Distinct().Order().ToList();
+        ProfileInForce? profile = null;
+        var nextChange = DateOnly.MinValue;
         for (var day = from; day <= to; day = day.AddDays(1))
         {
             // Il profilo in vigore quel giorno (DEC-015): altezza, peso, eta' e sesso restano nel calcolo, mai nella risposta.
-            var profile = ProfileInForce.Resolve(values, day);
+            // Si risolve una volta per tratto: il risultato cambia solo quando la data raggiunge un valid_from.
+            if (profile is null || day >= nextChange)
+            {
+                profile = ProfileInForce.Resolve(values, day);
+                var next = changeDates.FindIndex(d => d > day);
+                nextChange = next < 0 ? DateOnly.MaxValue : changeDates[next];
+            }
+
             var result = Estimates.DailyEnergyExpenditure(new DailyEnergyInput(
                 profile.Number(ProfileKinds.Height), profile.Number(ProfileKinds.Weight), profile.AgeYearsAt(day), profile.Sex, [.. perDay[day]]));
             if (result.IsOmitted)

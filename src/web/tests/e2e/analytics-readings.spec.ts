@@ -111,19 +111,59 @@ interface Options {
   recomputing?: boolean;
   /** Intervallo richiesto a /load, per le verifiche. */
   loadRanges?: string[];
+  /** Oggi (UTC, ISO) calcolato una sola volta dal test, per non attraversare la mezzanotte tra una chiamata e l'altra. */
+  today?: string;
+  /** Ritardo di ogni risposta dell'API (caricamento lento). */
+  delayMs?: number;
+  /** Nessun profilo, nessuna attivita': ogni sezione risponde vuota. */
+  empty?: boolean;
+}
+
+const emptyTotals = totals(0);
+
+/** Risposte di un utente senza profilo né attività; `null` per i percorsi che restano quelli di sempre (stato, costanti, zone). */
+function emptyReading(path: string, q: URLSearchParams, today: string): unknown {
+  switch (path) {
+    case '/load':
+      return { ...load(q.get('from')!, q.get('to')!), seriesStart: null, days: [] };
+    case '/summaries':
+      return { period: q.get('period'), from: q.get('from'), to: q.get('to'), method: 'calendar-summaries-utc', periods: [], total: emptyTotals, bySport: [], algorithmVersion: 1, recomputing: false };
+    case '/records':
+      return { items: [], algorithmVersion: 1, recomputing: false };
+    case '/estimates':
+      return {
+        from: q.get('from') ?? addDays(today, -29), to: q.get('to') ?? today,
+        vo2max: { method: 'vo2max-trend-sma-28d', unit: 'ml/kg/min', indicative: true, omittedReason: 'insufficient-data', latest: null, confidence: null, points: [], dataUsed: [], limits: [], algorithmVersion: 1 },
+        ftp: { method: 'ftp-95pct-20min', unit: 'W', indicative: true, omittedReason: 'insufficient-data', watts: null, best20MinWatts: null, sourceActivityId: null, sourceDay: null, effortCount: 0, nearBestCount: 0, confidence: null, dataUsed: [], limits: [], algorithmVersion: 1 },
+        tdee: { method: 'tdee-mifflin-plus-activities', unit: 'kJ', indicative: true, omittedReason: 'missing-threshold', omittedDays: 30, days: [], algorithmVersion: 1 },
+        algorithmVersion: 1, recomputing: false,
+      };
+    case '/compare':
+      return {
+        a: { from: q.get('aFrom'), to: q.get('aTo') }, b: { from: q.get('bFrom'), to: q.get('bTo') }, method: 'period-comparison',
+        total: { distance: metric(0, 0), movingTime: metric(0, 0), elevation: metric(0, 0), tss: metric(0, 0) }, bySport: [], algorithmVersion: 1, recomputing: false,
+      };
+    default:
+      return null;
+  }
 }
 
 async function mockReadings(page: Page, options: Options = {}) {
   await mockSession(page);
-  const today = iso(new Date());
+  const today = options.today ?? iso(new Date());
   await page.route('**/api/analytics/**', async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace('/api/analytics', '');
     const q = url.searchParams;
     if (route.request().method() !== 'GET') return json(route, { type: 'urn:metrica:problem:not-found', title: 'x', status: 404 }, 404);
     if (path === `/${options.failing}`) return json(route, { type: 'urn:metrica:problem:internal-error', title: 'x', status: 500 }, 500);
+    if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
     const recomputing = options.recomputing === true;
     const withFlag = <T extends object>(body: T) => ({ ...body, recomputing });
+    if (options.empty) {
+      const emptyBody = emptyReading(path, q, today);
+      if (emptyBody) return json(route, emptyBody);
+    }
     switch (path) {
       case '/load': {
         options.loadRanges?.push(`${q.get('from')}..${q.get('to')}`);
@@ -165,15 +205,16 @@ test.describe('italiano', () => {
   });
 
   test('curva con 1830 giorni e tabella aperta: nessuno scorrimento orizzontale e tabella raggiungibile da tastiera', async ({ page }) => {
+    const today = iso(new Date());
     const loadRanges: string[] = [];
-    await mockReadings(page, { loadRanges });
+    await mockReadings(page, { loadRanges, today });
     await page.goto('/analisi');
     const region = page.getByRole('region', { name: 'Curva di forma', exact: true });
     await region.getByRole('button', { name: 'Intervallo personalizzato' }).click();
-    await region.getByLabel('Dal', { exact: true }).fill(addDays(iso(new Date()), -1829));
+    await region.getByLabel('Dal', { exact: true }).fill(addDays(today, -1829));
     await region.getByRole('button', { name: 'Applica' }).click();
     await expect(region.getByRole('img', { name: /^Curva di forma dal/ })).toBeVisible();
-    expect(loadRanges.at(-1)).toBe(`${addDays(iso(new Date()), -1829)}..${iso(new Date())}`);
+    expect(loadRanges.at(-1)).toBe(`${addDays(today, -1829)}..${today}`);
     const toggle = region.getByRole('button', { name: 'Mostra la tabella dei valori' });
     await toggle.focus();
     await page.keyboard.press('Enter');
@@ -224,6 +265,38 @@ test.describe('italiano', () => {
     await mockReadings(page, { recomputing: true });
     await page.goto('/analisi');
     await expect(page.getByText('Dati in aggiornamento')).toHaveCount(1);
+  });
+});
+
+
+test.describe('stati della pagina (italiano)', () => {
+  test.use({ storageState: italianLight });
+
+  test('caricamento lento: gli stati di caricamento si vedono, poi arrivano le sezioni, senza scorrimento orizzontale', async ({ page }) => {
+    const today = iso(new Date());
+    await mockReadings(page, { today, delayMs: 1500 });
+    await page.goto('/analisi');
+    await expect(page.getByRole('heading', { level: 1, name: 'Analisi' })).toBeVisible();
+    await expect(page.getByText('Caricamento della curva di forma…')).toBeVisible();
+    await expect(page.getByText('Caricamento dei riepiloghi…')).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await expect(page.getByRole('img', { name: /^Curva di forma dal/ })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Caricamento della curva di forma…')).toHaveCount(0);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test('dati vuoti: nessun profilo e nessuna attività, ogni sezione mostra il suo stato vuoto, senza scorrimento orizzontale', async ({ page }) => {
+    const today = iso(new Date());
+    await mockReadings(page, { today, empty: true });
+    await page.goto('/analisi');
+    await expect(page.getByRole('heading', { level: 1, name: 'Analisi' })).toBeVisible();
+    await expect(page.getByText(/Nessun carico registrato fino al/)).toBeVisible();
+    await expect(page.getByText("Nessuna attività nell'intervallo scelto.")).toBeVisible();
+    await expect(page.getByText('Non ci sono ancora record')).toBeVisible();
+    await expect(page.getByText('Stima non disponibile: dati insufficienti.').first()).toBeVisible();
+    await expect(page.getByText('Nessuna attività in nessuno dei due periodi.')).toBeVisible();
+    await expect(page.getByText('Il profilo è vuoto')).toBeVisible();
+    await expectNoHorizontalScroll(page);
   });
 });
 

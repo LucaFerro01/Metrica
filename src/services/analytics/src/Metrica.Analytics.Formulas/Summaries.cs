@@ -55,6 +55,11 @@ public static class Summaries
             var end = PeriodEnd(start, period);
             var (total, bySport) = Aggregate(inRange!.Where(a => a.Day >= start && a.Day <= end).ToList());
             periods.Add(new PeriodSummary(start, end, total, bySport));
+            if (end == DateOnly.MaxValue)
+            {
+                break;   // Nessun giorno dopo: senza questa uscita AddDays(1) lancerebbe vicino al limite del calendario.
+            }
+
             start = end.AddDays(1);
         }
 
@@ -126,11 +131,12 @@ public static class Summaries
         items.Sum(a => a.Tss),
         items.Count);
 
+    // Le date vicine ai limiti del calendario non lanciano: gli estremi di un periodo si limitano a DateOnly.MinValue/MaxValue.
     private static DateOnly PeriodStart(DateOnly day, SummaryPeriod period) => period == SummaryPeriod.Week
-        ? day.AddDays(-(((int)day.DayOfWeek + 6) % 7))
+        ? DateOnly.FromDayNumber(Math.Max(DateOnly.MinValue.DayNumber, day.DayNumber - (((int)day.DayOfWeek + 6) % 7)))
         : new DateOnly(day.Year, day.Month, 1);
 
     private static DateOnly PeriodEnd(DateOnly start, SummaryPeriod period) => period == SummaryPeriod.Week
-        ? start.AddDays(6)
+        ? DateOnly.FromDayNumber(Math.Min(DateOnly.MaxValue.DayNumber, start.DayNumber + 6))
         : new DateOnly(start.Year, start.Month, DateTime.DaysInMonth(start.Year, start.Month));
 }

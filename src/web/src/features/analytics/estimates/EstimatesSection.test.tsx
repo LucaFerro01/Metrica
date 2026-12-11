@@ -70,8 +70,8 @@ describe('VO2max', () => {
     expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
       'Giorno',
       'Campione (ml/kg/min)',
-      'Media a 28 giorni (ml/kg/min)',
-      'Campioni nella media',
+      'Valore a 28 giorni (ml/kg/min)',
+      'Campioni nella finestra',
       'Metodo',
     ]);
     const rows = within(table).getAllByRole('row').slice(1);
@@ -97,7 +97,7 @@ describe('VO2max', () => {
     const card = await within(region).findByRole('article', { name: 'VO2max' });
     await user.click(within(card).getByRole('button', { name: 'Come si calcola: VO2max' }));
     const panel = within(card).getByRole('region', { name: 'Spiegazione: VO2max' });
-    expect(within(panel).getByText(/media mobile a 28 giorni/i)).toBeInTheDocument();
+    expect(within(panel).getByText(/finestra mobile di 28 giorni/i)).toBeInTheDocument();
     expect(within(panel).getByText('Campioni di VO2max: 3')).toBeInTheDocument();
     expect(within(panel).getByText('Campioni nella finestra dell\'ultimo punto: 3')).toBeInTheDocument();
     expect(within(panel).getByText(/Manca la pendenza/)).toBeInTheDocument();

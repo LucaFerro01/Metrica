@@ -350,10 +350,10 @@ public sealed class EstimatesTests
     // ---------------------------------------------------------------- VO2max nel tempo
 
     [Fact]
-    public void Vo2Trend_SmoothsWithA28DayMovingAverageForEachMethod()
+    public void Vo2Trend_UsesA28DayWindowForEachMethod_MeanForRunMaxForRide()
     {
         // Finestra di 28 giorni (giorno e i 27 precedenti). Corsa: 50 (g0), 52 (g10), 56 (g40). Bici: 48 (g10).
-        // g0: 50; g10: (50+52)/2 = 51; g40: finestra g13..g40 = solo 56. La bici non si mescola con la corsa.
+        // g0: 50; g10: (50+52)/2 = 51; g40: finestra g13..g40 = solo 56. La bici non si mescola con la corsa (e usa il massimo, qui un solo campione).
         var d0 = new DateOnly(2025, 1, 1);
         var r = Estimates.Vo2maxTrend(
         [
@@ -375,6 +375,79 @@ public sealed class EstimatesTests
         Assert.Equal(Estimates.MethodVo2Trend, r.Method);
         Assert.Equal(AlgorithmInfo.Version, r.AlgorithmVersion);
         Assert.Contains(Estimates.LimitIndicative, r.Value.Limits);
+    }
+
+    [Fact]
+    public void Vo2Trend_Ride_IsTheMaxOfTheWindow_OneHardRideAndFourEasyOnesDoNotLowerIt()
+    {
+        // 1 uscita dura (58) e 4 facili (40, 42, 41, 39): in bici il VO2max e' un massimo, quindi la finestra vale 58 per tutta la durata
+        // dell'uscita dura; la media (44) lo sottostimerebbe. La corsa con gli stessi valori resta una media.
+        var d0 = new DateOnly(2025, 1, 1);
+        double[] values = [40, 58, 42, 41, 39];
+        var ride = Estimates.Vo2maxTrend([.. values.Select((v, i) => new Vo2maxPoint(d0.AddDays(i * 3), v, Estimates.MethodVo2Ride))]);
+        var run = Estimates.Vo2maxTrend([.. values.Select((v, i) => new Vo2maxPoint(d0.AddDays(i * 3), v, Estimates.MethodVo2Run))]);
+
+        Assert.Equal([40, 58, 58, 58, 58], ride.Value!.Points.Select(x => x.Smoothed));
+        Assert.Equal(58, ride.Value.Latest, 6);
+        Assert.Equal(44, run.Value!.Latest, 6);
+        Assert.Equal(5, ride.Value.Points[^1].WindowCount);
+    }
+
+    [Fact]
+    public void Vo2Trend_Ride_MaxLeavesTheWindowAfter28Days()
+    {
+        var d0 = new DateOnly(2025, 1, 1);
+        double Latest(int lastDay) => Estimates.Vo2maxTrend(
+            [new Vo2maxPoint(d0, 60, Estimates.MethodVo2Ride), new Vo2maxPoint(d0.AddDays(lastDay), 45, Estimates.MethodVo2Ride)]).Value!.Latest;
+
+        Assert.Equal(60, Latest(27), 6);
+        Assert.Equal(45, Latest(28), 6);
+    }
+
+    [Fact]
+    public void Vo2Trend_Ride_ConfidenceNeverExceedsMedium_RunKeepsHigh()
+    {
+        var d0 = new DateOnly(2025, 1, 1);
+        string Confidence(string method) => Estimates.Vo2maxTrend(
+            [.. Enumerable.Range(0, 6).Select(i => new Vo2maxPoint(d0.AddDays(i), 50, method))]).Value!.Confidence;
+
+        Assert.Equal(ConfidenceLevels.Medium, Confidence(Estimates.MethodVo2Ride));
+        Assert.Equal(ConfidenceLevels.High, Confidence(Estimates.MethodVo2Run));
+    }
+
+    [Fact]
+    public void Vo2Trend_SameDaySamples_AreAllInTheWindowOfEachOther()
+    {
+        var d0 = new DateOnly(2025, 1, 1);
+        var r = Estimates.Vo2maxTrend([new Vo2maxPoint(d0, 50, Estimates.MethodVo2Run), new Vo2maxPoint(d0, 54, Estimates.MethodVo2Run)]);
+
+        Assert.Equal([52, 52], r.Value!.Points.Select(x => x.Smoothed));
+        Assert.Equal([2, 2], r.Value.Points.Select(x => x.WindowCount));
+    }
+
+    [Fact]
+    public void Vo2Trend_ManySamples_RunsInLinearTime()
+    {
+        // 1830 giorni x 2 uscite per metodo: con una scansione per punto sarebbero ~36 milioni di confronti per metodo; soglia molto larga.
+        var d0 = new DateOnly(2020, 1, 1);
+        var samples = Enumerable.Range(0, 1830).SelectMany(d => new[]
+        {
+            new Vo2maxPoint(d0.AddDays(d), 40 + d % 17, Estimates.MethodVo2Run),
+            new Vo2maxPoint(d0.AddDays(d), 45 + d % 13, Estimates.MethodVo2Ride),
+            new Vo2maxPoint(d0.AddDays(d), 41 + d % 11, Estimates.MethodVo2Run),
+            new Vo2maxPoint(d0.AddDays(d), 46 + d % 7, Estimates.MethodVo2Ride),
+        }).ToList();
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var r = Estimates.Vo2maxTrend(samples);
+        watch.Stop();
+
+        Assert.Equal(samples.Count, r.Value!.Points.Count);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"troppo lento: {watch.Elapsed}");
+        // Il risultato resta quello della definizione: ultimo punto bici = massimo dei campioni bici degli ultimi 28 giorni.
+        var lastDay = d0.AddDays(1829);
+        var expectedMax = samples.Where(s => s.Method == Estimates.MethodVo2Ride && lastDay.DayNumber - s.Day.DayNumber < 28).Max(s => s.Value);
+        Assert.Equal(expectedMax, r.Value.Points.Last(p => p.Method == Estimates.MethodVo2Ride).Smoothed, 9);
     }
 
     [Fact]

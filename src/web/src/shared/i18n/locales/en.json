@@ -737,20 +737,20 @@
       },
       "vo2max": {
         "title": "VO2max",
-        "latest": "Latest value (28-day average)",
+        "latest": "Latest value (28-day window)",
         "value": "{{value}} ml/kg/min",
         "chartLabel": "VO2max trend from {{from}} to {{to}}.",
         "axisY": "VO2max (ml/kg/min)",
         "series": {
           "sample": "Sample from one activity",
-          "smoothed": "28-day average"
+          "smoothed": "28-day value"
         },
         "tableLabel": "VO2max trend values",
         "columns": {
           "day": "Day",
           "sample": "Sample (ml/kg/min)",
-          "smoothed": "28-day average (ml/kg/min)",
-          "window": "Samples in the average",
+          "smoothed": "28-day value (ml/kg/min)",
+          "window": "Samples in the window",
           "method": "Method"
         },
         "methods": {
@@ -892,7 +892,7 @@
         },
         "vo2max-trend-sma-28d": {
           "name": "VO2max trend (ACSM)",
-          "how": "For each activity with the required data a VO2max sample is estimated (running: ACSM pace equation scaled by the percentage of heart rate reserve; cycling: ACSM equation on the best 5-minute effort with body weight). The trend is the 28-day moving average of samples from the same method.",
+          "how": "For each activity with the required data a VO2max sample is estimated (running: ACSM pace equation scaled by the percentage of heart rate reserve; cycling: ACSM equation on the best 5-minute effort with body weight). The trend uses a 28-day moving window over samples from the same method: the average for running, the maximum for cycling (VO2max is a maximum and an easy ride does not lower it).",
           "source": "ACSM, Guidelines for Exercise Testing and Prescription; Swain and Leutholtz (1997).",
           "data": "Pace and heart rate when running, power and weight when cycling, plus the profile thresholds (maximum and resting heart rate).",
           "limit": "Running and cycling are not comparable: the average does not mix methods."
@@ -1005,6 +1005,7 @@
       "title": "Zones and load",
       "description": "The time spent in each intensity zone and the training load of this activity, calculated from your thresholds.",
       "loading": "Loading metrics…",
+      "reload": "Reload the page",
       "notReady": "The metrics for this activity are not available yet: they are calculated shortly after the import. Try again in a moment.",
       "load": {
         "label": "Load (TSS)",

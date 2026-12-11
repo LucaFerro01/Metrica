@@ -72,17 +72,17 @@ public sealed class EstimatesApiTests(TimescaleFixture db, NatsFixture nats)
         Assert.Equal(["indicative", "20min-may-not-be-maximal", "no-lab-test"], ftp.Items("limits").Select(v => v.GetString()));
         Assert.Equal(AlgorithmInfo.Version, ftp.Prop("algorithmVersion").GetInt32());
 
-        // VO2max in bici: 10,8 * W / 70 + 7 per ogni uscita; media mobile a 28 giorni dei campioni dello stesso metodo: 1, 2 e 3 campioni.
+        // VO2max in bici: 10,8 * W / 70 + 7 per ogni uscita; massimo a 28 giorni dei campioni in bici (1, 2 e 3 campioni nella finestra): le uscite meno dure non abbassano la stima.
         var vo2 = json.Prop("vo2max");
         Assert.Equal(("vo2max-trend-sma-28d", "ml/kg/min", true), (vo2.Str("method"), vo2.Str("unit"), vo2.Prop("indicative").GetBoolean()));
         Assert.True(vo2.IsNull("omittedReason"));
         var points = vo2.Items("points");
         Assert.Equal(["2026-08-20", "2026-09-01", "2026-09-10"], points.Select(p => p.Str("day")));
         Assert.Equal([Vo2(250), Vo2(240), Vo2(235)], points.Select(p => p.Num("value")).ToArray(), new ToleranceComparer());
-        Assert.Equal([Vo2(250), (Vo2(250) + Vo2(240)) / 2, (Vo2(250) + Vo2(240) + Vo2(235)) / 3], points.Select(p => p.Num("smoothed")).ToArray(), new ToleranceComparer());
+        Assert.Equal([Vo2(250), Vo2(250), Vo2(250)], points.Select(p => p.Num("smoothed")).ToArray(), new ToleranceComparer());
         Assert.Equal([1, 2, 3], points.Select(p => p.Prop("windowCount").GetInt32()));
         Assert.All(points, p => Assert.Equal("vo2max-acsm-cycling-5min", p.Str("method")));
-        Assert.Equal((Vo2(250) + Vo2(240) + Vo2(235)) / 3, vo2.Num("latest"), 6);
+        Assert.Equal(Vo2(250), vo2.Num("latest"), 6);
         Assert.Equal("medium", vo2.Str("confidence"));
         Assert.Contains("samples=3", vo2.Items("dataUsed").Select(v => v.GetString()));
         Assert.Contains("indicative", vo2.Items("limits").Select(v => v.GetString()));
@@ -121,7 +121,7 @@ public sealed class EstimatesApiTests(TimescaleFixture db, NatsFixture nats)
         var vo2 = json.Prop("vo2max");
         var point = Assert.Single(vo2.Items("points"));
         Assert.Equal("2026-09-10", point.Str("day"));
-        Assert.Equal((Vo2(250) + Vo2(240) + Vo2(235)) / 3, point.Num("smoothed"), 6);   // stessa media del calcolo su tutto lo storico
+        Assert.Equal(Vo2(250), point.Num("smoothed"), 6);   // stesso massimo del calcolo su tutto lo storico
         Assert.Equal(3, point.Prop("windowCount").GetInt32());
         Assert.Equal(11, json.Prop("tdee").Items("days").Count);
     }

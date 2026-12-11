@@ -210,11 +210,16 @@ public static class Estimates
     // ------------------------------------------------------------------ VO2max nel tempo
 
     /// <summary>
-    /// Andamento del VO2max dai campioni per attivita': per ogni campione la media mobile (finestra di
-    /// <see cref="TrendWindowDays"/> giorni, il giorno e i 27 precedenti) dei campioni dello STESSO metodo (corsa e bici non si
-    /// mescolano: i due metodi non sono confrontabili). L'ultimo valore e' quello dell'ultimo punto. Confidenza dai campioni nella
-    /// finestra dell'ultimo punto: 5 o piu' alta, 2-4 media, 1 bassa. Senza campioni: <see cref="OmissionReasons.InsufficientData"/>;
-    /// valori non finiti o non positivi: <see cref="OmissionReasons.InvalidInput"/>.
+    /// Andamento del VO2max dai campioni per attivita': per ogni campione il valore della finestra mobile (<see cref="TrendWindowDays"/>
+    /// giorni, il giorno e i 27 precedenti) dei campioni dello STESSO metodo (corsa e bici non si mescolano: i due metodi non sono
+    /// confrontabili). Convenzione per metodo: CORSA = media dei campioni della finestra (ogni campione e' gia' filtrato su uno sforzo
+    /// ad almeno il 70% della riserva di FC); BICI = MASSIMO dei campioni della finestra, perche' ogni uscita con potenza dara' un
+    /// campione «assunto massimale» e una uscita facile ne darebbe uno basso: il VO2max e' un massimo e un'uscita facile non deve
+    /// abbassare la stima. Il campo <see cref="Vo2maxTrendPoint.Smoothed"/> contiene quindi la media (corsa) o il massimo (bici).
+    /// L'ultimo valore e' quello dell'ultimo punto. Confidenza dai campioni nella finestra dell'ultimo punto: 5 o piu' alta, 2-4
+    /// media, 1 bassa; se l'ultimo punto e' in bici la confidenza non supera la media (stima per difetto, dipende dall'aver fatto
+    /// uno sforzo massimale). Senza campioni: <see cref="OmissionReasons.InsufficientData"/>; valori non finiti o non positivi:
+    /// <see cref="OmissionReasons.InvalidInput"/>. Costo lineare nel numero di campioni (dopo l'ordinamento).
     /// </summary>
     public static MetricResult<Vo2maxTrendValue> Vo2maxTrend(IReadOnlyList<Vo2maxPoint>? samples)
     {
@@ -229,17 +234,40 @@ public static class Estimates
         }
 
         var ordered = samples.OrderBy(s => s.Day).ThenBy(s => s.Method, StringComparer.Ordinal).ThenBy(s => s.Value).ToList();
-        var points = new List<Vo2maxTrendPoint>(ordered.Count);
-        foreach (var p in ordered)
+        var smoothed = new double[ordered.Count];
+        var counts = new int[ordered.Count];
+
+        // Una finestra mobile per metodo: gli indici di ciascun metodo restano in ordine di giorno.
+        var byMethod = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var i = 0; i < ordered.Count; i++)
         {
-            var window = ordered
-                .Where(s => s.Method == p.Method && s.Day <= p.Day && p.Day.DayNumber - s.Day.DayNumber < TrendWindowDays)
-                .ToList();
-            points.Add(new Vo2maxTrendPoint(p.Day, p.Value, p.Method, window.Average(s => s.Value), window.Count));
+            if (!byMethod.TryGetValue(ordered[i].Method, out var list))
+            {
+                byMethod[ordered[i].Method] = list = [];
+            }
+
+            list.Add(i);
+        }
+
+        foreach (var (method, indices) in byMethod)
+        {
+            SlideWindow(ordered, indices, method == MethodVo2Ride, smoothed, counts);
+        }
+
+        var points = new List<Vo2maxTrendPoint>(ordered.Count);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            points.Add(new Vo2maxTrendPoint(ordered[i].Day, ordered[i].Value, ordered[i].Method, smoothed[i], counts[i]));
         }
 
         var last = points[^1];
         var confidence = last.WindowCount >= 5 ? ConfidenceLevels.High : last.WindowCount >= 2 ? ConfidenceLevels.Medium : ConfidenceLevels.Low;
+        if (last.Method == MethodVo2Ride && confidence == ConfidenceLevels.High)
+        {
+            // Il massimo di campioni «assunti massimali» e' una stima per difetto: piu' uscite aiutano ma non la rendono piu' che media.
+            confidence = ConfidenceLevels.Medium;
+        }
+
         // Limiti dei metodi presenti (come dichiarati per il campione: corsa = niente pendenza e scala sulla riserva di FC, bici = sforzo assunto massimale).
         var limits = new List<string> { LimitIndicative };
         if (points.Any(p => p.Method == MethodVo2Run))
@@ -262,6 +290,65 @@ public static class Estimates
         return Result.Ok(
             new Vo2maxTrendValue(points, last.Smoothed, confidence, [$"samples={points.Count}", $"window-days={TrendWindowDays}", $"latest-window-samples={last.WindowCount}"], limits),
             MethodVo2Trend);
+    }
+
+    /// <summary>
+    /// Finestra mobile lineare su <paramref name="indices"/> (indici in <paramref name="ordered"/> dello stesso metodo, in ordine di
+    /// giorno): per ciascuno la finestra e' formata dai campioni con giorno nei <see cref="TrendWindowDays"/> giorni fino al suo
+    /// (incluso, compresi quelli dello stesso giorno che lo seguono nell'ordine). Massimo con coda monotona, altrimenti media con somma
+    /// prefissa (nessuna deriva da aggiunte e sottrazioni successive).
+    /// </summary>
+    private static void SlideWindow(List<Vo2maxPoint> ordered, List<int> indices, bool useMax, double[] smoothed, int[] counts)
+    {
+        var n = indices.Count;
+        var prefix = new double[n + 1];
+        for (var k = 0; k < n; k++)
+        {
+            prefix[k + 1] = prefix[k] + ordered[indices[k]].Value;
+        }
+
+        var deque = new int[n];   // posizioni (in indices) con valori decrescenti
+        int head = 0, tail = 0, lo = 0, hi = 0;
+        for (var k = 0; k < n; k++)
+        {
+            var day = ordered[indices[k]].Day.DayNumber;
+            while (hi < n && ordered[indices[hi]].Day.DayNumber <= day)
+            {
+                if (useMax)
+                {
+                    var v = ordered[indices[hi]].Value;
+                    while (tail > head && ordered[indices[deque[tail - 1]]].Value <= v)
+                    {
+                        tail--;
+                    }
+
+                    deque[tail++] = hi;
+                }
+
+                hi++;
+            }
+
+            while (day - ordered[indices[lo]].Day.DayNumber >= TrendWindowDays)
+            {
+                lo++;
+            }
+
+            var count = hi - lo;
+            counts[indices[k]] = count;
+            if (useMax)
+            {
+                while (deque[head] < lo)
+                {
+                    head++;
+                }
+
+                smoothed[indices[k]] = ordered[indices[deque[head]]].Value;
+            }
+            else
+            {
+                smoothed[indices[k]] = (prefix[hi] - prefix[lo]) / count;
+            }
+        }
     }
 
     // ------------------------------------------------------------------ Helper condivisi

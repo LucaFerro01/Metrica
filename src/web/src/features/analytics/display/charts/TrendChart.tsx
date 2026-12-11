@@ -18,7 +18,7 @@ interface TrendChartProps {
   value: (n: number) => string;
 }
 
-/** Andamento del VO2max: i campioni di ogni attività come punti e la media mobile come linea. */
+/** Andamento del VO2max: i campioni di ogni attività come punti e il valore della finestra a 28 giorni (media in corsa, massimo in bici) come linea. */
 export default function TrendChart({ data, labels, tick, fullDate, value }: TrendChartProps) {
   const days = data.map((point) => point.day);
   return (

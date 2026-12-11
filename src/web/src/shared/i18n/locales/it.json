@@ -737,20 +737,20 @@
       },
       "vo2max": {
         "title": "VO2max",
-        "latest": "Ultimo valore (media a 28 giorni)",
+        "latest": "Ultimo valore (finestra di 28 giorni)",
         "value": "{{value}} ml/kg/min",
         "chartLabel": "Andamento del VO2max dal {{from}} al {{to}}.",
         "axisY": "VO2max (ml/kg/min)",
         "series": {
           "sample": "Campione di un'attività",
-          "smoothed": "Media a 28 giorni"
+          "smoothed": "Valore a 28 giorni"
         },
         "tableLabel": "Valori dell'andamento del VO2max",
         "columns": {
           "day": "Giorno",
           "sample": "Campione (ml/kg/min)",
-          "smoothed": "Media a 28 giorni (ml/kg/min)",
-          "window": "Campioni nella media",
+          "smoothed": "Valore a 28 giorni (ml/kg/min)",
+          "window": "Campioni nella finestra",
           "method": "Metodo"
         },
         "methods": {
@@ -892,7 +892,7 @@
         },
         "vo2max-trend-sma-28d": {
           "name": "Andamento del VO2max (ACSM)",
-          "how": "Per ogni attività con i dati necessari si stima un campione di VO2max (corsa: equazione ACSM del ritmo scalata per la percentuale della FC di riserva; bici: equazione ACSM sul miglior sforzo di 5 minuti con il peso). L'andamento è la media mobile a 28 giorni dei campioni dello stesso metodo.",
+          "how": "Per ogni attività con i dati necessari si stima un campione di VO2max (corsa: equazione ACSM del ritmo scalata per la percentuale della FC di riserva; bici: equazione ACSM sul miglior sforzo di 5 minuti con il peso). L'andamento usa una finestra mobile di 28 giorni sui campioni dello stesso metodo: la media in corsa, il massimo in bici (il VO2max è un massimo e un'uscita facile non lo abbassa).",
           "source": "ACSM, Guidelines for Exercise Testing and Prescription; Swain e Leutholtz (1997).",
           "data": "Ritmo e frequenza cardiaca in corsa, potenza e peso in bici, più le soglie del profilo (FC massima e a riposo).",
           "limit": "Corsa e bici non sono confrontabili: la media non mescola i metodi."
@@ -1005,6 +1005,7 @@
       "title": "Zone e carico",
       "description": "Il tempo trascorso in ogni zona di intensità e il carico di allenamento di questa attività, calcolati dalle tue soglie.",
       "loading": "Caricamento delle metriche…",
+      "reload": "Ricarica la pagina",
       "notReady": "Le metriche di questa attività non sono ancora disponibili: si calcolano poco dopo l'importazione. Riprova tra poco.",
       "load": {
         "label": "Carico (TSS)",

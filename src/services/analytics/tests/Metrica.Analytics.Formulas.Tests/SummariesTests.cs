@@ -261,4 +261,22 @@ public sealed class SummariesTests
             Assert.Equal(percent.Value, m.PercentChange!.Value, 4);
         }
     }
+
+    [Theory]
+    [InlineData(SummaryPeriod.Week)]
+    [InlineData(SummaryPeriod.Month)]
+    public void Compute_NearTheCalendarLimits_DoesNotThrowAndClampsThePeriods(SummaryPeriod period)
+    {
+        var max = DateOnly.MaxValue;
+        var r = Summaries.Compute([new SummaryActivity(max, FormulaSport.Run, 1000, 300, 10, 20)], period, max.AddDays(-3), max);
+
+        Assert.False(r.IsOmitted, r.OmissionReason);
+        Assert.Equal(max, r.Value!.Periods[^1].End);
+        Assert.Equal(1, r.Value.Total.ActivityCount);
+
+        var min = DateOnly.MinValue;
+        var low = Summaries.Compute([], period, min, min.AddDays(3));
+        Assert.False(low.IsOmitted, low.OmissionReason);
+        Assert.Equal(min, low.Value!.Periods[0].Start);
+    }
 }

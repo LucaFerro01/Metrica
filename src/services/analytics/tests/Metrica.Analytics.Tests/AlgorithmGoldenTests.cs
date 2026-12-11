@@ -23,8 +23,11 @@ public sealed class AlgorithmGoldenTests
     /// <summary>Versione dell'algoritmo a cui si riferisce <see cref="GoldenHash"/>.</summary>
     private const int GoldenVersion = 1;
 
-    /// <summary>Hash dei risultati sui dati di riferimento alla versione <see cref="GoldenVersion"/>.</summary>
-    private const string GoldenHash = "45bd8d25dc2c1b8f1a71cb63e6ee376472435f1e674112620964a5a2baa3180b";
+    /// <summary>
+    /// Hash dei risultati sui dati di riferimento alla versione <see cref="GoldenVersion"/>. Aggiornato (versione invariata) quando il trend
+    /// VO2max in bici e' passato da media a massimo: i risultati per attivita' salvati non cambiano, il trend si calcola in lettura (ADR 0011).
+    /// </summary>
+    private const string GoldenHash = "833838b660d4a0ba21324b12ab1b3512f442277d78c0928e1d0e38116d6e070d";
 
     [Fact]
     public void ResultsOnTheReferenceData_MatchTheGoldenHash_ForTheCurrentAlgorithmVersion()

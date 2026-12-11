@@ -237,8 +237,8 @@ public sealed record RecordsResponse(IReadOnlyList<RecordEntry> Items, int Algor
 /// <param name="Day">Giorno UTC dell'attivita'.</param>
 /// <param name="Value">Campione dell'attivita' (ml/kg/min).</param>
 /// <param name="Method">Metodo che ha prodotto il campione.</param>
-/// <param name="Smoothed">Media mobile a 28 giorni dei campioni dello stesso metodo.</param>
-/// <param name="WindowCount">Quanti campioni compongono la media.</param>
+/// <param name="Smoothed">Valore della finestra di 28 giorni dei campioni dello stesso metodo: media in corsa, massimo in bici (il VO2max e' un massimo e un'uscita facile non lo abbassa).</param>
+/// <param name="WindowCount">Quanti campioni compongono la finestra.</param>
 public sealed record Vo2maxPointEntry(DateOnly Day, double Value, string Method, double Smoothed, int WindowCount);
 
 /// <summary>Stima del VO2max (andamento nel tempo) o il motivo dell'assenza. Indicativa: non e' un test di laboratorio.</summary>
