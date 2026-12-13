@@ -31,6 +31,12 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
         }
     }
 
+    /// <summary>Verifica che l'errore di avvio citi <paramref name="text"/>; se no, il messaggio di errore riporta l'eccezione completa (diagnosi in CI).</summary>
+    private static void AssertMentions(Exception? error, string text) =>
+        Assert.True(
+            Messages(error).Any(message => message.Contains(text, StringComparison.Ordinal)),
+            $"L'errore di avvio non cita '{text}'. Eccezione ricevuta: {error}");
+
     private static Dictionary<string, string?> With(params (string Key, string? Value)[] settings) =>
         settings.ToDictionary(s => s.Key, s => s.Value);
 
@@ -59,7 +65,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
                 With(("Identity:EncryptionKeyPem", OidcTestValues.FreshPem())), withKeys: false, new DevelopmentKeyStore(directory));
 
             Assert.NotNull(error);
-            Assert.Contains(Messages(error), message => message.Contains("Identity:SigningKeyPem", StringComparison.Ordinal));
+            AssertMentions(error, "Identity:SigningKeyPem");
             Assert.False(Directory.Exists(directory), "Fuori da Development nessuna chiave di sviluppo.");
         }
         finally
@@ -74,7 +80,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
         var (error, _) = await StartProductionAsync(With(("Identity:SigningKeyPem", OidcTestValues.FreshPem())), withKeys: false);
 
         Assert.NotNull(error);
-        Assert.Contains(Messages(error), message => message.Contains("Identity:EncryptionKeyPem", StringComparison.Ordinal));
+        AssertMentions(error, "Identity:EncryptionKeyPem");
     }
 
     [Fact]
@@ -83,7 +89,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
         var (error, _) = await StartProductionAsync(extra: null, withKeys: false);
 
         Assert.NotNull(error);
-        Assert.Contains(Messages(error), message => message.Contains("Identity:SigningKeyPem", StringComparison.Ordinal));
+        AssertMentions(error, "Identity:SigningKeyPem");
     }
 
     public static TheoryData<string, string> InvalidKeys()
@@ -113,7 +119,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
 
             Assert.NotNull(error);
             var messages = Messages(error).ToList();
-            Assert.Contains(messages, message => message.Contains(option, StringComparison.Ordinal));
+            AssertMentions(error, option);
             foreach (var line in pem.Split('\n').Where(l => l.Length >= 16 && !l.StartsWith("-----", StringComparison.Ordinal)))
             {
                 Assert.DoesNotContain(messages, message => message.Contains(line, StringComparison.Ordinal));
