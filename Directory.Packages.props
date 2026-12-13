@@ -67,7 +67,9 @@
     <PackageVersion Include="xunit.extensibility.core" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <!-- Solo test. Resta a 10.0.15: con 10.0.16 DeferredHost.StartAsync su Linux lancia ObjectDisposedException (IServiceProvider) al posto
+         dell'errore di avvio dell'applicazione e i test sull'avvio fallito in CI diventano instabili. Rivalutare con le patch successive. -->
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
     <PackageVersion Include="Testcontainers.Nats" Version="4.16.0" />
   </ItemGroup>
