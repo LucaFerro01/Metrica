@@ -7,8 +7,12 @@ branch: "feature/analytics"
 integration_branch: null
 base_commit: null
 workspace_mode: primary
-status: implementation
+status: closed
 created_at: 2026-12-07
+closed_at: 2026-12-13
+closure_result: verified
+integration: pull-request
+integration_ref: null
 ---
 
 # Analisi: servizio analytics, zone, carico, riepiloghi, record, stime fisiologiche e confronto tra periodi
@@ -42,9 +46,47 @@ L'atleta vede nel servizio analytics zone, carico (CTL/ATL/TSB), riepiloghi e re
 - 2026-12-11 — T20 completato (tier standard, agente sonnet: ADR 0011, `coverage.md`, allineamento di `ARCHITECTURE/` e dei README (cinque servizi), schema OpenAPI di `ProposalEntry.explanation` corretto con test e tipi rigenerati, verifica completa: build pulita, 3882 test .NET verdi, web lint/Vitest 1082/build/Playwright 186 passati e 16 saltati; avviso Vite sul chunk indice risolto con caricamento lazy di Analisi e un chunk `vendor`: `index` 163 kB, `vendor` 394 kB, il codice iniziale totale resta ~558 kB contro i 489 kB prima di Analisi); commit in attesa dell'utente
 - 2026-12-11 — Revisione indipendente dell'intero sviluppo (read-only): nessun bloccante, 3 Importanti e note; correzioni applicate da un agente sonnet e riverificate da me (build `-warnaserror` pulita, Identity 625, Analytics 592, Formulas 171, web lint/Vitest 1083/Playwright 190 e 16 saltati; le altre suite .NET come riportato dall'agente); commit in attesa
 - 2026-12-13 — Modifiche dopo la prova dell'utente: (1) record sui 10 km mancante: causa un punto GPS spurio che interrompeva il tratto continuo (10 salti isolati su un'uscita da 20 km senza pause) e, nell'altra uscita da 10,7 km, una pausa vera di 124 s; corretto il solo caso dei punti spurii (scartati senza spezzare il tratto), `AlgorithmInfo.Version` 2 con ricalcolo automatico all'avvio, le pause oltre 30 s continuano a interrompere il tratto (decisione aperta: se far attraversare ai record le pause brevi); (2) altezza, data di nascita e sesso senza data di validità: il web salva sempre con `validFrom` 1970-01-01 (`MinValidFrom`, DEC-015) e rimuove i valori legacy con altre date, nessuna modifica al backend; (3) barra superiore unica con nome utente, Esci e ingranaggio che apre il pannello Tema/Lingua (`SettingsMenu`). Verifiche: Analytics 592, Formulas 172, IntegrationTests 103 (un test Strava instabile, passa da solo), web Vitest 1105 e Playwright 200 passati (più 2 del test di navigazione corretto per non dipendere dal gateway reale).
+- 2026-12-13 — Pause brevi attraversate dai record su distanza (decisione dell'utente): nella distanza da posizione una pausa fino a 300 s con spostamento plausibile non interrompe il tratto, `AlgorithmInfo.Version` 3, hash golden aggiornato, ADR 0011 e FORMULAS.md allineati; Formulas 175, Analytics 592; sui dati reali dell'utente dopo il riavvio i due record sui 10 km (uscita da 20 km e da 10,7 km) sono calcolati; commit `98de8ac`
+- 2026-12-13 — Feature chiusa: verifica finale, record di chiusura, PR verso `master` preparata (da pubblicare dall'utente)
 
 ## Requirements
 `requirements.md`: 31 REQ e 25 AC (2026-12-07). Scelte: `activities` pubblica `ActivityStored/Updated/Deleted` con outbox e ripubblicazione dello storico (analytics consuma solo quelli); profilo manuale con storico piu' stime proposte e confermate dall'atleta; pagina Analisi completa nel web piu' zone e carico nel dettaglio attivita'; in scope VO2max, FTP, TDEE e confronto tra periodi; fuori scope `UserDeleted`, ritmo corretto per pendenza, SWOLF, fusione di duplicati, fusi orari (giorno UTC).
 
 ## Plans
 - [plan.md](plan.md): status `ready`, 20 task (T01–T20), decisioni DEC-001…DEC-017 confermate dall'utente il 2026-12-07, gate di revisione indipendente Approved al quarto giro (vedi Review record).
+
+## Closure
+
+**Result:** Verified
+**Integration:** pull request verso `master` (da aprire dall'utente; `gh` non è installato)
+**Reference:** branch `feature/analytics`, HEAD alla chiusura = commit che contiene questo record
+**Verified at:** 2026-12-13
+
+### Requirements outcome
+
+| Requirement | Status | Evidence or gap |
+|---|---|---|
+| REQ-001…REQ-031, AC-001…AC-025 | verified | `coverage.md` (mappa requisito/accettazione/implementazione/test), aggiornata il 2026-12-11; modifiche del 2026-12-13 coperte dai test di `Formulas.Tests` e dal golden |
+
+### Verification
+
+- `dotnet build Metrica.slnx -warnaserror` — PASS (0 avvisi, 0 errori, 2026-12-13)
+- Analytics.Tests 592, Formulas.Tests 175 — PASS (dopo l'ultima modifica)
+- Activities 579, Gateway 505, Ingestion 790, Identity 625, Messaging 141, ServiceDefaults 250, Contracts 87, TestInfrastructure 46 — PASS alla verifica del 2026-12-11 (codice non toccato dopo)
+- IntegrationTests 102/103 al primo giro del 2026-12-13, il test Strava instabile passa da solo (5/5)
+- Web: lint pulito, Vitest 1105, build ok, Playwright 200 passati e 16 saltati — PASS
+- Revisione indipendente dell'intero sviluppo (2026-12-11) — nessun bloccante, correzioni applicate e riverificate
+- Prova dell'utente sull'app in esecuzione, record sui 10 km calcolati — OK
+
+### Known gaps
+
+- None.
+
+### Deviations
+
+- Nessuna deviazione dalle DEC-001…DEC-017. Residui dichiarati (non bloccanti): `analytics-readings.spec.ts` intermittente sotto carico, VO2max «corrente» che mescola corsa e bici, costante ACSM 10.8, il golden non copre le funzioni al momento della lettura, nessun test di parità delle regole web/server, testTimeout globale di 20 s, filtro dei log EF solo in analytics, codice iniziale web ≈558 kB.
+
+### Resources
+
+- Removed: nessuno
+- Preserved: branch `feature/analytics` (nessun worktree aggiuntivo)
