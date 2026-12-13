@@ -5,7 +5,7 @@ Libreria `Metrica.Analytics.Formulas`: funzioni pure, solo BCL (DEC-008). Versio
 ## Regole comuni sulle serie
 
 - Il campione *i* vale fino al campione *i+1* (tenuta a ordine zero); l'ultimo non ha durata. Nessun campionamento a 1 Hz assunto: si usano gli scarti reali di tempo.
-- **Pausa**: scarto > 30 s (`MaxGapSeconds`, pari alla finestra della NP). L'intervallo è escluso da zone, NP, carico, distanza e record; anomalia `pause` (conteggio, primo/ultimo istante, secondi).
+- **Pausa**: scarto > 30 s (`MaxGapSeconds`, pari alla finestra della NP). L'intervallo è escluso da zone, NP, carico, distanza e record; anomalia `pause`. Eccezione (versione 3): nella distanza da posizione una pausa breve (≤ 300 s, `MaxRecordBridgeSeconds`) con velocità implicita plausibile non interrompe il tratto, così i record su distanza la attraversano (il tempo del record comprende la sosta; la distanza è lo spostamento in linea retta, ~0 se fermo); la pausa resta segnalata. Pausa più lunga, o con salto di posizione, o dalla velocità: il tratto si interrompe (conteggio, primo/ultimo istante, secondi).
 - Istanti che tornano indietro: intervallo scartato, anomalia `time-not-monotonic`. Scarto 0: nessuna durata.
 - Valore nullo: campione mancante, escluso senza anomalia. Colonna assente o tutta nulla: `missing-stream`.
 - Valore fuori scala: intervallo scartato (non limitato), anomalia `out-of-range`. Nel risultato solo tipo, conteggio e istanti, mai i valori.

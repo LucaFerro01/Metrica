@@ -155,8 +155,20 @@ public static class Distance
                     }
                     else if (dt > AnomalyRules.MaxGapSeconds)
                     {
+                        // La pausa e' sempre segnalata. Se e' breve e la posizione e' plausibile il tratto prosegue (la
+                        // distanza e' lo spostamento in linea retta, ~0 se fermo); altrimenti si interrompe.
                         anomalies.Add(AnomalyKinds.Pause, times[l], dt);
-                        segment++;
+                        var meters = HaversineMeters(latitude[l]!.Value, longitude[l]!.Value, lat, lon);
+                        if (dt <= AnomalyRules.MaxRecordBridgeSeconds && meters / dt <= maxSpeed)
+                        {
+                            running += meters;
+                            valid++;
+                        }
+                        else
+                        {
+                            segment++;
+                        }
+
                         last = i;
                     }
                     else if (dt > 0)

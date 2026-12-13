@@ -14,6 +14,13 @@ public static class AnomalyRules
     /// </summary>
     public const double MaxGapSeconds = 30;
 
+    /// <summary>
+    /// Pausa breve (s) che i record su distanza attraversano quando la posizione e' plausibile (velocita' implicita entro il
+    /// massimo dello sport): semaforo, auto-pausa, soste in cui l'atleta resta quasi fermo. Il tempo del record e' trascorso
+    /// (comprende la sosta). Oltre questa durata, o con salto di posizione, il tratto si interrompe.
+    /// </summary>
+    public const double MaxRecordBridgeSeconds = 300;
+
     /// <summary>FC plausibile in bpm. Sotto 30 e' un'interruzione del sensore (spesso 0), sopra 240 e' un artefatto (record fisiologici ~220).</summary>
     public const double HeartRateMin = 30, HeartRateMax = 240;
 

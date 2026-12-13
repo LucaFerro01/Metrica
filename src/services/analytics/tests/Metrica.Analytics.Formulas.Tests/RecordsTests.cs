@@ -160,6 +160,48 @@ public sealed class RecordsTests
     }
 
     [Fact]
+    public void ShortStationaryPause_IsBridged_ButStillReported_AndTheTenKmRecordIncludesIt()
+    {
+        // 6 km a 4 m/s (1500 s), sosta ferma di 120 s, altri 6 km: la pausa e' segnalata ma il tratto e' unico.
+        // Il record dei 10 km attraversa la sosta: 10000 m / 4 m/s = 2500 s di movimento + 120 s di sosta = 2620 s.
+        double[] t = [.. Seconds(1500), .. Seconds(1500).Select(x => x + 1500 + 120)];
+        // Il campione 1501 e' la ripartenza: stessa posizione del 1500.
+        var lat = t.Select((_, i) => (double?)((i <= 1500 ? i : i - 1) * 4 * DegreesPerMeter)).ToArray();
+        var lon = Const(t.Length, 0);
+
+        var d = Distance.Reconstruct(FormulaSport.Run, t, lat, lon, null);
+
+        Assert.Single(d.Value!.SegmentIds.Distinct());
+        Assert.Contains(d.Anomalies, a => a.Kind == AnomalyKinds.Pause);
+        var records = BestEfforts.Compute(FormulaSport.Run, t, null, lat, lon, null);
+        Assert.Equal(2620, Find(records, "10km").Result.Value!.Value, 3);
+    }
+
+    [Fact]
+    public void LongPause_BreaksTheSegment()
+    {
+        // Sosta di 400 s (oltre MaxRecordBridgeSeconds): il tratto si interrompe.
+        double[] t = [.. Seconds(100), .. Seconds(100).Select(x => x + 100 + 400)];
+        var lat = t.Select((_, i) => (double?)((i <= 100 ? i : i - 1) * 4 * DegreesPerMeter)).ToArray();
+
+        var d = Distance.Reconstruct(FormulaSport.Run, t, lat, Const(t.Length, 0), null);
+
+        Assert.NotEqual(d.Value!.SegmentIds[100], d.Value.SegmentIds[^1]);
+    }
+
+    [Fact]
+    public void ShortPause_WithImplausibleDisplacement_BreaksTheSegment()
+    {
+        // Sosta di 60 s con spostamento di 1 grado (111 km): non e' una sosta ma un salto di posizione.
+        double[] t = [.. Seconds(100), .. Seconds(100).Select(x => x + 100 + 60)];
+        var lat = t.Select((_, i) => (double?)((i <= 100 ? i : i - 1) * 4 * DegreesPerMeter + (i > 100 ? 1.0 : 0.0))).ToArray();
+
+        var d = Distance.Reconstruct(FormulaSport.Run, t, lat, Const(t.Length, 0), null);
+
+        Assert.NotEqual(d.Value!.SegmentIds[100], d.Value.SegmentIds[^1]);
+    }
+
+    [Fact]
     public void InvalidCoordinates_AreReportedAsPositionJump_AndSkipped()
     {
         // Campione 50 con latitudine NaN e campione 80 con latitudine 95 (fuori da [-90, 90]): saltati, anomalia con conteggio 2.

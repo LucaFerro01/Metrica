@@ -21,13 +21,13 @@ namespace Metrica.Analytics.Tests;
 public sealed class AlgorithmGoldenTests
 {
     /// <summary>Versione dell'algoritmo a cui si riferisce <see cref="GoldenHash"/>.</summary>
-    private const int GoldenVersion = 2;
+    private const int GoldenVersion = 3;
 
     /// <summary>
     /// Hash dei risultati sui dati di riferimento alla versione <see cref="GoldenVersion"/>. Aggiornato (versione invariata) quando il trend
     /// VO2max in bici e' passato da media a massimo: i risultati per attivita' salvati non cambiano, il trend si calcola in lettura (ADR 0011).
     /// </summary>
-    private const string GoldenHash = "2d4b58fa6f033cb2316d745d0a2e96b711779778040a074d628178624de10e67";
+    private const string GoldenHash = "b26e6b896c64d1d658bb1cb36791ca5ce7913cd22d1c2598c58e522b4f6ed86a";
 
     [Fact]
     public void ResultsOnTheReferenceData_MatchTheGoldenHash_ForTheCurrentAlgorithmVersion()

@@ -7,5 +7,5 @@ namespace Metrica.Analytics.Formulas;
 /// </summary>
 public static class AlgorithmInfo
 {
-    public const int Version = 2;
+    public const int Version = 3;
 }
