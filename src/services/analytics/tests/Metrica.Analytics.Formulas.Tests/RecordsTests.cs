@@ -122,24 +122,41 @@ public sealed class RecordsTests
     }
 
     [Fact]
-    public void GpsJump_IntervalIsDiscarded_AndReportedWithoutValues()
+    public void GpsSpike_IsDiscardedWithoutBreakingTheSegment_AndTheDistanceStaysContinuous()
     {
-        // 200 passi da 4 m (4 m/s); tra il campione 99 e il 100 la posizione salta di 1 grado (111 km in 1 s).
-        // L'intervallo e' scartato: 199 * 4 = 796 m; anomalia position-jump con conteggio 1 e istante 99 s.
+        // 200 passi da 4 m (4 m/s); il solo campione 100 e' spostato di 1 grado (111 km in 1 s): e' un punto spurio.
+        // Il punto e' scartato ma il tratto continua dal punto buono 99 al 101 (8 m): totale 200 * 4 = 800 m, un solo tratto.
+        var t = Seconds(200);
+        var lat = t.Select((_, i) => (double?)(i * 4 * DegreesPerMeter + (i == 100 ? 1.0 : 0.0))).ToArray();
+        var lon = Const(t.Length, 0);
+
+        var r = Distance.Reconstruct(FormulaSport.Run, t, lat, lon, null);
+
+        Assert.Equal("haversine", r.Method);
+        Assert.Equal(800, r.Value!.CumulativeMeters[^1], 3);
+        var jump = Assert.Single(r.Anomalies);
+        Assert.Equal(AnomalyKinds.PositionJump, jump.Kind);
+        Assert.Equal(1, jump.Count);
+        Assert.Equal(100, jump.FirstOffsetSeconds);
+        Assert.Single(r.Value.SegmentIds.Distinct());
+    }
+
+    [Fact]
+    public void GpsRelocation_BreaksTheSegmentOnceTheSignalHasBeenGoneLongerThanTheMaximumGap()
+    {
+        // Da 100 in poi la posizione e' spostata di 1 grado in modo permanente: i punti sono scartati finche' dall'ultimo
+        // buono (99) non passano piu' di MaxGapSeconds (30 s); poi il tratto si interrompe e riparte da li'.
         var t = Seconds(200);
         var lat = t.Select((_, i) => (double?)(i * 4 * DegreesPerMeter + (i >= 100 ? 1.0 : 0.0))).ToArray();
         var lon = Const(t.Length, 0);
 
         var r = Distance.Reconstruct(FormulaSport.Run, t, lat, lon, null);
 
-        Assert.Equal("haversine", r.Method);
-        Assert.Equal(796, r.Value!.CumulativeMeters[^1], 3);
-        var jump = Assert.Single(r.Anomalies);
-        Assert.Equal(AnomalyKinds.PositionJump, jump.Kind);
-        Assert.Equal(1, jump.Count);
-        Assert.Equal(99, jump.FirstOffsetSeconds);
-        Assert.Equal(99, jump.LastOffsetSeconds);
-        Assert.NotEqual(r.Value.SegmentIds[99], r.Value.SegmentIds[100]);
+        // 99 passi prima del salto (396 m) + 70 passi da 130 a 200 (280 m).
+        Assert.Equal(676, r.Value!.CumulativeMeters[^1], 3);
+        Assert.NotEqual(r.Value.SegmentIds[99], r.Value.SegmentIds[199]);
+        Assert.Contains(r.Anomalies, a => a.Kind == AnomalyKinds.PositionJump && a.Count == 30);
+        Assert.Contains(r.Anomalies, a => a.Kind == AnomalyKinds.Pause);
     }
 
     [Fact]

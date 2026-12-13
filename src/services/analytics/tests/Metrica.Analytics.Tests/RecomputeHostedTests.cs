@@ -51,10 +51,10 @@ public sealed class RecomputeHostedTests(TimescaleFixture db, NatsFixture nats, 
         await ResetAsync();
         var (user, scratch) = (Guid.NewGuid(), Guid.NewGuid());
         await Synthetic.BaseProfileAsync(db, user);
-        await Synthetic.SeedAsync(db, user, 200);
+        await Synthetic.SeedAsync(db, user, 200, version: AlgorithmInfo());
         await Synthetic.BaseProfileAsync(db, scratch);
         await MetricsData.SetProfileAsync(db, scratch, ProfileKinds.Ftp, D("2026-02-01"), 250);
-        await Synthetic.SeedAsync(db, scratch, 200);
+        await Synthetic.SeedAsync(db, scratch, 200, version: AlgorithmInfo());
         var inRange = Enumerable.Range(0, 200).Count(i => Synthetic.StartOf(i) >= new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.Zero));
         const int StopAfter = 15;
 
@@ -153,15 +153,15 @@ public sealed class RecomputeHostedTests(TimescaleFixture db, NatsFixture nats, 
         await ResetAsync();
         var user = Guid.NewGuid();
         await Synthetic.BaseProfileAsync(db, user);
-        await Synthetic.SeedAsync(db, user, 4, version: 0);   // risultati di una versione precedente alla corrente (1)
+        await Synthetic.SeedAsync(db, user, 4, version: 0);   // risultati di una versione precedente alla corrente
         await using var rig = await ApiRig.StartAsync(db, nats, extraSettings: WorkerOn);
 
         await RecomputeData.WaitUntilAsync(
             async () => (await RecomputeData.JobsAsync(db, user)).Any(j => j.State == "completed"), "il lavoro per la versione deve concludersi", seconds: 60);
 
         var job = Assert.Single(await RecomputeData.JobsAsync(db, user));
-        Assert.Equal(("algorithm-version *..* completed", 4, 1), (RecomputeData.Interval(job), job.Processed, job.AlgorithmVersion));
-        Assert.All((await RecomputeData.AllMetricsAsync(db, user)).Values, m => Assert.Equal(1, m.AlgorithmVersion));
+        Assert.Equal(("algorithm-version *..* completed", 4, Metrica.Analytics.Formulas.AlgorithmInfo.Version), (RecomputeData.Interval(job), job.Processed, job.AlgorithmVersion));
+        Assert.All((await RecomputeData.AllMetricsAsync(db, user)).Values, m => Assert.Equal(Metrica.Analytics.Formulas.AlgorithmInfo.Version, m.AlgorithmVersion));
         var worker = rig.Host.Services.GetServices<IHostedService>().OfType<RecomputeWorker>().Single();
         Assert.False(worker.ExecuteTask!.IsCompleted);   // gira ancora, in attesa di lavoro
     }
@@ -258,7 +258,7 @@ public sealed class RecomputeHostedTests(TimescaleFixture db, NatsFixture nats, 
         var logs = new CapturingLoggerProvider();
         var user = Guid.NewGuid();
         await Synthetic.BaseProfileAsync(db, user);
-        await Synthetic.SeedAsync(db, user, 8);
+        await Synthetic.SeedAsync(db, user, 8, version: AlgorithmInfo());
         await using var rig = await ApiRig.StartAsync(db, nats, logs: logs, traceLogs: true, extraSettings: WorkerOn);
 
         var put = await rig.PutValueAsync(user, "ftp", "2026-01-01", 287.6543);

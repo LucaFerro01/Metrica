@@ -120,7 +120,7 @@ public static class Distance
     /// Haversine tra campioni con posizione valida consecutivi. Un campione senza posizione (o con una non valida) e' saltato e
     /// la distanza si misura dal precedente valido; coordinate non valide (NaN, fuori intervallo) sono anomalia
     /// <see cref="AnomalyKinds.PositionJump"/>; se la velocita' implicita supera il massimo dello sport l'intervallo e' scartato
-    /// (stessa anomalia) e il nuovo punto diventa il riferimento.
+    /// (stessa anomalia) e il punto e' scartato senza interrompere il tratto: il riferimento resta l'ultimo punto buono.
     /// </summary>
     private static (DistanceSeries Series, int Valid) FromPosition(
         IReadOnlyList<double> times, IReadOnlyList<double?> latitude, IReadOnlyList<double?> longitude, double maxSpeed, AnomalyCollector anomalies)
@@ -164,16 +164,17 @@ public static class Distance
                         var meters = HaversineMeters(latitude[l]!.Value, longitude[l]!.Value, lat, lon);
                         if (meters / dt > maxSpeed)
                         {
-                            anomalies.Add(AnomalyKinds.PositionJump, times[l], dt);
-                            segment++;
+                            // Punto spurio (salto del GPS): scartato senza interrompere il tratto. Il riferimento resta l'ultimo
+                            // punto buono, cosi' il campione successivo credibile misura la distanza anche sull'intervallo del
+                            // salto; se il segnale non rientra entro MaxGapSeconds scatta la pausa e il tratto si interrompe.
+                            anomalies.Add(AnomalyKinds.PositionJump, times[i], 0);
                         }
                         else
                         {
                             running += meters;
                             valid++;
+                            last = i;
                         }
-
-                        last = i;
                     }
                 }
             }

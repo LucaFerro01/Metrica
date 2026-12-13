@@ -23,7 +23,7 @@ Libreria `Metrica.Analytics.Formulas`: funzioni pure, solo BCL (DEC-008). Versio
 | Fermo (non in movimento) | corsa < 0,5 m/s, nuoto < 0,2 m/s | escluso dal ritmo e dal carico, senza anomalia |
 | Quota | −500…9000 m | dal Mar Morto all'Everest |
 | Salto di quota | \|Δquota\| > 10 m/s × max(Δt, 1 s) | velocità verticale non plausibile (baro/GPS): la differenza non conta, la quota successiva è il nuovo riferimento; anomalia `altitude-jump` |
-| Salto di posizione | velocità implicita (haversine/Δt) > massimo dello sport, o coordinata NaN / fuori da ±90° e ±180° | spostamento GPS non fisico; l'intervallo è scartato, anomalia `position-jump` |
+| Salto di posizione | velocità implicita (haversine/Δt) > massimo dello sport, o coordinata NaN / fuori da ±90° e ±180° | spostamento GPS non fisico; il punto è scartato **senza interrompere il tratto** (il riferimento resta l'ultimo punto buono, quindi un singolo punto spurio non spezza un record); se il segnale non rientra entro 30 s scatta la pausa e il tratto si interrompe; anomalia `position-jump` |
 | FC sopra la FC massima del profilo | — | nel carico x è limitato a 1; anomalia `heart-rate-above-max` |
 
 Dislivello: nessuna soglia di rumore né livellamento (il rumore del GPS lo sovrastima).
@@ -58,7 +58,7 @@ Lo stream non ha la distanza cumulativa: si ricostruisce per campione (0 al prim
 - **`speed-integration`** se la posizione manca (o non ha alcun intervallo utilizzabile): Σ velocità × scarto reale di tempo, tenuta a ordine zero; un intervallo senza velocità interrompe il tratto, senza anomalia; velocità fuori da 0…massimo dello sport (`out-of-range`) scartata.
 - Altrimenti omessa: `missing-distance` (né posizione né velocità), `missing-stream` (senza tempi), `invalid-input` (lunghezze diverse), `insufficient-data` (tutto scartato).
 - Pause (> 30 s), istanti all'indietro, scarto 0: come nelle regole comuni (lo scarto 0 non dà distanza né interruzione).
-- **Salti di posizione**: se la velocità implicita supera il massimo dello sport (corsa 12,5, nuoto 3,0, bici e altri 30 m/s) l'intervallo è scartato e il punto successivo diventa il riferimento; coordinate NaN o fuori intervallo: il campione è saltato. Anomalia `position-jump` con conteggio e istanti, mai le coordinate.
+- **Salti di posizione**: se la velocità implicita supera il massimo dello sport (corsa 12,5, nuoto 3,0, bici e altri 30 m/s) il punto è scartato senza interrompere il tratto (il riferimento resta l'ultimo punto buono; oltre i 30 s senza un punto credibile il tratto si interrompe come per una pausa); coordinate NaN o fuori intervallo: il campione è saltato. Anomalia `position-jump` con conteggio e istanti, mai le coordinate.
 
 ## Record di miglior sforzo (`BestEfforts`, REQ-014)
 

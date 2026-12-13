@@ -341,9 +341,9 @@ public sealed class LoadFormulasTests
     }
 
     [Fact]
-    public void AlgorithmVersion_IsPresentAndStartsAtOne()
+    public void AlgorithmVersion_IsPresent()
     {
-        Assert.Equal(1, AlgorithmInfo.Version);
+        Assert.True(AlgorithmInfo.Version >= 1);
         var (t, p) = Constant(100, 200);
         Assert.Equal(AlgorithmInfo.Version, LoadFormulas.NormalizedPower(t, p).AlgorithmVersion);
         Assert.Equal(AlgorithmInfo.Version, LoadFormulas.PowerLoad(t, null, 200).AlgorithmVersion);   // anche quando omessa
