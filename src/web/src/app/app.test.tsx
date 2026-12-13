@@ -17,6 +17,11 @@ async function mount(path = '/') {
   return result;
 }
 
+/** Apre il pannello delle impostazioni (tema e lingua stanno lì dentro). */
+async function openSettings(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Impostazioni' }));
+}
+
 beforeEach(() => {
   // Le pagine Attività leggono l'API: qui un elenco vuoto (il loro comportamento è provato nei test delle feature).
   stubActivitiesApi(() => jsonResponse(listBody([])));
@@ -132,7 +137,9 @@ describe('layout a due modalità (le media query non si valutano in jsdom: si ve
 
 describe('interruttore del tema', () => {
   it('ha tre posizioni con etichette tradotte e "Sistema" attiva di partenza', async () => {
+    const user = userEvent.setup();
     await mount('/activities');
+    await openSettings(user);
     const group = await screen.findByRole('group', { name: 'Tema' });
     const buttons = within(group).getAllByRole('button');
     expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Sistema', 'Chiaro', 'Scuro']);
@@ -144,6 +151,7 @@ describe('interruttore del tema', () => {
   it('"Scuro" applica la classe dark, salva la scelta e aggiorna aria-pressed', async () => {
     const user = userEvent.setup();
     await mount('/activities');
+    await openSettings(user);
     const group = await screen.findByRole('group', { name: 'Tema' });
     await user.click(within(group).getByRole('button', { name: 'Scuro' }));
     expect(document.documentElement).toHaveClass('dark');
@@ -157,7 +165,9 @@ describe('interruttore del tema', () => {
   });
 
   it('i pulsanti hanno bersagli di tocco di almeno 44 px', async () => {
+    const user = userEvent.setup();
     await mount('/activities');
+    await openSettings(user);
     const group = await screen.findByRole('group', { name: 'Tema' });
     for (const button of within(group).getAllByRole('button')) {
       expect(button).toHaveClass('min-h-11', 'min-w-11');
@@ -167,7 +177,9 @@ describe('interruttore del tema', () => {
 
 describe('cambio lingua', () => {
   it('ha due posizioni, con l\'italiano attivo di partenza', async () => {
+    const user = userEvent.setup();
     await mount('/activities');
+    await openSettings(user);
     const group = await screen.findByRole('group', { name: 'Lingua' });
     expect(within(group).getByRole('button', { name: 'Italiano' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(group).getByRole('button', { name: 'English' })).toHaveAttribute('aria-pressed', 'false');
@@ -176,6 +188,7 @@ describe('cambio lingua', () => {
   it('passando a English cambiano i testi della navigazione e della pagina, e l\'attributo lang', async () => {
     const user = userEvent.setup();
     await mount('/activities');
+    await openSettings(user);
     const group = await screen.findByRole('group', { name: 'Lingua' });
     await user.click(within(group).getByRole('button', { name: 'English' }));
 

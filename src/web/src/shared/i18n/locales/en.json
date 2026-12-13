@@ -10,6 +10,10 @@
     "analysis": "Analysis",
     "profile": "Profile"
   },
+  "settings": {
+    "label": "Settings",
+    "title": "Settings"
+  },
   "theme": {
     "label": "Theme",
     "system": "System",
@@ -404,7 +408,8 @@
       "loading": "Loading the profile…",
       "empty": "The profile is empty: add at least your thresholds to get zones, load and estimates.",
       "retroactiveTitle": "How dates work",
-      "retroactive": "A value applies from the date you give until the next value of the same type. The first value of a type also applies to earlier dates, so activities already present are calculated right away. Adding, correcting or deleting a value recalculates the affected activities in the background.",
+      "retroactive": "A value applies from the date you give until the next value of the same type. The first value of a type also applies to earlier dates, so activities already present are calculated right away. Adding, correcting or deleting a value recalculates the affected activities in the background. Height, date of birth and sex have no date: they apply to all activities.",
+      "appliesToAll": "Applies to all activities",
       "asOf": "Values in force on {{date}}.",
       "notSet": "Not set",
       "inForceSince": "In force since {{date}}",
@@ -427,6 +432,9 @@
       "form": {
         "add": "Add value",
         "addLabel": "Add value: {{kind}}",
+        "editStaticLabel": "Edit: {{kind}}",
+        "removeStaticLabel": "Remove: {{kind}}",
+        "confirmRemoveStatic": "Remove the value of {{kind}}? The affected activities will be recalculated.",
         "legend": "Value: {{kind}}",
         "value": "Value ({{unit}})",
         "valueSex": "Sex",

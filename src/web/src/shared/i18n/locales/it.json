@@ -10,6 +10,10 @@
     "analysis": "Analisi",
     "profile": "Profilo"
   },
+  "settings": {
+    "label": "Impostazioni",
+    "title": "Impostazioni"
+  },
   "theme": {
     "label": "Tema",
     "system": "Sistema",
@@ -404,7 +408,8 @@
       "loading": "Caricamento del profilo…",
       "empty": "Il profilo è vuoto: aggiungi almeno le soglie per ottenere zone, carico e stime.",
       "retroactiveTitle": "Come valgono le date",
-      "retroactive": "Un valore vale dalla data indicata fino al valore successivo dello stesso tipo. Il primo valore di un tipo vale anche per le date precedenti, così le attività già presenti si calcolano subito. Aggiungere, correggere o cancellare un valore ricalcola in background le attività interessate.",
+      "retroactive": "Un valore vale dalla data indicata fino al valore successivo dello stesso tipo. Il primo valore di un tipo vale anche per le date precedenti, così le attività già presenti si calcolano subito. Aggiungere, correggere o cancellare un valore ricalcola in background le attività interessate. Altezza, data di nascita e sesso non hanno data: valgono per tutte le attività.",
+      "appliesToAll": "Vale per tutte le attività",
       "asOf": "Valori in vigore al {{date}}.",
       "notSet": "Non impostato",
       "inForceSince": "In vigore dal {{date}}",
@@ -427,6 +432,9 @@
       "form": {
         "add": "Aggiungi valore",
         "addLabel": "Aggiungi valore: {{kind}}",
+        "editStaticLabel": "Modifica: {{kind}}",
+        "removeStaticLabel": "Rimuovi: {{kind}}",
+        "confirmRemoveStatic": "Rimuovere il valore di {{kind}}? Le attività interessate verranno ricalcolate.",
         "legend": "Valore: {{kind}}",
         "value": "Valore ({{unit}})",
         "valueSex": "Sesso",

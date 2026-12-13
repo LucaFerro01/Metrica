@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDaysIso, addYearsIso, formatIsoDate, isIsoDate, todayIso } from './dates';
 import { fieldProblems, problemCode } from './problems';
-import { birthDateMin, parseDecimal, validateValidFrom, validateValue, validFromMax } from './profileRules';
+import { birthDateMin, isStaticKind, parseDecimal, STATIC_VALID_FROM, VALID_FROM_MIN, validateValidFrom, validateValue, validFromMax } from './profileRules';
 import { formatPace, parsePace, speedToPaceSeconds } from './units';
 import { limitToInput, validateLimits } from './zoneRules';
 
@@ -198,5 +198,14 @@ describe('validazione dei limiti delle zone (stesse regole del servizio)', () =>
     expect(limitToInput('hr', 143.456)).toBe('143.46');
     expect(limitToInput('hr', 120)).toBe('120');
     expect(limitToInput('run_pace', 286.4)).toBe('4:46');
+  });
+});
+
+describe('tipi senza data di validità', () => {
+  it('altezza, data di nascita e sesso sono statici e usano la data minima del servizio', () => {
+    expect(['height', 'birth_date', 'sex'].every((k) => isStaticKind(k as never))).toBe(true);
+    expect(['hr_max', 'hr_rest', 'ftp', 'run_threshold_pace', 'css', 'weight'].some((k) => isStaticKind(k as never))).toBe(false);
+    expect(STATIC_VALID_FROM).toBe('1970-01-01');
+    expect(STATIC_VALID_FROM).toBe(VALID_FROM_MIN);
   });
 });

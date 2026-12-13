@@ -1,15 +1,17 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, SelectField, TextField } from '@/shared/ui';
-import { analyticsKeys, putProfileValue } from '../data/analyticsApi';
+import { analyticsKeys, deleteProfileValue, putProfileValue } from '../data/analyticsApi';
 import { todayIso } from '../data/dates';
 import {
   birthDateMin,
   MAX_AGE_YEARS,
   NUMERIC_RULES,
   isNumericKind,
+  isStaticKind,
   parseDecimal,
   SEX_VALUES,
+  STATIC_VALID_FROM,
   VALID_FROM_MIN,
   validateValidFrom,
   validateValue,
@@ -31,6 +33,12 @@ interface ValueFormProps {
   kindLabel: string;
   /** Correzione di un valore esistente: testo e data precompilati. Assente = nuovo valore, data di oggi. */
   initial?: ValueFormInitial;
+  /**
+   * Solo per altezza, data di nascita e sesso: identificativi dei valori con una data diversa da `STATIC_VALID_FROM` (creati dalla
+   * versione precedente). Dopo aver salvato il nuovo valore si cancellano; se la cancellazione fallisce si mostra l'errore generico e
+   * si riprova al salvataggio successivo.
+   */
+  legacyIds?: readonly string[];
   /** Il valore è stato salvato (il modulo si chiude e l'esito si annuncia altrove). */
   onSaved: () => void;
   onCancel: () => void;
@@ -41,7 +49,7 @@ interface ValueFormProps {
  * corregge. Convalida come il servizio (intervalli di `profileRules`) e, se il servizio rifiuta, mostra i suoi codici per campo con
  * testi tradotti: mai testo del server né il valore inserito. Il focus va al primo campo, e al primo campo non valido dopo un errore.
  */
-export function ValueForm({ kind, kindLabel, initial, onSaved, onCancel }: ValueFormProps) {
+export function ValueForm({ kind, kindLabel, initial, legacyIds = [], onSaved, onCancel }: ValueFormProps) {
   const { t } = useTranslation();
   const format = useAnalyticsFormat();
   const refresh = useRefreshAfterChange();
@@ -70,6 +78,8 @@ export function ValueForm({ kind, kindLabel, initial, onSaved, onCancel }: Value
 
   const today = todayIso();
   const numeric = isNumericKind(kind);
+  // Altezza, data di nascita e sesso valgono per tutte le attività: nessun campo data, `valid_from` fisso.
+  const isStatic = isStaticKind(kind);
   const rule = numeric ? NUMERIC_RULES[kind] : undefined;
 
   function valueMessage(error: ValueFieldError | undefined): string | undefined {
@@ -119,7 +129,7 @@ export function ValueForm({ kind, kindLabel, initial, onSaved, onCancel }: Value
     event.preventDefault();
     if (submitting.current) return;
     const checkedValue = validateValue(kind, value, today);
-    const checkedFrom = validateValidFrom(validFrom, today);
+    const checkedFrom = isStatic ? { ok: true as const, value: STATIC_VALID_FROM } : validateValidFrom(validFrom, today);
     setValueError(checkedValue.ok ? undefined : checkedValue.code);
     setValidFromError(checkedFrom.ok ? undefined : checkedFrom.code);
     setFormError(undefined);
@@ -137,6 +147,19 @@ export function ValueForm({ kind, kindLabel, initial, onSaved, onCancel }: Value
     if (result.ok) {
       // Zone, proposte e stato dipendono dalle soglie: si rileggono insieme al profilo.
       refresh(analyticsKeys.profile(), analyticsKeys.zones());
+      if (legacyIds.length > 0) {
+        submitting.current = true;
+        setPending(true);
+        const cleaned = await removeLegacy(legacyIds);
+        submitting.current = false;
+        setPending(false);
+        if (!cleaned) {
+          refresh(analyticsKeys.profile(), analyticsKeys.zones());
+          setFormError('failed');
+          return;
+        }
+        refresh(analyticsKeys.profile(), analyticsKeys.zones());
+      }
       onSaved();
       return;
     }
@@ -147,9 +170,11 @@ export function ValueForm({ kind, kindLabel, initial, onSaved, onCancel }: Value
     } else if (failure.kind === 'problem' && failure.status === 400 && failure.fields.length > 0) {
       const mapped = mapValueProblems(failure.fields);
       setValueError(mapped.value);
-      setValidFromError(mapped.validFrom);
-      setFormError(mapped.other && !mapped.value && !mapped.validFrom ? 'other' : undefined);
-      if (mapped.value || mapped.validFrom) setFocusInvalid((tick) => tick + 1);
+      // Per i tipi senza data il campo non c'è: un errore su `validFrom` si mostra come errore generico del modulo.
+      const from = isStatic ? undefined : mapped.validFrom;
+      setValidFromError(from);
+      setFormError((mapped.other || (isStatic && mapped.validFrom)) && !mapped.value && !from ? 'other' : undefined);
+      if (mapped.value || from) setFocusInvalid((tick) => tick + 1);
     } else {
       setFormError('failed');
     }
@@ -226,6 +251,9 @@ export function ValueForm({ kind, kindLabel, initial, onSaved, onCancel }: Value
           </div>
         )}
 
+        {isStatic ? (
+          <p className="text-sm text-muted">{t('analytics.profile.appliesToAll')}</p>
+        ) : (
         <TextField
           label={t('analytics.profile.form.validFrom')}
           type="date"
@@ -240,6 +268,7 @@ export function ValueForm({ kind, kindLabel, initial, onSaved, onCancel }: Value
           min={VALID_FROM_MIN}
           max={validFromMax(today)}
         />
+        )}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending}>
             {pending ? t('analytics.profile.form.saving') : t('analytics.profile.form.save')}
@@ -261,4 +290,13 @@ export function ValueForm({ kind, kindLabel, initial, onSaved, onCancel }: Value
       ) : null}
     </form>
   );
+}
+
+/** Cancella i valori «vecchi» in sequenza; un 404 (già cancellato) conta come riuscito. `false` al primo errore. */
+async function removeLegacy(ids: readonly string[]): Promise<boolean> {
+  for (const id of ids) {
+    const result = await deleteProfileValue(id);
+    if (!result.ok && !(result.failure.kind === 'problem' && result.failure.code === 'profile-value-not-found')) return false;
+  }
+  return true;
 }

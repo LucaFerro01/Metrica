@@ -76,7 +76,7 @@ describe('nessun dato sulla salute fuori dalla pagina', () => {
 
     // Correzione dell'altezza.
     const height = screen.getByRole('article', { name: 'Altezza' });
-    await user.click(within(height).getByRole('button', { name: 'Correggi il valore del 1 feb 2026' }));
+    await user.click(within(height).getByRole('button', { name: 'Modifica: Altezza' }));
     const heightField = within(height).getByLabelText('Valore (cm)');
     await user.clear(heightField);
     await user.type(heightField, '178');

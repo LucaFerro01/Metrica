@@ -90,7 +90,7 @@ src/web/
 ├── src/
 │   ├── main.tsx
 │   ├── index.css         Tailwind e variabili di tema (UNICO punto dei colori, chiaro e scuro)
-│   ├── app/              router, provider, layout (AppShell, BottomNav, SideNav, ThemeToggle, LanguageSwitch)
+│   ├── app/              router, provider, layout (AppShell, BottomNav, SideNav, SettingsMenu con ThemeToggle e LanguageSwitch)
 │   ├── features/
 │   │   ├── auth/         sessione, guardia, uscita, pagine Accedi, Registrati e Profilo (`profile/`) + index.ts
 │   │   └── activities/   upload/, pending/ (upload in sospeso), data/ (API, ricerca), display/, list/, detail/ + index.ts (interfaccia pubblica)

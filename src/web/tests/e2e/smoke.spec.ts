@@ -62,6 +62,7 @@ for (const path of ['/activities', '/upload', '/activities/abc-123']) {
 
 test('il cambio di lingua e di tema funziona e resta dopo il ricaricamento', async ({ page }) => {
   await page.goto('/activities');
+  await page.getByRole('button', { name: 'Impostazioni' }).click();
   await page.getByRole('group', { name: 'Lingua' }).getByRole('button', { name: 'English' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Activities' })).toBeVisible();
   await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark' }).click();

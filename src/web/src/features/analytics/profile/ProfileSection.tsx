@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { analyticsKeys, fetchProfile, type ProfileKindState, type ProfileResponse } from '../data/analyticsApi';
-import { PROFILE_KINDS } from '../data/profileRules';
+import { isStaticKind, PROFILE_KINDS } from '../data/profileRules';
 import { LoadingStatus } from '../display/LoadingStatus';
 import { Notice } from '../display/Notice';
 import { RequestError } from '../display/RequestError';
@@ -10,6 +10,7 @@ import { useNotice } from '../display/useNotice';
 import { AnalysisSection } from '../page/AnalysisSection';
 import { KindCard } from './KindCard';
 import { ProposalsPanel } from './ProposalsPanel';
+import { StaticKindCard } from './StaticKindCard';
 
 /**
  * Sezione Profilo (REQ-006, REQ-007, REQ-008): proposte da confermare, valori correnti e storico per tipo, con aggiunta,
@@ -58,9 +59,13 @@ function ProfileBody({ profile }: { profile: ProfileResponse }) {
       <ProposalsPanel proposals={profile.pendingProposals} notice={proposalNotice} />
 
       <div className="grid min-w-0 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-        {PROFILE_KINDS.map((kind) => (
-          <KindCard key={kind} kind={kind} state={byKind.get(kind)} />
-        ))}
+        {PROFILE_KINDS.map((kind) =>
+          isStaticKind(kind) ? (
+            <StaticKindCard key={kind} kind={kind} state={byKind.get(kind)} />
+          ) : (
+            <KindCard key={kind} kind={kind} state={byKind.get(kind)} />
+          ),
+        )}
       </div>
     </div>
   );

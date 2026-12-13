@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   entry,
   json,
+  noContent,
   problem,
   proposal,
   SERVER_DETAIL,
@@ -186,21 +187,21 @@ describe('aggiunta di un valore', () => {
     expect(within(group).queryByText(/min\/km/)).not.toBeInTheDocument();
   });
 
-  it('data di nascita e sesso hanno il controllo adatto e inviano il testo', async () => {
+  it('data di nascita e sesso hanno il controllo adatto e inviano il testo con validFrom 1970-01-01', async () => {
     const user = userEvent.setup();
     const { api } = await mount();
     await openAdd(user, 'Sesso');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Sesso' }), 'female');
     await user.click(saveButton());
     await waitFor(() => expect(api.to('PUT /profile/values')).toHaveLength(1));
-    expect(api.to('PUT /profile/values')[0]!.body).toEqual({ kind: 'sex', validFrom: TODAY, value: 'female' });
+    expect(api.to('PUT /profile/values')[0]!.body).toEqual({ kind: 'sex', validFrom: '1970-01-01', value: 'female' });
     await screen.findByText('Valore salvato.');
 
     await openAdd(user, 'Data di nascita');
     await user.type(screen.getByLabelText('Data di nascita', { selector: 'input' }), '1990-05-17');
     await user.click(saveButton());
     await waitFor(() => expect(api.to('PUT /profile/values')).toHaveLength(2));
-    expect(api.to('PUT /profile/values')[1]!.body).toEqual({ kind: 'birth_date', validFrom: TODAY, value: '1990-05-17' });
+    expect(api.to('PUT /profile/values')[1]!.body).toEqual({ kind: 'birth_date', validFrom: '1970-01-01', value: '1990-05-17' });
   });
 
   it('«Annulla» chiude il modulo senza chiamate e riporta il focus al pulsante', async () => {
@@ -252,6 +253,14 @@ describe('validazione lato client (AC-007)', () => {
     await user.click(saveButton());
     expect(await screen.findByText('La data di nascita deve essere passata e non più vecchia di 120 anni.')).toBeInTheDocument();
 
+    expect(api.to('PUT /profile/values')).toHaveLength(0);
+  });
+
+  it('«in vigore dal» fuori dai limiti è rifiutato prima di inviare (tipi con data)', async () => {
+    const user = userEvent.setup();
+    const { api } = await mount();
+    await openAdd(user, 'Peso');
+    await user.type(screen.getByLabelText('Valore (kg)'), '70');
     const from = screen.getByLabelText('In vigore dal');
     await user.clear(from);
     await user.type(from, '1969-01-01');
@@ -585,5 +594,130 @@ describe('proposte di soglia (AC-008)', () => {
     hold.release();
     await screen.findByText('Proposta confermata: la soglia vale da oggi.');
     expect(api.to('POST /profile/proposals/{id}/confirm')).toHaveLength(1);
+  });
+});
+
+describe('altezza, data di nascita e sesso: senza data, valgono per tutte le attività (DEC-015)', () => {
+  const STATIC_CARDS = ['Altezza', 'Data di nascita', 'Sesso'] as const;
+
+  it.each(STATIC_CARDS)('«%s»: il modulo non ha il campo data e dice che vale per tutte le attività', async (kind) => {
+    const user = userEvent.setup();
+    await mount();
+    await openAdd(user, kind);
+    const group = screen.getByRole('group', { name: `Valore: ${kind}` });
+    expect(within(group).queryByLabelText('In vigore dal')).not.toBeInTheDocument();
+    expect(within(group).queryByText(/Predefinita: oggi/)).not.toBeInTheDocument();
+    expect(within(group).getByText('Vale per tutte le attività')).toBeInTheDocument();
+  });
+
+  it('mostra il valore senza data né storico, con testo «Vale per tutte le attività»', async () => {
+    await mount({ values: [entry(1, 'height', '1970-01-01', 178)] });
+    const height = card('Altezza');
+    expect(within(height).getByText('178 cm')).toBeInTheDocument();
+    expect(within(height).getByText('Vale per tutte le attività')).toBeInTheDocument();
+    expect(within(height).queryByText(/In vigore dal/)).not.toBeInTheDocument();
+    expect(within(height).queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  it('salva con validFrom 1970-01-01 e, senza valori legacy, non cancella nulla', async () => {
+    const user = userEvent.setup();
+    const { api } = await mount();
+    await openAdd(user, 'Altezza');
+    await user.type(screen.getByLabelText('Valore (cm)'), '178');
+    await user.click(saveButton());
+    await waitFor(() => expect(api.to('PUT /profile/values')).toHaveLength(1));
+    expect(api.to('PUT /profile/values')[0]!.body).toEqual({ kind: 'height', validFrom: '1970-01-01', value: 178 });
+    expect(await within(card('Altezza')).findByText('Valore salvato.')).toBeInTheDocument();
+    expect(api.to('DELETE /profile/values/{id}')).toHaveLength(0);
+  });
+
+  it('modifica: precompila il valore e salva di nuovo a 1970-01-01', async () => {
+    const user = userEvent.setup();
+    const { api } = await mount({ values: [entry(1, 'height', '1970-01-01', 178)] });
+    const height = card('Altezza');
+    await user.click(within(height).getByRole('button', { name: 'Modifica: Altezza' }));
+    const value = within(height).getByLabelText('Valore (cm)');
+    expect(value).toHaveValue('178');
+    await user.clear(value);
+    await user.type(value, '180');
+    await user.click(within(height).getByRole('button', { name: 'Salva' }));
+    await waitFor(() => expect(api.to('PUT /profile/values')).toHaveLength(1));
+    expect(api.to('PUT /profile/values')[0]!.body).toEqual({ kind: 'height', validFrom: '1970-01-01', value: 180 });
+    expect(await within(height).findByText('180 cm')).toBeInTheDocument();
+    expect(api.to('DELETE /profile/values/{id}')).toHaveLength(0);
+  });
+
+  it('dati legacy: mostra il più recente per data e al salvataggio cancella gli altri dopo aver salvato a 1970', async () => {
+    const user = userEvent.setup();
+    const { api } = await mount({
+      values: [entry(1, 'height', '2025-01-01', 170), entry(2, 'height', '2026-03-01', 175), entry(3, 'weight', '2026-03-01', 70)],
+    });
+    const height = card('Altezza');
+    expect(within(height).getByText('175 cm')).toBeInTheDocument();
+    await user.click(within(height).getByRole('button', { name: 'Modifica: Altezza' }));
+    const value = within(height).getByLabelText('Valore (cm)');
+    expect(value).toHaveValue('175');
+    await user.clear(value);
+    await user.type(value, '176');
+    await user.click(within(height).getByRole('button', { name: 'Salva' }));
+    await waitFor(() => expect(api.to('DELETE /profile/values/{id}')).toHaveLength(2));
+    expect(api.to('PUT /profile/values')[0]!.body).toEqual({ kind: 'height', validFrom: '1970-01-01', value: 176 });
+    const deleted = api.to('DELETE /profile/values/{id}').map((call) => call.path).sort();
+    expect(deleted).toEqual([`/api/analytics/profile/values/${uuid(1)}`, `/api/analytics/profile/values/${uuid(2)}`]);
+    expect(await within(height).findByText('Valore salvato.')).toBeInTheDocument();
+    expect(await within(height).findByText('176 cm')).toBeInTheDocument();
+    // Il peso (tipo con data) non è toccato.
+    expect(api.to('DELETE /profile/values/{id}').some((call) => call.path.endsWith(uuid(3)))).toBe(false);
+  });
+
+  it('se la cancellazione dei legacy fallisce mostra l\'errore generico e al salvataggio successivo riprova', async () => {
+    const user = userEvent.setup();
+    let deletes = 0;
+    const { api } = await mount({
+      values: [entry(1, 'sex', '2026-01-01', 'male')],
+      handlers: {
+        'DELETE /profile/values/{id}': (call, state) => {
+          deletes += 1;
+          if (deletes === 1) return problem('internal-error', 500);
+          const index = state.values.findIndex((v) => call.path.endsWith(v.id));
+          state.values.splice(index, 1);
+          return noContent();
+        },
+      },
+    });
+    const sex = card('Sesso');
+    await user.click(within(sex).getByRole('button', { name: 'Modifica: Sesso' }));
+    await user.click(within(sex).getByRole('button', { name: 'Salva' }));
+    expect(await within(sex).findByText('Non è stato possibile salvare il valore. Riprova.')).toBeInTheDocument();
+    expect(within(sex).getByRole('group', { name: 'Valore: Sesso' })).toBeInTheDocument();
+    expect(api.to('PUT /profile/values')).toHaveLength(1);
+    expect(api.to('DELETE /profile/values/{id}')).toHaveLength(1);
+    await user.click(within(sex).getByRole('button', { name: 'Salva' }));
+    await waitFor(() => expect(api.to('DELETE /profile/values/{id}')).toHaveLength(2));
+    expect(await within(sex).findByText('Valore salvato.')).toBeInTheDocument();
+    expect(api.to('PUT /profile/values')[1]!.body).toEqual({ kind: 'sex', validFrom: '1970-01-01', value: 'male' });
+  });
+
+  it('«Rimuovi» chiede conferma e cancella il valore', async () => {
+    const user = userEvent.setup();
+    const { api } = await mount({ values: [entry(1, 'sex', '1970-01-01', 'female')] });
+    const sex = card('Sesso');
+    await user.click(within(sex).getByRole('button', { name: 'Rimuovi: Sesso' }));
+    await user.click(within(sex).getByRole('button', { name: 'Annulla' }));
+    expect(api.to('DELETE /profile/values/{id}')).toHaveLength(0);
+    await user.click(within(sex).getByRole('button', { name: 'Rimuovi: Sesso' }));
+    await user.click(within(sex).getByRole('button', { name: 'Sì, cancella' }));
+    await waitFor(() => expect(api.to('DELETE /profile/values/{id}')).toHaveLength(1));
+    expect(await within(sex).findByText('Valore cancellato.')).toBeInTheDocument();
+    expect(await within(sex).findByText('Non impostato')).toBeInTheDocument();
+  });
+
+  it('un 400 sul campo value mantiene i codici di errore del servizio', async () => {
+    const user = userEvent.setup();
+    await mount({ handlers: { 'PUT /profile/values': () => validationProblem(['value', 'out-of-range']) } });
+    await openAdd(user, 'Altezza');
+    await user.type(screen.getByLabelText('Valore (cm)'), '178');
+    await user.click(saveButton());
+    expect(await screen.findByText('Inserisci un valore da 80 a 260 cm.')).toBeInTheDocument();
   });
 });

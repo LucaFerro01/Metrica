@@ -77,6 +77,7 @@ describe('struttura e accessibilità', () => {
   it("offre tema e lingua anche senza la barra dell'app", async () => {
     api();
     await mount();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Impostazioni' }));
     expect(screen.getByRole('group', { name: 'Tema' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Lingua' })).toBeInTheDocument();
   });

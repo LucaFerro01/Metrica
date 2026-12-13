@@ -44,6 +44,21 @@ export function isProfileKind(value: string): value is ProfileKind {
   return (PROFILE_KINDS as readonly string[]).includes(value);
 }
 
+/** Tipi che valgono per tutte le attività: nessuna data di validità nel modulo, un solo valore (niente storico). */
+export const STATIC_KINDS = ['height', 'birth_date', 'sex'] as const;
+export type StaticKind = (typeof STATIC_KINDS)[number];
+
+export function isStaticKind(kind: ProfileKind): kind is StaticKind {
+  return (STATIC_KINDS as readonly string[]).includes(kind);
+}
+
+/**
+ * `valid_from` con cui il web salva sempre altezza, data di nascita e sesso. È `MinValidFrom` del servizio (`ProfileLimits.cs`): con
+ * DEC-015 il valore in vigore prima del primo `valid_from` è il primo, quindi un valore a questa data vale per tutto lo storico.
+ * Il salvataggio è un upsert su (tipo, `valid_from`): salvare di nuovo sostituisce il valore.
+ */
+export const STATIC_VALID_FROM = '1970-01-01';
+
 export function isNumericKind(kind: ProfileKind): kind is NumericKind {
   return kind in NUMERIC_RULES;
 }

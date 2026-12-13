@@ -165,6 +165,8 @@ test.describe('italiano', () => {
 
   test('la voce «Analisi» è nella navigazione e porta alla pagina', async ({ page }) => {
     await mockAnalytics(page);
+    // L'elenco delle attivita' e' simulato: senza, la richiesta andrebbe al gateway reale (se acceso) e un 401 riporterebbe al login.
+    await page.route('**/api/activities?**', (route) => json(route, { items: [], page: 1, pageSize: 20, total: 0 }));
     await page.goto('/activities');
     await page.getByRole('link', { name: 'Analisi' }).filter({ visible: true }).first().click();
     await expect(page).toHaveURL(/\/analisi$/);
