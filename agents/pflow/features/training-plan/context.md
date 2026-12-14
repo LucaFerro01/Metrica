@@ -1,0 +1,29 @@
+---
+schema_version: 1
+kind: feature
+key: training-plan
+title: "Programmazione (training-plan)"
+branch: "feature/training-plan"
+integration_branch: null
+base_commit: null
+workspace_mode: primary
+status: implementation
+created_at: 2026-12-14
+---
+
+# Programmazione (training-plan)
+
+## Goal
+Modelli di allenamento, allenamenti a step, calendario e matching tra allenamento pianificato e attività svolta, riusando gli eventi di activities e le zone/soglie di analytics
+
+## Sessions
+- 2026-12-14 — development initialized
+- 2026-12-14 — piano confermato dall'utente (29 task, DEC-001…022); stato `implementation`
+- 2026-12-14 — T01 completato (tier strong, revisione indipendente Approved al primo giro; Formulas.Tests 214 verdi, golden e purezza invariati; una nota minore sul test dei limiti di FC corretta); commit in attesa dell'utente
+- 2026-12-14 — requisiti raccolti con 13 domande (web completo senza PWA, intensità relativa e assoluta, matching automatico con correzione manuale, piani periodizzati con bozza generata, aderenza volume+carico, export FIT e ICS, multisport pianificato ma non abbinato, giorno UTC, calendario come snapshot, UserDeleted fuori scope); requisiti confermati dall'utente
+
+## Requirements
+`requirements.md`: bozza con 47 REQ e 28 AC (2026-12-14), confermati dall'utente il 2026-12-14. Scelte: backend `training-plan` più Dashboard, Libreria, Calendario e Piani nel web (PWA offline fuori scope); step con target relativi (zone/soglie di analytics) e assoluti; matching automatico con correzione manuale; piani periodizzati (macro/meso/microcicli, taper, avvisi) con bozza generata modificabile; aderenza su volume e carico; export FIT workout e ICS; multisport pianificato ma non abbinato; giorno UTC; calendario come snapshot dei template.
+
+## Plans
+- [plan.md](plan.md): status `ready`, 29 task (T01–T29), decisioni DEC-001…DEC-022 in `decisions.md` (DEC-001…022 confermate dall'utente il 2026-12-14), gate di revisione indipendente Approved al terzo giro; `baseline.md` con la ricognizione del codice. Confermato dall'utente il 2026-12-14; nome della migrazione `InitialTrainingPlanSchema` da confermare con l'approvazione di T10.
