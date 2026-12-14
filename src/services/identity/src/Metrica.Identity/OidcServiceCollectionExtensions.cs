@@ -35,6 +35,7 @@ internal static class OidcServiceCollectionExtensions
         ["activities"] = ApiAudiences.Activities,
         ["ingestion"] = ApiAudiences.Ingestion,
         ["analytics"] = ApiAudiences.Analytics,
+        ["training-plan"] = ApiAudiences.TrainingPlan,
     };
 
     internal static IServiceCollection AddOidcServer(this IServiceCollection services)

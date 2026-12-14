@@ -155,7 +155,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T03: Scope `training-plan` in identity, rotta e cluster nel gateway, script di avvio
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-040, DEC-009
 **Depends on:** T02
 **Tier:** strong — confine di sicurezza (audience, scope e inoltro del token) e modifica a due servizi esistenti con test a elenchi fissi

@@ -81,6 +81,24 @@ public sealed class RoutingTests
     }
 
     [Theory]
+    [InlineData("/api/training-plan/plans", "/plans")]
+    [InlineData("/api/training-plan/plans/" + Id + "/steps", "/plans/" + Id + "/steps")]
+    [InlineData("/api/training-plan/calendar?from=2026-01-01&to=2026-02-01", "/calendar?from=2026-01-01&to=2026-02-01")]
+    [InlineData("/api/training-plan/plans/", "/plans/")]
+    [InlineData("/api/training-plan/a%20b?q=a+b&e=", "/a%20b?q=a+b&e=")]
+    public async Task TrainingPlanPaths_AreRewrittenWithoutThePrefix_AndTheQueryIsUntouched(string clientTarget, string backendTarget)
+    {
+        await using var scenario = await Scenario.StartAsync();
+
+        using var response = await scenario.Client.GetAsync(clientTarget);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var request = scenario.AssertReachedOnly(scenario.TrainingPlan);
+        Assert.Equal(backendTarget, request.RawTarget);
+        Assert.DoesNotContain("//", request.Path);
+    }
+
+    [Theory]
     [InlineData("/api/activitiesXYZ")]
     [InlineData("/api/activitiesXYZ/abc")]
     [InlineData("/api/activities2")]
@@ -88,7 +106,8 @@ public sealed class RoutingTests
     [InlineData("/api/ingestionXYZ/uploads")]
     [InlineData("/api/unknown")]
     [InlineData("/api/unknown/x")]
-    [InlineData("/api/training-plan/plans")]
+    [InlineData("/api/training-planXYZ")]
+    [InlineData("/api/training-planXYZ/plans")]
     [InlineData("/api/analyticsXYZ")]
     [InlineData("/api/analyticsXYZ/profile")]
     [InlineData("/analytics/profile")]

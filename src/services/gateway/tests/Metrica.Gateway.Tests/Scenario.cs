@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace Metrica.Gateway.Tests;
 
 /// <summary>
-/// Gateway reale davanti a quattro server di prova (ingestion, activities, identity e analytics) su porte effimere e a un finto provider OIDC.
+/// Gateway reale davanti a cinque server di prova (ingestion, activities, identity, analytics e training-plan) su porte effimere e a un finto provider OIDC.
 /// <see cref="Client"/> si comporta come il web: per le rotte protette (<c>/api/*</c> tranne <c>/api/identity</c> e
 /// <c>/api/bff</c>) invia il cookie di una sessione ottenuta con un login vero (<see cref="SignInAsync"/>) e, sui metodi non
 /// sicuri, l'intestazione anti-CSRF. <see cref="Raw"/> invece non aggiunge nulla.
@@ -18,12 +18,13 @@ internal sealed class Scenario : IAsyncDisposable
     private string? _sessionCookie;
 
     private Scenario(
-        StubBackend ingestion, StubBackend activities, StubBackend identity, StubBackend analytics, FakeOidcProvider provider, ManualTimeProvider? clock, GatewayHost host)
+        StubBackend ingestion, StubBackend activities, StubBackend identity, StubBackend analytics, StubBackend trainingPlan, FakeOidcProvider provider, ManualTimeProvider? clock, GatewayHost host)
     {
         Ingestion = ingestion;
         Activities = activities;
         Identity = identity;
         Analytics = analytics;
+        TrainingPlan = trainingPlan;
         Provider = provider;
         Clock = clock;
         Host = host;
@@ -43,6 +44,8 @@ internal sealed class Scenario : IAsyncDisposable
     public StubBackend Identity { get; }
 
     public StubBackend Analytics { get; }
+
+    public StubBackend TrainingPlan { get; }
 
     public FakeOidcProvider Provider { get; }
 
@@ -64,6 +67,7 @@ internal sealed class Scenario : IAsyncDisposable
         Func<HttpContext, RecordedRequest, Task>? activitiesRespond = null,
         Func<HttpContext, RecordedRequest, Task>? identityRespond = null,
         Func<HttpContext, RecordedRequest, Task>? analyticsRespond = null,
+        Func<HttpContext, RecordedRequest, Task>? trainingPlanRespond = null,
         string? ingestionAddress = null,
         string? activitiesAddress = null,
         ManualTimeProvider? clock = null,
@@ -73,6 +77,7 @@ internal sealed class Scenario : IAsyncDisposable
         var activities = await StubBackend.StartAsync(activitiesRespond);
         var identity = await StubBackend.StartAsync(identityRespond);
         var analytics = await StubBackend.StartAsync(analyticsRespond);
+        var trainingPlan = await StubBackend.StartAsync(trainingPlanRespond);
         var provider = await FakeOidcProvider.StartAsync(clock);
         var all = BffHarness.AuthSettings(provider);
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
@@ -88,8 +93,9 @@ internal sealed class Scenario : IAsyncDisposable
             time: clock,
             configureServices: configureServices,
             identityAddress: identity.Address,
-            analyticsAddress: analytics.Address);
-        return new Scenario(ingestion, activities, identity, analytics, provider, clock, host);
+            analyticsAddress: analytics.Address,
+            trainingPlanAddress: trainingPlan.Address);
+        return new Scenario(ingestion, activities, identity, analytics, trainingPlan, provider, clock, host);
     }
 
     /// <summary>
@@ -125,7 +131,7 @@ internal sealed class Scenario : IAsyncDisposable
     /// <summary>Il backend atteso ha ricevuto una sola richiesta e l'altro nessuna (identity esclusa: non fa parte delle rotte protette).</summary>
     public RecordedRequest AssertReachedOnly(StubBackend expected)
     {
-        var others = new[] { Ingestion, Activities, Identity, Analytics }.Where(b => !ReferenceEquals(b, expected));
+        var others = new[] { Ingestion, Activities, Identity, Analytics, TrainingPlan }.Where(b => !ReferenceEquals(b, expected));
         foreach (var other in others)
         {
             Assert.Empty(other.Requests);
@@ -140,6 +146,7 @@ internal sealed class Scenario : IAsyncDisposable
         Assert.Empty(Activities.Requests);
         Assert.Empty(Identity.Requests);
         Assert.Empty(Analytics.Requests);
+        Assert.Empty(TrainingPlan.Requests);
     }
 
     public async ValueTask DisposeAsync()
@@ -151,6 +158,7 @@ internal sealed class Scenario : IAsyncDisposable
         await Activities.DisposeAsync();
         await Identity.DisposeAsync();
         await Analytics.DisposeAsync();
+        await TrainingPlan.DisposeAsync();
         await Provider.DisposeAsync();
         _signInGate.Dispose();
     }

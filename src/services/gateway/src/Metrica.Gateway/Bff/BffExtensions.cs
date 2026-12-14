@@ -52,7 +52,7 @@ internal static class BffExtensions
     public const string SessionPolicy = "session";
     public const string ProblemTypeInvalidNext = "urn:metrica:problem:invalid-next";
 
-    private const string Scopes = "openid profile offline_access activities ingestion analytics";
+    private const string Scopes = "openid profile offline_access activities ingestion analytics training-plan";
 
     public static WebApplicationBuilder AddBff(this WebApplicationBuilder builder)
     {

@@ -58,7 +58,7 @@ public sealed class InternalEndpointTests(TimescaleFixture db, NatsFixture nats)
         await using var system = await InternalSystem.StartAsync(db, nats);
         var session = system.Http;
         var account = await system.Strava.Accounts.RegisterAsync(session);
-        var real = await OidcFlowSignInAsync(system, session);   // access token vero del client del gateway (activities, ingestion e analytics)
+        var real = await OidcFlowSignInAsync(system, session);   // access token vero del client del gateway (activities, ingestion, analytics e training-plan)
         var userId = account.Id;
 
         var tokens = new List<(string Name, string Token)>
@@ -68,6 +68,7 @@ public sealed class InternalEndpointTests(TimescaleFixture db, NatsFixture nats)
             ("utente, audience metrica-ingestion", system.Issuer.Create(userId, ApiAudiences.Ingestion)),
             ("utente, audience metrica-activities", system.Issuer.Create(userId, ApiAudiences.Activities)),
             ("utente, audience metrica-analytics", system.Issuer.Create(userId, ApiAudiences.Analytics)),
+            ("utente, audience metrica-training-plan", system.Issuer.Create(userId, ApiAudiences.TrainingPlan)),
             ("client giusto ma sub di un utente", system.Issuer.CreateService(InternalSystem.IngestionClientId, InternalSystem.InternalAudience, subject: userId.ToString())),
             ("client e audience giusti ma senza lo scope interno", system.Issuer.CreateService(InternalSystem.IngestionClientId, InternalSystem.InternalAudience, scope: "openid")),
         };
@@ -188,7 +189,7 @@ public sealed class InternalEndpointTests(TimescaleFixture db, NatsFixture nats)
     {
         await using var system = await InternalSystem.StartAsync(db, nats);
 
-        foreach (var scope in new[] { "activities", "ingestion", "analytics", "offline_access", "openid", "identity-internal activities", "inventato" })
+        foreach (var scope in new[] { "activities", "ingestion", "analytics", "training-plan", "offline_access", "openid", "identity-internal activities", "inventato" })
         {
             var reply = await system.RequestTokenAsync(scope: scope);
 

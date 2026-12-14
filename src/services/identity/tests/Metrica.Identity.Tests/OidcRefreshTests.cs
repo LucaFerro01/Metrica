@@ -40,7 +40,7 @@ public sealed class OidcRefreshTests(TimescaleFixture db, NatsFixture nats)
         Assert.NotEqual(first.AccessToken, second.AccessToken);
         Assert.Equal(account.Id.ToString("D"), second.AccessPayload.GetProperty("sub").GetString());
         Assert.Equal("at+jwt", second.AccessHeader.GetProperty("typ").GetString());
-        Assert.Equal(3, second.AccessPayload.GetProperty("aud").GetArrayLength());   // le risorse restano quelle concesse
+        Assert.Equal(4, second.AccessPayload.GetProperty("aud").GetArrayLength());   // le risorse restano quelle concesse
         Assert.Equal(400, (await OidcFlow.RefreshAsync(anonymous, first.RefreshToken)).Code);   // il vecchio e' respinto
     }
 

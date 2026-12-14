@@ -111,16 +111,17 @@ public sealed class ConfigurationFileTests
     }
 
     [Fact]
-    public void Clusters_PointToTheFourServicesOnLoopback()
+    public void Clusters_PointToTheFiveServicesOnLoopback()
     {
         var settings = AppSettings.Read("appsettings.json");
 
         Assert.True(settings.TryGet(out var clusters, "ReverseProxy", "Clusters"));
-        Assert.Equal(["activities", "analytics", "identity", "ingestion"], clusters.EnumerateObject().Select(c => c.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["activities", "analytics", "identity", "ingestion", "training-plan"], clusters.EnumerateObject().Select(c => c.Name).Order(StringComparer.Ordinal));
         Assert.Equal("http://127.0.0.1:5081", settings.String("ReverseProxy", "Clusters", "ingestion", "Destinations", "primary", "Address"));
         Assert.Equal("http://127.0.0.1:5082", settings.String("ReverseProxy", "Clusters", "activities", "Destinations", "primary", "Address"));
         Assert.Equal("http://127.0.0.1:5083", settings.String("ReverseProxy", "Clusters", "identity", "Destinations", "primary", "Address"));
         Assert.Equal("http://127.0.0.1:5084", settings.String("ReverseProxy", "Clusters", "analytics", "Destinations", "primary", "Address"));
+        Assert.Equal("http://127.0.0.1:5085", settings.String("ReverseProxy", "Clusters", "training-plan", "Destinations", "primary", "Address"));
         foreach (var cluster in clusters.EnumerateObject())
         {
             Assert.Single(cluster.Value.GetProperty("Destinations").EnumerateObject());
@@ -128,13 +129,13 @@ public sealed class ConfigurationFileTests
     }
 
     [Fact]
-    public void Routes_AreExactlyTheFiveDeclaredOnes_WithTheirPolicies_WithoutHostRestrictionsOrTotalTimeout()
+    public void Routes_AreExactlyTheSixDeclaredOnes_WithTheirPolicies_WithoutHostRestrictionsOrTotalTimeout()
     {
         var settings = AppSettings.Read("appsettings.json");
 
         Assert.True(settings.TryGet(out var routes, "ReverseProxy", "Routes"));
         Assert.Equal(
-            ["activities", "analytics", "identity", "ingestion", "strava-webhook"], routes.EnumerateObject().Select(r => r.Name).Order(StringComparer.Ordinal));
+            ["activities", "analytics", "identity", "ingestion", "strava-webhook", "training-plan"], routes.EnumerateObject().Select(r => r.Name).Order(StringComparer.Ordinal));
         Assert.Equal("ingestion", settings.String("ReverseProxy", "Routes", "ingestion", "ClusterId"));
         Assert.Equal("/api/ingestion/{**remainder}", settings.String("ReverseProxy", "Routes", "ingestion", "Match", "Path"));
         Assert.Equal("activities", settings.String("ReverseProxy", "Routes", "activities", "ClusterId"));
@@ -143,6 +144,10 @@ public sealed class ConfigurationFileTests
         Assert.Equal("/api/analytics/{**remainder}", settings.String("ReverseProxy", "Routes", "analytics", "Match", "Path"));
         Assert.True(settings.TryGet(out var analyticsTransforms, "ReverseProxy", "Routes", "analytics", "Transforms"));
         Assert.Contains(analyticsTransforms.EnumerateArray(), t => t.TryGetProperty("PathRemovePrefix", out var prefix) && prefix.GetString() == "/api/analytics");
+        Assert.Equal("training-plan", settings.String("ReverseProxy", "Routes", "training-plan", "ClusterId"));
+        Assert.Equal("/api/training-plan/{**remainder}", settings.String("ReverseProxy", "Routes", "training-plan", "Match", "Path"));
+        Assert.True(settings.TryGet(out var trainingPlanTransforms, "ReverseProxy", "Routes", "training-plan", "Transforms"));
+        Assert.Contains(trainingPlanTransforms.EnumerateArray(), t => t.TryGetProperty("PathRemovePrefix", out var prefix) && prefix.GetString() == "/api/training-plan");
         Assert.Equal("identity", settings.String("ReverseProxy", "Routes", "identity", "ClusterId"));
         Assert.Equal("/api/identity/{**remainder}", settings.String("ReverseProxy", "Routes", "identity", "Match", "Path"));
 
@@ -159,6 +164,7 @@ public sealed class ConfigurationFileTests
         Assert.Equal("session", settings.String("ReverseProxy", "Routes", "ingestion", "AuthorizationPolicy"));
         Assert.Equal("session", settings.String("ReverseProxy", "Routes", "activities", "AuthorizationPolicy"));
         Assert.Equal("session", settings.String("ReverseProxy", "Routes", "analytics", "AuthorizationPolicy"));
+        Assert.Equal("session", settings.String("ReverseProxy", "Routes", "training-plan", "AuthorizationPolicy"));
         Assert.Equal("anonymous", settings.String("ReverseProxy", "Routes", "identity", "AuthorizationPolicy"));
         Assert.True(settings.TryGet(out var transforms, "ReverseProxy", "Routes", "identity", "Transforms"));
         Assert.Contains(transforms.EnumerateArray(), t => t.TryGetProperty("PathRemovePrefix", out var prefix) && prefix.GetString() == "/api/identity");
@@ -189,7 +195,7 @@ public sealed class ConfigurationFileTests
     {
         var settings = AppSettings.Read("appsettings.json");
 
-        foreach (var cluster in new[] { "ingestion", "activities", "identity", "analytics" })
+        foreach (var cluster in new[] { "ingestion", "activities", "identity", "analytics", "training-plan" })
         {
             Assert.Equal("00:01:40", settings.String("ReverseProxy", "Clusters", cluster, "HttpRequest", "ActivityTimeout"));
         }
