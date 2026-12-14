@@ -328,7 +328,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T09: Core: scrittura ICS con sanificazione
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-032 (parte), AC-021 (parte)
 **Depends on:** T04
 **Tier:** strong — formato esterno con rischio di iniezione di righe e proprietà dai testi dell'utente
