@@ -271,7 +271,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T07: Core: struttura del piano periodizzato, coerenza, taper e avvisi
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-013, REQ-014, REQ-015, REQ-016, REQ-017, REQ-018, AC-008, AC-009, AC-010
 **Depends on:** T04
 **Tier:** standard — logica pura con regole e default dichiarati

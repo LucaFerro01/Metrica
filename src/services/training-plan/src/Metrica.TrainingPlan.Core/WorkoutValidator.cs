@@ -14,6 +14,23 @@ public static class ValidationErrorTypes
     public const string TooManySteps = "too-many-steps";
     public const string MinGreaterThanMax = "min-greater-than-max";
     public const string NotFinite = "not-finite";
+
+    // ---- piani periodizzati (REQ-017) ----
+
+    /// <summary>Buco: un mesociclo inizia dopo la settimana in cui finisce il precedente (<c>startWeek</c> troppo alta).</summary>
+    public const string Gap = "gap";
+
+    /// <summary>Sovrapposizione: un mesociclo inizia prima della fine del precedente (<c>startWeek</c> troppo bassa).</summary>
+    public const string Overlap = "overlap";
+
+    /// <summary>Ordine delle fasi incoerente: taper non seguito dalla fase gara (o non ultimo), gara non in coda.</summary>
+    public const string PhaseOrder = "phase-order";
+
+    /// <summary>Con le date note, il taper non termina il giorno della gara (o il giorno di gara non cade nella settimana di gara).</summary>
+    public const string TaperNotAtRace = "taper-not-at-race";
+
+    /// <summary>Lo sport di un allenamento non e' compatibile con lo sport del piano.</summary>
+    public const string SportMismatch = "sport-mismatch";
 }
 
 /// <summary>Validatore del modello degli step (REQ-008): totale, raccoglie tutti gli errori senza lanciare eccezioni.</summary>
