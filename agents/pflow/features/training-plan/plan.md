@@ -300,7 +300,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T08: Core: bozza generata, espansione sul calendario e confronto settimanale
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-019, REQ-020, REQ-021, AC-011, AC-012 (parte logica)
 **Depends on:** T05, T07
 **Tier:** standard — logica pura con regole deterministiche di DEC-014
