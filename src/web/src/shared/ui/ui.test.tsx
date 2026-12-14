@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { Button } from './Button';
 import { PageHeader } from './PageHeader';
 import { SegmentedControl } from './SegmentedControl';
+import { SelectField } from './SelectField';
+import { TextField } from './TextField';
 
 describe('Button', () => {
   it('è di tipo button per impostazione predefinita e ha un bersaglio di tocco di almeno 44 px', () => {
@@ -45,6 +47,50 @@ describe('PageHeader', () => {
 
     rerender(<PageHeader title="Titolo" />);
     expect(screen.queryByText('Descrizione')).not.toBeInTheDocument();
+  });
+});
+
+describe('TextField', () => {
+  it('collega etichetta, aiuto ed errore al campo', () => {
+    render(<TextField label="Peso" hint="In kg" error="Valore non valido" />);
+    const input = screen.getByLabelText('Peso');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    const describedBy = input.getAttribute('aria-describedby')?.split(' ') ?? [];
+    expect(describedBy).toHaveLength(2);
+    expect(document.getElementById(describedBy[0] ?? '')).toHaveTextContent('In kg');
+    expect(document.getElementById(describedBy[1] ?? '')).toHaveTextContent('Valore non valido');
+  });
+
+  it('`invalid` segna il campo come non valido senza un errore proprio', () => {
+    render(<TextField label="Limite" invalid describedByIds={['gruppo-errore']} />);
+    const input = screen.getByLabelText('Limite');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(input).toHaveAttribute('aria-describedby', 'gruppo-errore');
+  });
+
+  it('senza errore non è non valido', () => {
+    render(<TextField label="Limite" />);
+    expect(screen.getByLabelText('Limite')).not.toHaveAttribute('aria-invalid');
+  });
+});
+
+describe('SelectField', () => {
+  it('ha etichetta, opzioni, aiuto ed errore associati e si usa da tastiera', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <SelectField label="Sesso" hint="Scegli" error="Obbligatorio" onChange={onChange}>
+        <option value="">—</option>
+        <option value="male">Maschio</option>
+      </SelectField>,
+    );
+    const select = screen.getByRole('combobox', { name: 'Sesso' });
+    expect(select).toHaveAttribute('aria-invalid', 'true');
+    expect(select.getAttribute('aria-describedby')?.split(' ')).toHaveLength(2);
+    expect(select).toHaveClass('min-h-11');
+    await user.selectOptions(select, 'male');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(select).toHaveValue('male');
   });
 });
 

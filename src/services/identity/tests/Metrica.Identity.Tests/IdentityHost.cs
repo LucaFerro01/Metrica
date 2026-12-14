@@ -117,8 +117,32 @@ internal sealed class IdentityHost(
     /// <summary>Avvia l'host (i servizi si risolvono alla prima richiesta o a <c>Services</c>) e restituisce un client.</summary>
     public HttpClient Start()
     {
-        _ = Services;
+        StartWithRetry();
         return CreateClient();
+    }
+
+    /// <summary>
+    /// Avvia il server. Quando l'avvio fallisce (configurazione errata) <c>DeferredHostBuilder.DeferredHost.StartAsync</c> di
+    /// Mvc.Testing e' in corsa con la chiusura dell'host: se il fallimento arriva prima che legga i servizi, al posto
+    /// dell'errore dell'applicazione lancia <see cref="ObjectDisposedException"/> su <c>IServiceProvider</c> (osservato in CI su Linux
+    /// con piu' suite in parallelo, mai in locale). Quel caso non dice nulla sull'applicazione: si riprova con un host nuovo,
+    /// cosi' il test vede l'errore vero. Un avvio che riesce, o che fallisce con un altro errore, non e' toccato.
+    /// </summary>
+    private void StartWithRetry()
+    {
+        const int attempts = 10;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                _ = Services;
+                return;
+            }
+            catch (ObjectDisposedException ex) when (attempt < attempts && ex.ObjectName == "IServiceProvider")
+            {
+                Thread.Sleep(20 * attempt);
+            }
+        }
     }
 }
 

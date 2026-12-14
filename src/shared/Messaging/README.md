@@ -69,6 +69,14 @@ Tabella `outbox`: `id` uuid PK, `subject` text, `type` text, `payload` bytea, `c
 `attempts` integer (predefinito 0), `last_error` text nulla; indice parziale `ix_outbox_unpublished` su `created_at` dove `published_at IS NULL`.
 Un test ne verifica la forma: le migrazioni dei servizi (T09, T11) devono produrre lo stesso schema.
 
+### `AddIfAbsentAsync`: aggiunta idempotente all'outbox
+
+```csharp
+bool added = await outbox.AddIfAbsentAsync(db, subject, envelope, ct);   // OutboxExtensions, estensione di IOutbox
+```
+
+Aggiunge la busta SOLO se non c'è già una riga con lo stesso `Id` (nel change tracker del contesto o nel database); restituisce `true` se l'ha aggiunta e non chiama `SaveChanges`. Serve a chi rieseguirebbe lo stesso lavoro dopo un commit riuscito (`IOutbox.Add` lancerebbe per la chiave duplicata): `ingestion` (lavori di Strava) e `activities` (eventi sulle attività e ripubblicazione). `TContext` deve essere un `DbContext` che implementa `IOutboxDbContext`. Il controllo e la scrittura non sono atomici: chi chiama serializza gli stessi id con un lock (la chiave di riga dell'utente in `ingestion`, il lock consultivo `(utente, fonte)` in `activities`); in una corsa residua vince la chiave primaria dell'outbox (errore alla `SaveChanges`, nessuna riga doppia).
+
 ## Relay dell'outbox
 
 ```csharp
@@ -156,6 +164,10 @@ Richiede `AddNatsMessaging` e il `DbContext` registrato. `THandler` è registrat
 | `Backoff` | 1 s, 2 s, 5 s, 10 s | attesa prima del nuovo tentativo: elemento `min(consegne - 1, lunghezza - 1)` |
 | `AckWait` | 60 s | scadenza dell'ack per JetStream (il consumatore invia `AckProgress` ogni circa `AckWait / 3`) |
 | `MaxConcurrency` | 1 | messaggi in parallelo; è anche il `MaxAckPending` del consumatore JetStream |
+
+### `ConsumerSettings`: opzioni dei consumatori da configurazione
+
+`ConsumerSettings.Create(configuration, sectionName, durableName, filterSubject, defaultAckWaitSeconds)` (pubblico, uguale per tutti i servizi: `activities`, `ingestion` e `analytics` non ne hanno più una copia) costruisce i `ConsumerOptions` dai predefiniti e dalla sezione `Consumers:<Nome>`. Chiavi ammesse: `MaxDeliver` (1-100, predefinito 5), `AckWaitSeconds` (1-86400; il predefinito lo passa il chiamante, perché ogni consumatore ha il suo: 60 per `activities` e `ingestion`, 120 per `analytics`) e `BackoffMilliseconds:N` (al massimo 10 voci da 1 a 3.600.000 ms, predefinito 1, 2, 5, 10 s). Nome del durevole, subject e concorrenza non sono configurabili. Una chiave sconosciuta, un valore non intero o fuori scala, o un `BackoffMilliseconds` scritto come valore singolo fanno fallire l'avvio con un messaggio che nomina la chiave, mai il valore.
 
 Tabella `inbox`: `message_id` uuid, `consumer` text, `processed_at` timestamptz (tutte non nulle), **chiave primaria composta `(consumer, message_id)`**, nessun altro indice.
 Un test ne verifica la forma: la migrazione di `activities` (T11) deve produrre lo stesso schema.

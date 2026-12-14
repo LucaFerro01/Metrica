@@ -14,7 +14,7 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
 | [05-infrastructure.md](05-infrastructure.md) | Contenitori (Docker/Podman), script di sviluppo (Aspire: ipotesi), CI, osservabilità |
 | [06-security.md](06-security.md) | Autenticazione, sessione, CSRF, token, dati personali |
 | [07-integrations.md](07-integrations.md) | Strava, Zepp, FIT/GPX, Bryton |
-| [08-analytics.md](08-analytics.md) | Modello delle metriche e delle stime |
+| [08-analytics.md](08-analytics.md) | Modello delle metriche e delle stime: profilo, zone, carico, CTL/ATL/TSB, record, VO2max, FTP, TDEE, ricalcolo (come realizzato in `analytics`) |
 | [adr/](adr/) | Registro delle decisioni, una per file |
 
 ## Come si usa questa cartella
@@ -26,7 +26,7 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
   - **Previsto**: fa parte del disegno ma non è stato realizzato (non c'è codice).
   - **[Ipotesi]**: scelta non ancora verificata né decisa, da confermare con un prototipo o con l'uso.
   - Ciò che è una scelta già presa è scritto al presente.
-- Prefissi nei documenti: **DEC-nnn** (decisione tecnica), **REQ-nnn** (requisito), **AC-nnn** (scenario di accettazione) e **Tnn** (task del piano) vengono dai registri di sviluppo in `agents/pflow/features/` (`decisions.md`, `requirements.md`, `plan.md`, `context.md`): quello dello scheletro in `walking-skeleton-import/`, quello dell'autenticazione in `identity/` (DEC-001…DEC-022, REQ-001…031, AC-001…016, T01…T15) e quello della sincronizzazione Strava in `strava-sync/` (DEC-001…DEC-019, REQ-001…029, AC-001…020, T01…T17; la copertura requisito per requisito è in `strava-sync/coverage.md`). Le numerazioni si ripetono da una feature all'altra: il prefisso da solo non basta, serve dire di quale feature si parla.
+- Prefissi nei documenti: **DEC-nnn** (decisione tecnica), **REQ-nnn** (requisito), **AC-nnn** (scenario di accettazione) e **Tnn** (task del piano) vengono dai registri di sviluppo in `agents/pflow/features/` (`decisions.md`, `requirements.md`, `plan.md`, `context.md`): quello dello scheletro in `walking-skeleton-import/`, quello dell'autenticazione in `identity/` (DEC-001…DEC-022, REQ-001…031, AC-001…016, T01…T15) quello della sincronizzazione Strava in `strava-sync/` (DEC-001…DEC-019, REQ-001…029, AC-001…020, T01…T17; la copertura requisito per requisito è in `strava-sync/coverage.md`) e quello dell'analisi in `analytics/` (DEC-001…DEC-017, REQ-001…031, AC-001…025, T01…T20; la copertura è in `analytics/coverage.md`). Le numerazioni si ripetono da una feature all'altra: il prefisso da solo non basta, serve dire di quale feature si parla.
 
 ## Decisioni prese
 
@@ -42,11 +42,12 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
 | [0008](adr/0008-frontend-responsivo-con-guscio-nativo.md) | Front-end responsivo con due layout, predisposto per un guscio nativo | Accettata |
 | [0009](adr/0009-autenticazione-identity-openiddict.md) | Autenticazione con `identity` (ASP.NET Core Identity + OpenIddict) e sessione BFF nel gateway | Accettata (2026-11-30) |
 | [0010](adr/0010-sincronizzazione-strava.md) | Sincronizzazione Strava: webhook, recupero storico, stream e segmenti (connettore in `ingestion`, token da `identity` sul canale interno, upsert e purga per fonte in `activities`) | Accettata (2026-12-05) |
+| [0011](adr/0011-analisi-e-metriche.md) | Analisi e metriche: eventi di `activities` con outbox, servizio `analytics` con copia compatta dello stream, formule pure e versionate (zone, TSS, CTL/ATL/TSB, record, VO2max, FTP, TDEE), ricalcolo in background | Accettata (2026-12-11) |
 
 ## Decisioni aperte
 
-- **Micro-frontend:** si parte con un'unica app modulare; la scelta va rivalutata quando la UI cresce (ADR 0007). Oggi c'è una sola feature (`activities`), quindi la scissione non è stata messa alla prova.
-- **Libreria di grafici e mappe:** Recharts, visx o ECharts; MapLibre per le mappe. Da decidere dopo un prototipo.
+- **Micro-frontend:** si parte con un'unica app modulare; la scelta va rivalutata quando la UI cresce (ADR 0007). Oggi ci sono due feature dei dati (`activities` e `analytics`, più `auth`) e `analytics` si compone con il dettaglio attività solo tramite una prop passata da `app`, quindi la scissione è stata messa alla prova solo in parte.
+- **Mappe:** MapLibre per le mappe. Da decidere dopo un prototipo (la libreria dei grafici è decisa: vedi *Chiusa dalla feature `analytics`*).
 - **Modello multi-utente:** solo atleti singoli all'inizio (`identity` non ha ruoli); chi pianifica può essere un allenatore oppure l'atleta stesso (vedi [04-frontend.md](04-frontend.md)): il ruolo allenatore cambia i confini di `identity` e `training-plan`.
 - **Guscio nativo e store:** Capacitor dopo lo scheletro (T21); per l'iPhone servono l'account Apple Developer e una compilazione su macchine macOS nel cloud; da decidere insieme alla pipeline (ADR 0008).
 
@@ -89,6 +90,24 @@ Limiti e scelte rimandate dell'autenticazione, tutti veri nel codice al 2026-11-
 ### Chiusa dalla feature `strava-sync` (2026-12-05)
 
 - **Connettore Strava:** webhook, recupero storico di 12 mesi, stream e segmenti, aggiornamento e cancellazione in `activities`, revoca per fonte ([ADR 0010](adr/0010-sincronizzazione-strava.md)). Resta da eseguire dall'utente la prova con Strava vera (AC-020, vedi `agents/pflow/features/strava-sync/coverage.md`).
+
+### Chiusa dalla feature `analytics` (2026-12-11)
+
+- **Libreria dei grafici:** Recharts (DEC-013 della feature, [ADR 0011](adr/0011-analisi-e-metriche.md)), usata nella pagina Analisi con componenti caricati in `lazy` e un'alternativa in tabella accessibile per ogni grafico.
+- **Metodi di analisi:** formule, fonti e convenzioni di zone, TSS, CTL/ATL/TSB, record, VO2max, FTP e TDEE ([ADR 0011](adr/0011-analisi-e-metriche.md), [08-analytics.md](08-analytics.md)).
+
+### Emerse da `analytics` (aperte)
+
+Limiti e scelte rimandate, veri nel codice al 2026-12-11 (dettagli in [ADR 0011](adr/0011-analisi-e-metriche.md) e nei README di `analytics`, `activities`, `gateway` e `identity`):
+
+- **Cancellazione dell'account:** nessun `UserDeleted`, quindi i dati sulla salute del profilo (peso, altezza, data di nascita, sesso, frequenze) e le metriche restano in `analytics` senza un canale di cancellazione.
+- **Nessun fuso orario per atleta:** il giorno è il giorno UTC (carico giornaliero, settimane, mesi).
+- **Nessuna retention** dell'`outbox` di `activities` (righe fino a 8 MiB) né dell'`inbox` di `analytics`; ripubblicazione dello storico manuale (`Republish:*`) e con snapshot corrente.
+- **Copia dello stream in due servizi**; distanza ricostruita; record che non attraversano pause o dropout; duplicati tra fonti contati due volte.
+- **Ricalcolo:** nessun indice su `activity_metrics.algorithm_version` (richiede una migrazione), `best_efforts` senza colonna di versione, lavori di profilo non ristretti per sport, un worker per istanza senza equità tra utenti.
+- **Privacy dei log:** il filtro dei log di EF Core è applicato solo in `analytics`; `Database.Transaction` e `Database.Connection` restano a `Warning` e le stesse categorie non sono filtrate in `activities`, `ingestion` e `identity` (da correggere con un intervento separato e con test); `EventConsumer` di `Metrica.Messaging` non registra la causa radice delle eccezioni.
+- **Sessioni BFF già aperte:** non hanno lo scope `analytics`, serve un nuovo accesso.
+- **Dimensione del chunk del web:** vedi `04-frontend.md` (*Prestazioni*).
 
 ### Emerse da `strava-sync` (aperte)
 

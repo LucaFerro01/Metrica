@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowLeft } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '@/shared/i18n/useFormatters';
 import { PageHeader } from '@/shared/ui';
@@ -27,6 +27,16 @@ interface ActivityDetailPageProps {
   activityId: string;
   /** Filtro e pagina dell'elenco da cui si arriva: il link «Torna all'elenco» li conserva. */
   backSearch?: ActivitiesSearch;
+  /**
+   * Sezione opzionale mostrata dopo il riepilogo (es. zone e carico): un componente di sola presentazione che riceve l'id
+   * dell'attività. La passa la composizione in `app`: questa feature non conosce chi la fornisce (nessun import tra feature).
+   * Se manca, il dettaglio è identico a prima.
+   */
+  metricsSection?: ComponentType<MetricsSectionProps>;
+}
+
+export interface MetricsSectionProps {
+  activityId: string;
 }
 
 /**
@@ -35,7 +45,7 @@ interface ActivityDetailPageProps {
  * Un id che non è un UUID o che il server non conosce (404, identico per un'attività altrui) dà la stessa
  * pagina «Attività non trovata».
  */
-export function ActivityDetailPage({ activityId, backSearch = {} }: ActivityDetailPageProps) {
+export function ActivityDetailPage({ activityId, backSearch = {}, metricsSection }: ActivityDetailPageProps) {
   const { t } = useTranslation();
   const validId = isActivityId(activityId);
 
@@ -84,14 +94,24 @@ export function ActivityDetailPage({ activityId, backSearch = {} }: ActivityDeta
     );
   }
 
-  return <DetailBody activity={query.data} back={back} />;
+  return <DetailBody activity={query.data} activityId={activityId} back={back} MetricsSection={metricsSection} />;
 }
 
 function isNotFound(error: unknown): boolean {
   return error instanceof ActivitiesRequestError && error.kind === 'not-found';
 }
 
-function DetailBody({ activity, back }: { activity: ActivityDetail; back: ReactNode }) {
+function DetailBody({
+  activity,
+  activityId,
+  back,
+  MetricsSection,
+}: {
+  activity: ActivityDetail;
+  activityId: string;
+  back: ReactNode;
+  MetricsSection: ComponentType<MetricsSectionProps> | undefined;
+}) {
   const { t } = useTranslation();
   const { distance, duration, elevation, metric, dateTime } = useFormatters();
   const sportLabel = useSportLabel();
@@ -115,6 +135,8 @@ function DetailBody({ activity, back }: { activity: ActivityDetail; back: ReactN
         <Stat label={t('activities.detail.summary.avgCadence')} value={metric(summary?.avgCadence, 'rpm')} />
         <Stat label={t('activities.detail.summary.source')} value={sourceLabel(activity.source)} />
       </dl>
+
+      {MetricsSection ? <MetricsSection activityId={activityId} /> : null}
 
       <SegmentsSection segments={activity.segments} source={activity.source} />
 

@@ -7,7 +7,12 @@
     "sideLabel": "Barra laterale",
     "activities": "Attività",
     "upload": "Carica",
+    "analysis": "Analisi",
     "profile": "Profilo"
+  },
+  "settings": {
+    "label": "Impostazioni",
+    "title": "Impostazioni"
   },
   "theme": {
     "label": "Tema",
@@ -316,6 +321,781 @@
       "title": "Qualcosa è andato storto",
       "description": "Non è stato possibile completare l'operazione. Controlla la connessione e riprova.",
       "retry": "Riprova"
+    }
+  },
+  "analytics": {
+    "title": "Analisi",
+    "description": "Curva di forma, riepiloghi, record, stime e confronto tra periodi, il tuo profilo fisiologico, le zone di intensità e le costanti di carico usate nei calcoli.",
+    "sections": {
+      "profile": "Profilo fisiologico",
+      "zones": "Zone",
+      "load": "Costanti di carico",
+      "fitness": "Curva di forma",
+      "summaries": "Riepiloghi",
+      "records": "Record personali",
+      "estimates": "Stime fisiologiche",
+      "compare": "Confronto tra periodi"
+    },
+    "recomputing": "Dati in aggiornamento: i risultati si stanno ricalcolando e possono cambiare tra poco.",
+    "loading": "Caricamento…",
+    "pageLoading": "Caricamento dell'analisi…",
+    "errors": {
+      "network": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
+      "server": "Il servizio non risponde in questo momento. Riprova tra poco.",
+      "badRequest": "La richiesta non è valida. Riprova.",
+      "unexpected": "Risposta inattesa dal server. Riprova.",
+      "retry": "Riprova",
+      "operationFailed": "Non è stato possibile completare l'operazione. Riprova.",
+      "codes": {
+        "range-too-large": "L'intervallo è troppo ampio: al massimo 1830 giorni. Scegline uno più breve.",
+        "invalid-range": "L'intervallo non è valido: la data iniziale non può seguire quella finale e la data finale non può essere nel futuro (oggi, in UTC).",
+        "invalid-query": "Le date richieste non sono valide. Scegli di nuovo l'intervallo."
+      },
+      "compareCodes": {
+        "range-too-large": "Uno dei due intervalli è troppo ampio: al massimo 1830 giorni. Scegli periodi più brevi.",
+        "invalid-range": "Uno dei due intervalli non è valido: la data iniziale non può seguire quella finale e la data finale non può essere nel futuro (oggi, in UTC).",
+        "invalid-query": "I periodi richiesti non sono validi. Scegli di nuovo le date."
+      }
+    },
+    "fieldErrors": {
+      "unknown": "La richiesta non è valida. Controlla i dati e riprova.",
+      "value": {
+        "required": "Inserisci un valore.",
+        "invalid": "Inserisci un numero valido, ad esempio 52,5.",
+        "outOfRange": "Inserisci un valore da {{min}} a {{max}} {{unit}}.",
+        "unknownValue": "Scegli un valore dall'elenco.",
+        "restNotBelowMax": "La frequenza a riposo deve essere inferiore alla frequenza massima in vigore alla stessa data.",
+        "dateInvalid": "Inserisci una data valida.",
+        "dateOutOfRange": "La data di nascita deve essere passata e non più vecchia di {{years}} anni."
+      },
+      "validFrom": {
+        "required": "Indica la data da cui il valore è in vigore.",
+        "invalid": "Inserisci una data valida.",
+        "outOfRange": "La data deve essere compresa tra il {{min}} e il {{max}}."
+      },
+      "limits": {
+        "required": "Inserisci tutti i limiti.",
+        "invalid": "Inserisci numeri validi.",
+        "outOfRange": "Ogni limite deve essere compreso tra {{min}} e {{max}} {{unit}}.",
+        "invalidCount": "Il numero di limiti non è corretto.",
+        "notMonotonicAscending": "I limiti devono essere in ordine crescente: ognuno maggiore del precedente.",
+        "notMonotonicDescending": "I limiti devono andare dal più lento al più veloce: ognuno più veloce (minore) del precedente."
+      },
+      "days": {
+        "required": "Inserisci un numero di giorni.",
+        "invalid": "Inserisci un numero intero.",
+        "outOfRange": "Inserisci un numero di giorni da {{min}} a {{max}}."
+      }
+    },
+    "kinds": {
+      "hr_max": "Frequenza cardiaca massima",
+      "hr_rest": "Frequenza cardiaca a riposo",
+      "ftp": "FTP (soglia di potenza)",
+      "run_threshold_pace": "Soglia di ritmo in corsa",
+      "css": "CSS (velocità critica di nuoto)",
+      "weight": "Peso",
+      "height": "Altezza",
+      "birth_date": "Data di nascita",
+      "sex": "Sesso"
+    },
+    "sex": {
+      "choose": "Scegli…",
+      "male": "Maschio",
+      "female": "Femmina"
+    },
+    "profile": {
+      "description": "Le soglie e i dati personali con cui si calcolano zone, carico e stime. Sono dati sulla salute: restano sul servizio e non vengono salvati nel browser.",
+      "loading": "Caricamento del profilo…",
+      "empty": "Il profilo è vuoto: aggiungi almeno le soglie per ottenere zone, carico e stime.",
+      "retroactiveTitle": "Come valgono le date",
+      "retroactive": "Un valore vale dalla data indicata fino al valore successivo dello stesso tipo. Il primo valore di un tipo vale anche per le date precedenti, così le attività già presenti si calcolano subito. Aggiungere, correggere o cancellare un valore ricalcola in background le attività interessate. Altezza, data di nascita e sesso non hanno data: valgono per tutte le attività.",
+      "appliesToAll": "Vale per tutte le attività",
+      "asOf": "Valori in vigore al {{date}}.",
+      "notSet": "Non impostato",
+      "inForceSince": "In vigore dal {{date}}",
+      "paceRun": "= {{pace}} min/km",
+      "paceSwim": "= {{pace}} min/100 m",
+      "rangeHint": "Da {{min}} a {{max}} {{unit}}.",
+      "history": {
+        "label": "Storico: {{kind}}",
+        "inForce": "In vigore",
+        "showAll": "Mostra tutto ({{count}})",
+        "showLess": "Mostra meno",
+        "edit": "Correggi",
+        "editLabel": "Correggi il valore del {{date}}",
+        "remove": "Cancella",
+        "removeLabel": "Cancella il valore del {{date}}",
+        "confirmRemove": "Cancellare il valore del {{date}}? Le attività interessate verranno ricalcolate.",
+        "confirmRemoveYes": "Sì, cancella",
+        "cancel": "Annulla"
+      },
+      "form": {
+        "add": "Aggiungi valore",
+        "addLabel": "Aggiungi valore: {{kind}}",
+        "editStaticLabel": "Modifica: {{kind}}",
+        "removeStaticLabel": "Rimuovi: {{kind}}",
+        "confirmRemoveStatic": "Rimuovere il valore di {{kind}}? Le attività interessate verranno ricalcolate.",
+        "legend": "Valore: {{kind}}",
+        "value": "Valore ({{unit}})",
+        "valueSex": "Sesso",
+        "valueDate": "Data di nascita",
+        "validFrom": "In vigore dal",
+        "validFromHint": "Predefinita: oggi. Se esiste già un valore a questa data, viene corretto.",
+        "save": "Salva",
+        "saving": "Salvataggio…",
+        "cancel": "Annulla",
+        "failed": "Non è stato possibile salvare il valore. Riprova.",
+        "limitReached": "Hai raggiunto il numero massimo di valori per questo tipo: cancellane qualcuno prima di aggiungerne altri."
+      },
+      "notices": {
+        "saved": "Valore salvato.",
+        "removed": "Valore cancellato.",
+        "removeFailed": "Non è stato possibile cancellare il valore. Riprova.",
+        "removeRestNotBelowMax": "Non si può cancellare: la frequenza a riposo non sarebbe più inferiore alla frequenza massima.",
+        "removeNotFound": "Il valore non esiste più: l'elenco è stato aggiornato."
+      }
+    },
+    "proposals": {
+      "title": "Soglie proposte",
+      "description": "Stime calcolate dalle tue attività. Diventano soglie solo se le confermi; un rifiuto non viene riproposto per gli stessi dati.",
+      "disclaimer": "Stima indicativa, non un test di laboratorio: confermala solo se ti sembra coerente con le tue prestazioni.",
+      "proposed": "{{kind}}: {{value}}",
+      "confidence": "Confidenza: {{level}}",
+      "levels": {
+        "low": "bassa",
+        "medium": "media",
+        "high": "alta"
+      },
+      "how": "Come è stata calcolata",
+      "confirm": "Conferma",
+      "confirmLabel": "Conferma la proposta: {{kind}}",
+      "reject": "Rifiuta",
+      "rejectLabel": "Rifiuta la proposta: {{kind}}",
+      "methods": {
+        "ftp-95pct-20min": "Metodo: 95% della migliore potenza media su 20 minuti.",
+        "hr-max-observed": "Metodo: frequenza massima osservata e confermata da più attività.",
+        "hr-max-activity": "Metodo: frequenza massima di una singola attività.",
+        "unknown": "Metodo: stima dai tuoi dati."
+      },
+      "facts": {
+        "best20min": "Miglior potenza su 20 minuti: {{value}} W",
+        "bestDate": "Data di quello sforzo: {{date}}",
+        "windowDays": "Finestra considerata: ultimi {{value}} giorni",
+        "efforts": "Sforzi considerati: {{value}}",
+        "nearBest": "Sforzi vicini al migliore: {{value}}",
+        "activities": "Attività considerate: {{value}}",
+        "confirming": "Attività che confermano il valore: {{value}}",
+        "tolerance": "Tolleranza: {{value}} bpm",
+        "sourceDate": "Data dell'attività di riferimento: {{date}}"
+      },
+      "notices": {
+        "confirmed": "Proposta confermata: la soglia vale da oggi.",
+        "rejected": "Proposta rifiutata: non verrà riproposta per gli stessi dati.",
+        "notPending": "La proposta non è più in attesa: l'elenco è stato aggiornato.",
+        "valueInvalid": "Il valore proposto non è applicabile al profilo.",
+        "notFound": "La proposta non esiste più: l'elenco è stato aggiornato.",
+        "limitReached": "Hai raggiunto il numero massimo di valori per questo tipo: cancellane qualcuno prima di confermare.",
+        "failed": "Non è stato possibile completare l'operazione. Riprova."
+      }
+    },
+    "zones": {
+      "description": "Le zone di intensità con cui si calcola il tempo nelle zone di ogni attività. Per impostazione predefinita derivano dalle tue soglie; puoi sostituire i limiti.",
+      "loading": "Caricamento delle zone…",
+      "metrics": {
+        "hr": "Frequenza cardiaca",
+        "power": "Potenza",
+        "run_pace": "Ritmo in corsa",
+        "swim_pace": "Ritmo a nuoto"
+      },
+      "sports": "Sport: {{sports}}",
+      "source": {
+        "default": "Predefinite (dalle soglie del profilo)",
+        "custom": "Personalizzate"
+      },
+      "methods": {
+        "hr-karvonen-5": "Metodo: Karvonen, 5 zone",
+        "power-coggan-7": "Metodo: Coggan, 7 zone",
+        "run-pace-friel-5": "Metodo: ritmo di soglia, 5 zone",
+        "swim-pace-css-5": "Metodo: CSS, 5 zone",
+        "custom": "Metodo: limiti personalizzati",
+        "unknown": "Metodo non riconosciuto"
+      },
+      "omitted": {
+        "missing-threshold": "Mancano le soglie necessarie: aggiungile nel profilo.",
+        "invalid-threshold": "Le soglie del profilo non sono utilizzabili per calcolare le zone.",
+        "invalid-limits": "I limiti personalizzati non sono validi: sostituiscili o ripristina i predefiniti.",
+        "unknown": "Le zone non sono disponibili."
+      },
+      "table": {
+        "label": "Zone: {{metric}}",
+        "zone": "Zona",
+        "from": "Da",
+        "to": "A",
+        "open": "senza limite"
+      },
+      "names": {
+        "hr": {
+          "1": "Molto leggera",
+          "2": "Leggera",
+          "3": "Moderata",
+          "4": "Intensa",
+          "5": "Massimale"
+        },
+        "power": {
+          "1": "Recupero attivo",
+          "2": "Resistenza",
+          "3": "Tempo",
+          "4": "Soglia",
+          "5": "VO2max",
+          "6": "Capacità anaerobica",
+          "7": "Neuromuscolare"
+        },
+        "run_pace": {
+          "1": "Recupero",
+          "2": "Facile",
+          "3": "Tempo",
+          "4": "Soglia",
+          "5": "Veloce"
+        },
+        "swim_pace": {
+          "1": "Recupero",
+          "2": "Facile",
+          "3": "Tempo",
+          "4": "Soglia",
+          "5": "Veloce"
+        }
+      },
+      "recomputeNote": "Cambiare i limiti ricalcola in background il tempo nelle zone di tutto lo storico degli sport che usano questa metrica.",
+      "edit": "Modifica i limiti",
+      "editLabel": "Modifica i limiti: {{metric}}",
+      "legend": "Limiti: {{metric}}",
+      "limitLabel": "Limite tra la zona {{from}} e la zona {{to}} ({{unit}})",
+      "hintAscending": "Da {{min}} a {{max}} {{unit}}, in ordine crescente.",
+      "hintDescending": "Da {{min}} a {{max}} {{unit}}, dal più lento al più veloce. Formato m:ss.",
+      "save": "Salva i limiti",
+      "saving": "Salvataggio…",
+      "cancel": "Annulla",
+      "reset": "Ripristina i predefiniti",
+      "resetLabel": "Ripristina le zone predefinite: {{metric}}",
+      "confirmReset": "Ripristinare le zone predefinite? Il tempo nelle zone verrà ricalcolato.",
+      "confirmResetYes": "Sì, ripristina",
+      "notices": {
+        "saved": "Limiti salvati: il tempo nelle zone si sta ricalcolando.",
+        "resetDone": "Zone predefinite ripristinate: il tempo nelle zone si sta ricalcolando.",
+        "failed": "Non è stato possibile salvare. Riprova.",
+        "resetFailed": "Non è stato possibile ripristinare le zone. Riprova."
+      }
+    },
+    "load": {
+      "description": "CTL (forma) e ATL (fatica) sono medie mobili del carico di allenamento: le costanti sono i giorni su cui si calcolano. Il valore predefinito è 42 per il CTL e 7 per l'ATL.",
+      "loading": "Caricamento delle costanti…",
+      "ctlDays": "Costante CTL (giorni)",
+      "atlDays": "Costante ATL (giorni)",
+      "hint": "Numero intero da {{min}} a {{max}}.",
+      "save": "Salva",
+      "saving": "Salvataggio…",
+      "saved": "Costanti salvate. La curva si calcola alla lettura: nessun ricalcolo.",
+      "failed": "Non è stato possibile salvare le costanti. Riprova."
+    },
+    "range": {
+      "group": "Intervallo",
+      "last": "Ultimi {{count}} giorni",
+      "short": "{{count}} giorni",
+      "custom": "Intervallo personalizzato",
+      "customShort": "Personalizzato",
+      "legend": "Intervallo personalizzato (date in UTC)",
+      "from": "Dal",
+      "to": "Al",
+      "apply": "Applica",
+      "hint": "Date in UTC, al massimo {{max}} giorni.",
+      "errors": {
+        "required": "Inserisci la data.",
+        "invalidDate": "Inserisci una data valida.",
+        "inverted": "La data iniziale non può seguire quella finale.",
+        "futureFrom": "La data iniziale non può essere nel futuro (oggi, in UTC).",
+        "future": "La data finale non può essere nel futuro (oggi, in UTC).",
+        "tooLarge": "L'intervallo è troppo ampio: al massimo {{max}} giorni."
+      }
+    },
+    "chart": {
+      "loading": "Caricamento del grafico…",
+      "showTable": "Mostra la tabella dei valori",
+      "hideTable": "Nascondi la tabella dei valori",
+      "legend": "Legenda",
+      "tableHint": "I valori sono anche nella tabella: usa «Mostra la tabella dei valori».",
+      "day": "Giorno (UTC)"
+    },
+    "fitness": {
+      "description": "CTL (forma), ATL (fatica) e TSB (freschezza) giorno per giorno, calcolati dal carico delle tue attività. Le date sono in UTC.",
+      "loading": "Caricamento della curva di forma…",
+      "empty": "Nessun carico registrato fino al {{date}}: non c'è ancora una curva da mostrare.",
+      "chartLabel": "Curva di forma dal {{from}} al {{to}}: CTL, ATL e TSB giorno per giorno.",
+      "summary": "Il {{date}}: forma (CTL) {{ctl}}, fatica (ATL) {{atl}}, freschezza (TSB) {{tsb}}.",
+      "constants": "Costanti usate: CTL {{ctl}} giorni, ATL {{atl}} giorni.",
+      "seriesStart": "Le medie partono dal {{date}}, il primo giorno con carico; prima valgono 0.",
+      "axisY": "Carico (punti TSS)",
+      "series": {
+        "ctl": "CTL (forma)",
+        "atl": "ATL (fatica)",
+        "tsb": "TSB (freschezza)"
+      },
+      "table": {
+        "label": "Valori della curva di forma",
+        "day": "Giorno",
+        "load": "Carico (TSS)",
+        "ctl": "CTL",
+        "atl": "ATL",
+        "tsb": "TSB"
+      },
+      "explainSubject": "CTL, ATL e TSB"
+    },
+    "summaries": {
+      "description": "Distanza, tempo in movimento, dislivello e carico per settimana o per mese, in totale e per sport.",
+      "loading": "Caricamento dei riepiloghi…",
+      "empty": "Nessuna attività nell'intervallo scelto.",
+      "period": "Periodo",
+      "periods": {
+        "week": "Settimane",
+        "month": "Mesi"
+      },
+      "periodNames": {
+        "week": "settimana",
+        "month": "mese"
+      },
+      "sport": "Sport",
+      "chart": "Grafico",
+      "chartOptions": {
+        "tss": "Carico (TSS)",
+        "distance": "Distanza",
+        "none": "Nessuno"
+      },
+      "chartMetric": {
+        "tss": "del carico",
+        "distance": "della distanza"
+      },
+      "chartLabel": "Grafico a barre {{metric}} per {{period}}, dal {{from}} al {{to}}.",
+      "chartDescription": "I valori di ogni barra sono nella tabella dei riepiloghi.",
+      "axisY": {
+        "tss": "Carico (TSS)",
+        "distance": "Distanza (km)"
+      },
+      "tableLabel": {
+        "week": "Riepiloghi per settimana",
+        "month": "Riepiloghi per mese"
+      },
+      "sportsTableLabel": "Totali per sport nell'intervallo",
+      "columns": {
+        "period": "Periodo",
+        "sport": "Sport",
+        "count": "Attività",
+        "distance": "Distanza",
+        "moving": "Tempo in movimento",
+        "elevation": "Dislivello",
+        "tss": "Carico (TSS)"
+      },
+      "total": "Totale",
+      "partial": "Parziale",
+      "partialNote": "«Parziale» indica un periodo che sporge dall'intervallo scelto: conta solo il tratto dentro l'intervallo.",
+      "explainSubject": "Riepiloghi"
+    },
+    "records": {
+      "description": "Il tuo miglior risultato per ogni durata o distanza, con la data e l'attività da cui viene.",
+      "loading": "Caricamento dei record…",
+      "none": "Non ci sono ancora record: carica attività con potenza, posizione o velocità.",
+      "tableLabel": "Record: {{sport}}",
+      "columns": {
+        "window": "Finestra",
+        "value": "Record",
+        "date": "Data",
+        "activity": "Attività"
+      },
+      "view": "Vedi attività",
+      "viewLabel": "Vedi attività: {{window}} ({{sport}})",
+      "windows": {
+        "1km": "1 km",
+        "5km": "5 km",
+        "10km": "10 km",
+        "half": "Mezza maratona",
+        "marathon": "Maratona",
+        "5s": "5 secondi",
+        "1min": "1 minuto",
+        "5min": "5 minuti",
+        "20min": "20 minuti",
+        "60min": "60 minuti",
+        "100m": "100 m",
+        "400m": "400 m",
+        "1500m": "1500 m"
+      },
+      "reasons": {
+        "insufficient-data": "Dati insufficienti per questo record.",
+        "unknown": "Record non disponibile."
+      }
+    },
+    "estimates": {
+      "description": "Valori calcolati dalle tue attività e dal profilo. Ogni stima è indicativa: non è un consiglio medico né un test di laboratorio.",
+      "loading": "Caricamento delle stime…",
+      "disclaimer": "Stima indicativa: non è un consiglio medico né un test di laboratorio.",
+      "confidence": "Confidenza: {{level}}",
+      "reasons": {
+        "insufficient-data": "Stima non disponibile: dati insufficienti. Servono più attività con i dati necessari.",
+        "missing-threshold": "Stima non disponibile: mancano dati del profilo. Aggiungili nel profilo.",
+        "invalid-threshold": "Stima non disponibile: i dati del profilo non sono utilizzabili.",
+        "missing-stream": "Stima non disponibile: nelle attività mancano i dati necessari (potenza, velocità o frequenza cardiaca).",
+        "unknown": "Stima non disponibile."
+      },
+      "vo2max": {
+        "title": "VO2max",
+        "latest": "Ultimo valore (finestra di 28 giorni)",
+        "value": "{{value}} ml/kg/min",
+        "chartLabel": "Andamento del VO2max dal {{from}} al {{to}}.",
+        "axisY": "VO2max (ml/kg/min)",
+        "series": {
+          "sample": "Campione di un'attività",
+          "smoothed": "Valore a 28 giorni"
+        },
+        "tableLabel": "Valori dell'andamento del VO2max",
+        "columns": {
+          "day": "Giorno",
+          "sample": "Campione (ml/kg/min)",
+          "smoothed": "Valore a 28 giorni (ml/kg/min)",
+          "window": "Campioni nella finestra",
+          "method": "Metodo"
+        },
+        "methods": {
+          "vo2max-acsm-run-hrr": "Corsa (ACSM, FC di riserva)",
+          "vo2max-acsm-cycling-5min": "Bici (ACSM, 5 minuti)",
+          "unknown": "Altro metodo"
+        }
+      },
+      "ftp": {
+        "title": "FTP stimata",
+        "value": "{{value}} W",
+        "best": "Miglior sforzo di 20 minuti: {{watts}} W, il {{date}}",
+        "efforts": "Sforzi considerati: {{count}} ({{near}} vicini al migliore)",
+        "view": "Vedi attività",
+        "viewLabel": "Vedi attività: miglior sforzo di 20 minuti"
+      },
+      "tdee": {
+        "title": "Dispendio energetico giornaliero (TDEE)",
+        "average": "{{kj}} kJ al giorno ({{kcal}} kcal)",
+        "averageNote": "Media dei giorni calcolati nel periodo.",
+        "days": "Giorni calcolati: {{calculated}}; giorni non calcolabili: {{omitted}}",
+        "tableLabel": "Valori giornalieri del TDEE",
+        "columns": {
+          "day": "Giorno",
+          "total": "Totale (kJ)",
+          "basal": "Metabolismo basale (kJ)",
+          "activity": "Attività (kJ)",
+          "confidence": "Confidenza"
+        }
+      }
+    },
+    "compare": {
+      "description": "Confronta due periodi: il periodo A è la base, la differenza è B − A e la variazione percentuale è rispetto ad A.",
+      "loading": "Caricamento del confronto…",
+      "empty": "Nessuna attività in nessuno dei due periodi.",
+      "presets": "Confronti rapidi",
+      "preset": {
+        "weeks4": "Ultime 4 settimane rispetto alle 4 precedenti",
+        "days30": "Ultimi 30 giorni rispetto ai 30 precedenti",
+        "weeks12": "Ultime 12 settimane rispetto alle 12 precedenti"
+      },
+      "legendA": "Periodo A (la base del confronto)",
+      "legendB": "Periodo B",
+      "fromA": "Dal (A)",
+      "toA": "Al (A)",
+      "fromB": "Dal (B)",
+      "toB": "Al (B)",
+      "submit": "Confronta",
+      "ranges": "Periodo A ({{a}}) e periodo B ({{b}})",
+      "periodRange": "{{from}} – {{to}}",
+      "total": "Totale",
+      "tableLabel": "Confronto: {{scope}}",
+      "columns": {
+        "measure": "Grandezza",
+        "a": "Periodo A",
+        "b": "Periodo B",
+        "difference": "Differenza",
+        "change": "Variazione"
+      },
+      "measures": {
+        "distance": "Distanza",
+        "movingTime": "Tempo in movimento",
+        "elevation": "Dislivello",
+        "tss": "Carico (TSS)"
+      },
+      "direction": {
+        "up": "in aumento",
+        "down": "in calo",
+        "flat": "invariato"
+      },
+      "notComputable": "non calcolabile: il periodo A vale zero",
+      "notComputableNote": "«—» indica che la variazione percentuale non si può calcolare quando il periodo A vale zero.",
+      "errors": {
+        "required": "Periodo {{period}}: inserisci la data.",
+        "invalidDate": "Periodo {{period}}: inserisci una data valida.",
+        "inverted": "Periodo {{period}}: la data iniziale non può seguire quella finale.",
+        "futureFrom": "Periodo {{period}}: la data iniziale non può essere nel futuro (oggi, in UTC).",
+        "future": "Periodo {{period}}: la data finale non può essere nel futuro (oggi, in UTC).",
+        "tooLarge": "Periodo {{period}}: l'intervallo è troppo ampio, al massimo {{max}} giorni."
+      },
+      "explainSubject": "Confronto tra periodi"
+    },
+    "explain": {
+      "button": "Come si calcola: {{subject}}",
+      "region": "Spiegazione: {{subject}}",
+      "method": "Metodo",
+      "source": "Fonte",
+      "data": "Dati usati",
+      "limits": "Limiti",
+      "version": "Versione dell'algoritmo: {{version}}",
+      "genericData": "Altro dato usato, non descritto",
+      "genericLimit": "Altro limite, non descritto",
+      "methods": {
+        "unknown": {
+          "name": "Metodo di calcolo non riconosciuto",
+          "how": "Il metodo usato per questo valore non è descritto in questa versione dell'app."
+        },
+        "ctl-atl-ema-1-over-n": {
+          "name": "Medie mobili esponenziali",
+          "how": "Il carico di ogni giorno è la somma dei TSS delle attività di quel giorno (UTC). CTL (forma) e ATL (fatica) sono medie mobili esponenziali del carico con fattore 1/N, dove N sono i giorni delle costanti di carico; il TSB (freschezza) è il CTL meno l'ATL del giorno precedente.",
+          "source": "Banister (1991); Coggan, TrainingPeaks e WKO.",
+          "data": "Il TSS calcolato per ogni attività, sommato per giorno; i giorni senza attività valgono 0.",
+          "limit": "Il TSS dipende dalle soglie del profilo; senza potenza o ritmo si usa la frequenza cardiaca. Con attività duplicate tra fonti il carico si conta due volte."
+        },
+        "calendar-summaries-utc": {
+          "name": "Somma per periodo di calendario",
+          "how": "Le attività dell'intervallo si sommano per periodo: settimane lunedì-domenica o mesi di calendario, sempre in giorni UTC. Distanza, tempo in movimento, dislivello e carico (somma dei TSS) valgono per tutte le attività e, separatamente, per sport.",
+          "source": "Calendario ISO 8601 per le settimane.",
+          "data": "Distanza, tempo in movimento, dislivello e TSS di ogni attività; un dislivello assente vale 0.",
+          "limit": "I periodi vuoti compaiono con zeri; il primo e l'ultimo possono sporgere dall'intervallo e contano solo le attività dentro l'intervallo."
+        },
+        "period-comparison": {
+          "name": "Confronto tra intervalli",
+          "how": "Per ogni grandezza dei riepiloghi (totale e per sport) si confrontano i valori dei due intervalli: differenza B − A e variazione percentuale rispetto ad A, assente se A vale zero.",
+          "source": "Differenza e variazione percentuale semplici.",
+          "data": "Gli stessi riepiloghi di distanza, tempo in movimento, dislivello e carico, calcolati per ciascun intervallo.",
+          "limit": "Gli intervalli possono sovrapporsi; uno sport presente in un solo periodo vale 0 nell'altro."
+        },
+        "best-power-sliding-window": {
+          "name": "Finestra scorrevole sulla potenza",
+          "how": "Per ogni durata (5 secondi, 1, 5, 20 e 60 minuti) è la potenza media migliore su un tratto continuo di quella durata, tra tutte le tue attività in bici.",
+          "source": "Allen e Coggan, Training and Racing with a Power Meter.",
+          "data": "La potenza registrata in ogni attività.",
+          "limit": "Il record non attraversa pause, valori mancanti o fuori scala: un'interruzione del sensore spezza la finestra e può sottostimare il record."
+        },
+        "best-time-sliding-window": {
+          "name": "Finestra scorrevole sulla distanza",
+          "how": "Per ogni distanza è il miglior tempo su un tratto continuo di quella lunghezza, tra tutte le tue attività di corsa o di nuoto.",
+          "source": "Distanza dalla posizione GPS con la formula dell'haversine, oppure dalla velocità.",
+          "data": "Posizione o velocità registrate in ogni attività, da cui si ricostruisce la distanza.",
+          "limit": "Il record non attraversa pause, valori mancanti o salti di posizione; la distanza ricostruita ha un errore sotto lo 0,5% circa."
+        },
+        "ftp-95pct-20min": {
+          "name": "FTP dal 20 minuti",
+          "how": "La FTP stimata è il 95% della migliore potenza media su 20 minuti negli ultimi 90 giorni.",
+          "source": "Allen e Coggan, Training and Racing with a Power Meter.",
+          "data": "I record di potenza a 20 minuti delle tue attività in bici.",
+          "limit": "La confidenza dipende dal numero di sforzi vicini al migliore e da quanto è recente."
+        },
+        "vo2max-trend-sma-28d": {
+          "name": "Andamento del VO2max (ACSM)",
+          "how": "Per ogni attività con i dati necessari si stima un campione di VO2max (corsa: equazione ACSM del ritmo scalata per la percentuale della FC di riserva; bici: equazione ACSM sul miglior sforzo di 5 minuti con il peso). L'andamento usa una finestra mobile di 28 giorni sui campioni dello stesso metodo: la media in corsa, il massimo in bici (il VO2max è un massimo e un'uscita facile non lo abbassa).",
+          "source": "ACSM, Guidelines for Exercise Testing and Prescription; Swain e Leutholtz (1997).",
+          "data": "Ritmo e frequenza cardiaca in corsa, potenza e peso in bici, più le soglie del profilo (FC massima e a riposo).",
+          "limit": "Corsa e bici non sono confrontabili: la media non mescola i metodi."
+        },
+        "tdee-mifflin-plus-activities": {
+          "name": "Metabolismo basale più attività",
+          "how": "Metabolismo basale (equazione di Mifflin-St Jeor, dal profilo in vigore quel giorno) più l'energia netta delle attività del giorno: bici da potenza (efficienza del 24%), corsa da ritmo (Margaria), altrimenti dalla frequenza cardiaca (Keytel).",
+          "source": "Mifflin et al. (1990); Margaria et al. (1963); Keytel et al. (2005).",
+          "data": "Altezza, peso, età e sesso del profilo (non mostrati qui) e l'energia delle attività del giorno.",
+          "limit": "Il TDEE è un'approssimazione: senza il profilo completo il giorno non si calcola."
+        },
+        "power-np-coggan": {
+          "name": "Potenza normalizzata (Coggan)",
+          "how": "La potenza normalizzata (NP) è la radice quarta della media della quarta potenza della potenza mediata su 30 secondi, senza le pause. L'IF è la NP divisa per l'FTP e il TSS è durata × NP × IF diviso (FTP × 3600), per 100: un'ora all'FTP vale 100.",
+          "source": "Coggan e Allen, Training and Racing with a Power Meter.",
+          "data": "La potenza registrata nell'attività e l'FTP del profilo in vigore quel giorno.",
+          "limit": "Il TSS dipende dall'FTP del profilo: se cambia, il carico si ricalcola. Le pause sono escluse e i valori fuori scala scartati."
+        },
+        "pace-run-rtss": {
+          "name": "Ritmo di corsa (rTSS)",
+          "how": "L'intensità (IF) è la velocità media in movimento divisa per la velocità di soglia; il carico è durata in ore × IF² × 100: un'ora alla soglia vale 100.",
+          "source": "Coggan, rTSS di TrainingPeaks.",
+          "data": "La velocità registrata nell'attività e la soglia di ritmo in corsa del profilo.",
+          "limit": "Senza correzione per la pendenza: sottostima i percorsi in salita e sovrastima le discese."
+        },
+        "pace-swim-stss": {
+          "name": "Ritmo di nuoto (sTSS)",
+          "how": "L'intensità (IF) è la velocità media in movimento divisa per la velocità critica di nuoto (CSS); il carico è durata in ore × IF³ × 100, cubico perché la resistenza dell'acqua cresce col cubo della velocità.",
+          "source": "Coggan, sTSS di TrainingPeaks; CSS: Wakayoshi et al. (1992).",
+          "data": "La velocità registrata nell'attività e la CSS del profilo.",
+          "limit": "Dipende dalla CSS del profilo; la durata è quella in movimento."
+        },
+        "hr-banister-trimp": {
+          "name": "Frequenza cardiaca (TRIMP di Banister)",
+          "how": "Per ogni intervallo si pesano i minuti con l'intensità relativa alla riserva di FC (FC meno FC a riposo, sulla differenza tra FC massima e a riposo): è il TRIMP. Il carico è il TRIMP diviso quello di un'ora all'85% della riserva, per 100. I coefficienti dipendono dal sesso del profilo; se manca valgono quelli maschili.",
+          "source": "Banister (1991); riferimento di un'ora all'85% della riserva scelto dal progetto.",
+          "data": "La frequenza cardiaca registrata nell'attività, la FC massima e a riposo del profilo.",
+          "limit": "Il carico da FC è meno preciso di quello da potenza o ritmo: dipende da caldo, fatica e stress."
+        }
+      },
+      "dataCodes": {
+        "stream": {
+          "power": "La potenza dell'attività",
+          "speed": "La velocità dell'attività",
+          "heart-rate": "La frequenza cardiaca dell'attività"
+        },
+        "profile": {
+          "weight": "Il peso del profilo",
+          "height": "L'altezza del profilo",
+          "age": "L'età ricavata dal profilo",
+          "sex": "Il sesso del profilo",
+          "resting-hr": "La FC a riposo del profilo",
+          "max-hr": "La FC massima del profilo",
+          "ftp": "L'FTP del profilo",
+          "run-pace": "La soglia di ritmo in corsa del profilo",
+          "css": "La CSS del profilo"
+        },
+        "keys": {
+          "window": "Finestra dello sforzo: {{value}}",
+          "window-days": "Finestra considerata: {{value}} giorni",
+          "efforts": "Sforzi di 20 minuti considerati: {{value}}",
+          "near-best": "Sforzi vicini al migliore (entro il 90%): {{value}}",
+          "best-age-days": "Età del miglior sforzo: {{value}} giorni",
+          "samples": "Campioni di VO2max: {{value}}",
+          "latest-window-samples": "Campioni nella finestra dell'ultimo punto: {{value}}",
+          "steady-blocks": "Blocchi a ritmo costante: {{value}}",
+          "block-seconds": "Durata dei blocchi: {{value}} s",
+          "efficiency": "Efficienza di pedalata: {{value}}",
+          "distance-method": "Distanza ricostruita da: {{value}}",
+          "best-effort": "Miglior sforzo: {{value}}",
+          "activities": "Attività del giorno: {{value}}",
+          "bmr": "Metabolismo basale: {{value}}"
+        },
+        "tokens": {
+          "20min": "20 minuti",
+          "5min": "5 minuti",
+          "mifflin-st-jeor": "Mifflin-St Jeor",
+          "haversine": "posizione GPS",
+          "speed-integration": "velocità"
+        }
+      },
+      "limitTexts": {
+        "indicative": "Stima indicativa: i valori sono orientativi.",
+        "no-lab-test": "Non è un consiglio medico né un test di laboratorio.",
+        "no-grade": "Manca la pendenza: in salita la stima in corsa è più bassa del reale.",
+        "hr-reserve-scaling": "La percentuale della riserva di FC si assume uguale a quella della riserva di VO2.",
+        "maximal-effort-assumed": "Lo sforzo di 5 minuti è considerato massimale: se non lo è, il VO2max è sottostimato.",
+        "beyond-acsm-power-range": "Sopra i 200 W l'equazione ACSM è un'estrapolazione.",
+        "20min-may-not-be-maximal": "Un 20 minuti da allenamento può non essere massimale: la stima può risultare più bassa dell'FTP reale.",
+        "efficiency-assumed": "L'efficienza di pedalata è assunta al 24%, non misurata.",
+        "run-cost-flat": "Il costo della corsa non tiene conto del dislivello.",
+        "keytel-wide-error": "La stima dalla frequenza cardiaca (Keytel) ha un errore ampio, soprattutto a frequenze basse.",
+        "mifflin-population-average": "L'equazione di Mifflin-St Jeor è una media sulla popolazione: il tuo metabolismo reale può differire.",
+        "net-energy-approximation": "L'energia delle attività è netta, sopra il metabolismo a riposo: è un'approssimazione.",
+        "methods-not-comparable": "Nel periodo ci sono campioni di metodi diversi, non confrontabili tra loro.",
+        "fallback-heart-rate": "Il carico è stimato dalla frequenza cardiaca perché manca il dato principale (potenza o ritmo, o la relativa soglia): è meno preciso di quello da potenza o ritmo."
+      },
+      "params": {
+        "ctl-days": "Costante CTL: {{value}} giorni",
+        "atl-days": "Costante ATL: {{value}} giorni",
+        "series-start": "Le medie partono dal {{date}}",
+        "period": "Periodo: {{value}}"
+      },
+      "periodTokens": {
+        "week": "settimane",
+        "month": "mesi"
+      }
+    },
+    "activity": {
+      "title": "Zone e carico",
+      "description": "Il tempo trascorso in ogni zona di intensità e il carico di allenamento di questa attività, calcolati dalle tue soglie.",
+      "loading": "Caricamento delle metriche…",
+      "reload": "Ricarica la pagina",
+      "notReady": "Le metriche di questa attività non sono ancora disponibili: si calcolano poco dopo l'importazione. Riprova tra poco.",
+      "load": {
+        "label": "Carico (TSS)",
+        "method": "Metodo: {{method}}",
+        "np": "Potenza normalizzata (NP)",
+        "if": "Fattore di intensità (IF)",
+        "pace": "Ritmo per 100 m",
+        "paceValue": "{{pace}} min/100 m"
+      },
+      "zones": {
+        "title": "Tempo nelle zone: {{metric}}",
+        "time": "Tempo",
+        "share": "Quota",
+        "total": "Tempo totale con dati: {{time}}",
+        "unnamed": "Zona {{number}}"
+      },
+      "missing": {
+        "title": "Dati mancanti",
+        "description": "Per queste metriche mancano dei dati, quindi non sono state calcolate.",
+        "item": "{{label}}: {{reason}}",
+        "labels": {
+          "tss": "Carico (TSS)",
+          "tssPrimary": {
+            "ride": "Carico da potenza",
+            "run": "Carico da ritmo",
+            "swim": "Carico da ritmo di nuoto",
+            "other": "Carico dal dato principale"
+          },
+          "intensityFactor": "Fattore di intensità (IF)",
+          "normalizedPower": "Potenza normalizzata (NP)",
+          "pace": "Ritmo per 100 m",
+          "other": "Un altro valore"
+        },
+        "reasons": {
+          "missing-stream": "Nell'attività non è registrato il dato necessario.",
+          "missing-threshold": "Manca la soglia necessaria.",
+          "unsupported-sport": "Il calcolo non è previsto per questo sport.",
+          "missing-distance": "Mancano la distanza o la durata.",
+          "insufficient-data": "I dati validi non bastano.",
+          "invalid-threshold": "La soglia del profilo non è utilizzabile.",
+          "invalid-limits": "I limiti di zona personalizzati non sono validi.",
+          "invalid-input": "I dati registrati sono incoerenti.",
+          "range-too-large": "Il calcolo è stato interrotto per parametri di calcolo non validi.",
+          "invalid-range": "Il calcolo è stato interrotto per parametri di calcolo non validi.",
+          "invalid-constant": "Il calcolo è stato interrotto per parametri di calcolo non validi.",
+          "unchanged-threshold": "Il calcolo è stato interrotto per parametri di calcolo non validi.",
+          "unknown": "Motivo non descritto."
+        },
+        "invites": {
+          "stream": "Importa un'attività da un dispositivo o da un file che registri questo dato.",
+          "threshold": "Imposta la soglia nel profilo: i valori si ricalcolano da soli.",
+          "thresholdInvalid": "Correggi la soglia nel profilo: i valori si ricalcolano da soli.",
+          "limits": "Correggi i limiti delle zone o ripristina quelli predefiniti."
+        },
+        "links": {
+          "threshold": "Imposta le soglie nella pagina Analisi",
+          "limits": "Correggi i limiti nella pagina Analisi"
+        }
+      },
+      "anomalies": {
+        "title": "Avvisi sui dati",
+        "description": "Alcuni valori registrati erano anomali e sono stati trattati con regole documentate.",
+        "item": "{{stream}}: {{kind}}",
+        "details": "Occorrenze: {{count}}. Tempo coinvolto: {{time}}.",
+        "streams": {
+          "heart_rate": "Frequenza cardiaca",
+          "power": "Potenza",
+          "speed": "Velocità",
+          "altitude": "Quota",
+          "position": "Posizione GPS",
+          "unknown": "Altro dato"
+        },
+        "kinds": {
+          "out-of-range": "Valori fuori dall'intervallo plausibile: scartati.",
+          "pause": "Pause: gli intervalli di pausa sono esclusi dal calcolo.",
+          "altitude-jump": "Salti di quota incompatibili: non contano come dislivello.",
+          "time-not-monotonic": "Istanti di tempo che tornano indietro: intervallo scartato.",
+          "heart-rate-above-max": "Frequenza cardiaca sopra la FC massima del profilo: nel carico si usa la FC massima.",
+          "position-jump": "Spostamenti GPS implausibili: intervalli scartati.",
+          "unknown": "Anomalia non descritta."
+        }
+      }
     }
   }
 }

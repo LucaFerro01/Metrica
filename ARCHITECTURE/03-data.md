@@ -14,11 +14,11 @@
 |---|---|---|
 | `identity` | `identity` | Utenti, autorizzazioni e token OIDC (`oidc_*`), collegamenti Strava con token cifrati, `outbox` (*realizzato*; le sessioni del browser stanno in memoria nel gateway, non nel database) |
 | `ingestion` | `ingestion` | Registro dei caricamenti, stato di sincronizzazione Strava, coda di lavoro, eventi del webhook, `outbox` e `inbox` (*realizzati*); file grezzi (previsti, non conservati) |
-| `activities` | `activities` | Attività (relazionale), **stream (hypertable Timescale)**, giri, segmenti (sforzi dell'atleta), lapidi e marcatori di revoca |
-| `analytics` | `analytics` | Profilo atleta con storico, metriche per attività, carico giornaliero, riepiloghi |
+| `activities` | `activities` | Attività (relazionale), **stream (hypertable Timescale)**, giri, segmenti (sforzi dell'atleta), lapidi e marcatori di revoca, `inbox`, `outbox`, `event_clock` e `republish_state` (*realizzati*) |
+| `analytics` | `analytics` | Copia compatta delle attività (stream come array), profilo atleta con storico, zone e costanti di carico, metriche e record per attività, proposte di soglia, lavori di ricalcolo, lapidi, `inbox` (*realizzati*); carico giornaliero, CTL/ATL/TSB e riepiloghi **non** sono tabelle: si calcolano in lettura |
 | `training-plan` | `training_plan` | Template, allenamenti, step, calendario, piani, esiti del matching |
 
-Il servizio che **pubblica** eventi ha la tabella `outbox` e quello che **consuma** ha la tabella `inbox` (id dei messaggi già elaborati) per l'affidabilità descritta in [02-communication.md](02-communication.md): oggi `ingestion` e `identity` hanno `outbox`, `activities` e `ingestion` hanno `inbox` (quella di `ingestion` serve ai consumatori degli eventi di collegamento). Lo schema reale dello scheletro (tabelle, indici, ruoli, permessi per le hypertable) è nell'[ADR 0004](adr/0004-database-postgres-timescale.md).
+Il servizio che **pubblica** eventi ha la tabella `outbox` e quello che **consuma** ha la tabella `inbox` (id dei messaggi già elaborati) per l'affidabilità descritta in [02-communication.md](02-communication.md): oggi `ingestion`, `identity` e `activities` hanno `outbox`; `activities`, `ingestion` e `analytics` hanno `inbox` (quella di `ingestion` serve ai consumatori degli eventi di collegamento). Né l'`outbox` né l'`inbox` hanno retention. Lo schema reale dello scheletro (tabelle, indici, ruoli, permessi per le hypertable) è nell'[ADR 0004](adr/0004-database-postgres-timescale.md).
 
 ### Schema `identity`
 
@@ -62,6 +62,35 @@ Migrazione `AddActivityUpdateAndSegments` (compatibile all'indietro: una colonna
 
 La cancellazione degli stream (hypertable senza chiave esterna) visita tutti i chunk dell'utente: è il limite noto della purga per fonte.
 
+### Schema `activities`: pubblicazione degli eventi
+
+Migrazione `AddOutboxAndRepublishState` ([ADR 0011](adr/0011-analisi-e-metriche.md); tre tabelle nuove, nessun `DROP` in `Up`, `Down` che le elimina). Il numero di tabelle di `activities` passa da 8 a 11.
+
+| Tabella | Contenuto |
+|---|---|
+| `outbox` | Come in `ingestion` e `identity` (mappatura `ApplyOutbox()` di `Metrica.Messaging`): `id` (= id della busta = `Nats-Msg-Id`), `subject`, `type`, `payload`, `created_at`, `published_at`, `attempts`, `last_error`, indice parziale `ix_outbox_unpublished`. Una riga può pesare fino a 8 MiB (stream completo); nessuna retention |
+| `event_clock` | `(user_id, source)` e `last_occurred_at`: ultimo `OccurredAt` pubblicato per `(utente, fonte)`; rende l'istante degli eventi strettamente crescente (`max(orologio, ultimo + 1 µs)`) anche se l'orologio va indietro, dopo una cancellazione e nella ripubblicazione. Letta e aggiornata nella stessa transazione, sotto il lock `(utente, fonte)` |
+| `republish_state` | Riga unica (`id` smallint): `round`, `status`, cursore `(last_user_id, last_activity_id)`, `updated_at`; stato del lavoro di ripubblicazione dello storico (`Republish:*`) |
+
+### Schema `analytics`
+
+Ruolo `analytics_svc`, migrazione `InitialAnalyticsSchema` (dieci tabelle, nessun `DROP`, `Down` che le elimina; `MigrateUnderLock` in Development; EF Core `snake_case`). Dettagli e motivazioni in [ADR 0011](adr/0011-analisi-e-metriche.md) e nel [README di `analytics`](../src/services/analytics/README.md). Ogni tabella con dati dell'utente ha `user_id` e ogni query è filtrata per l'utente del token.
+
+| Tabella | Contenuto |
+|---|---|
+| `activities` | Copia compatta: `id` (di `analytics`), `user_id`, `source`, `external_id`, `activity_id` (id in `activities`, per i collegamenti), sport, inizio, durate, distanza, dislivello, FC e potenza medie e massime, cadenza media, `laps` (jsonb), le colonne dello stream come array `double precision[]` (`time_offset_seconds`, `heart_rate`, `power_watts`, `speed_mps`, `latitude`, `longitude`, `altitude_meters`), `source_updated_at`, `last_event_at` (l'ultimo `OccurredAt` applicato). Indici: univoco `(user_id, source, external_id)`, `(user_id, start_time)`, `(user_id, activity_id)` |
+| `activity_tombstones` | `(user_id, source, external_id, deleted_at)`: la cancellazione non è annullata da un evento più vecchio |
+| `inbox` | `(consumer, message_id)` per `analytics-activity-stored`, `-updated`, `-deleted`; senza pulizia |
+| `profile_values` | Profilo con storico: `kind` (`hr_max`, `hr_rest`, `ftp`, `run_threshold_pace`, `css`, `weight`, `height`, `birth_date`, `sex`), `valid_from` (data), `value_number` (FC in bpm, FTP in W, ritmo e CSS in m/s, peso in kg, altezza in cm) o `value_text` (data di nascita ISO, sesso); univoco `(user_id, kind, valid_from)`; al massimo 1000 valori per `(utente, tipo)`. **Dati sulla salute** |
+| `zone_overrides` | `(user_id, metric)` con `boundaries` (limiti sostituiti dall'atleta per `hr`, `power`, `run_pace`, `swim_pace`) |
+| `load_settings` | Per utente, `ctl_days` e `atl_days` (predefiniti 42 e 7, interi 1-365) |
+| `activity_metrics` | Una riga per attività (chiave ed estera → `activities.id`, cascata): `algorithm_version`, `computed_at`, `day` (giorno UTC), sport, `tss` con `tss_method`, `normalized_power`, `intensity_factor`, `pace_per_100m`, campioni per le stime (`vo2max_sample` con metodo, `energy_kj` con metodo), `zone_seconds`, `omitted` e `anomalies` (jsonb). Indice `(user_id, day)`; **nessun** indice su `algorithm_version` |
+| `best_efforts` | Record per attività: `(activity_id, kind, window_key)`, `sport`, `value`; chiave estera → `activities.id` (cascata); indice `(user_id, kind, window_key)`; senza colonna di versione |
+| `threshold_proposals` | Proposte di soglia: `kind`, `value_number`, `basis` (jsonb di codici e numeri), `basis_hash`, `confidence`, `status` (`pending`, `confirmed`, `rejected`, `superseded`); univoco `(user_id, kind, basis_hash)` |
+| `recompute_jobs` | Coda dei ricalcoli: `reason` (`profile:<tipo>`, `zones:<metrica>`, `algorithm-version`), `from_date` e `to_date` (giorni UTC inclusi, nulli = illimitato), `algorithm_version`, `state` (`queued`, `running`, `completed`, `failed`), cursore `(cursor_start_time, cursor_activity_id)`, `processed_count`; indice `(user_id, state)`. Il lease non ha colonne: `running` e `updated_at` |
+
+L'isolamento è imposto dal database: `analytics_svc` non legge né scrive `identity`, `ingestion` né `activities`, e gli altri ruoli non toccano `analytics` (errore `42501`, provato per tutte le coppie in `SchemaIsolationTests`). Le migrazioni della feature sono esattamente due (`activities` e `analytics`), ciascuna approvata dall'utente prima di essere scritta, e un test lo verifica.
+
 ## Serie temporali
 
 Gli stream (un campione ogni 1–few secondi per tempo, posizione, FC, potenza, ecc.) sono la parte più voluminosa.
@@ -71,11 +100,11 @@ Gli stream (un campione ogni 1–few secondi per tempo, posizione, FC, potenza, 
 - **Downsampling per la lettura** *(realizzato)*: `GET /activities/{id}?maxPoints=` restituisce al massimo `maxPoints` punti (predefinito 1000, minimo 2, massimo `Activities:MaxStreamPoints`, predefinito 5000), sempre con il primo e l'ultimo, scelti **nel database** a passo costante con `row_number()` (dal database escono al massimo `maxPoints` righe). **Non** è un algoritmo come LTTB: LTTB resta un'**[Ipotesi]** da valutare quando arriveranno i grafici (DEC-018 e ADR 0004 per i dettagli).
 - **Ordine tra punti allo stesso istante** (DEC-018): per `time` e, a parità di istante, per i valori delle colonne (`ASC NULLS LAST`); non è l'ordine del file e non dipende dal layout fisico (non si usa `ctid`). Se in futuro l'ordine di scrittura dovesse contare serve una colonna `seq` con una migrazione.
 - **Filtro `externalId`** (DEC-017): uguaglianza esatta tra le attività dell'utente, senza un indice dedicato oltre all'indice univoco `(user_id, source, external_id)`.
-- Aggregati continui (*continuous aggregates*) per riepiloghi di periodo, dove servono **[Ipotesi]**: non esistono.
+- Aggregati continui (*continuous aggregates*) per riepiloghi di periodo, dove servono **[Ipotesi]**: non esistono. `analytics` non usa le hypertable: tiene lo stream come array per attività (compresso da TOAST) e calcola carico, CTL/ATL/TSB e riepiloghi in lettura da `activity_metrics` (una riga per attività, indice `(user_id, day)`), senza tabelle materializzate.
 
 ## Accesso ai dati in C#
 
-**Deciso** ([ADR 0004](adr/0004-database-postgres-timescale.md), DEC-003): **EF Core** per tabelle, indici, outbox/inbox e migrazioni; **SQL diretto con Npgsql** (stesso servizio, stessa connessione del `DbContext`) per i due percorsi in cui serve controllo: `COPY` binario per scrivere gli stream e query parametrizzata per leggerli ridotti. Dapper non è usato. Nomi di tabelle e colonne in `snake_case` (`EFCore.NamingConventions`). **[Ipotesi]** `analytics` (non ancora implementato) seguirà la stessa regola, da rivedere se emergono query che EF non esprime bene.
+**Deciso** ([ADR 0004](adr/0004-database-postgres-timescale.md), DEC-003): **EF Core** per tabelle, indici, outbox/inbox e migrazioni; **SQL diretto con Npgsql** (stesso servizio, stessa connessione del `DbContext`) per i due percorsi in cui serve controllo: `COPY` binario per scrivere gli stream e query parametrizzata per leggerli ridotti. Dapper non è usato. Nomi di tabelle e colonne in `snake_case` (`EFCore.NamingConventions`). `analytics` segue la stessa regola: EF Core per tabelle e migrazioni e SQL parametrizzato per gli upsert (proposte di soglia, ricalcolo), senza `COPY` perché gli stream sono array in una riga.
 
 ## Migrazioni
 
@@ -87,12 +116,12 @@ Gli stream (un campione ogni 1–few secondi per tempo, posizione, FC, potenza, 
 ## Identificatori e tempo
 
 - Identificatori **UUID** generati dal servizio proprietario. **[Ipotesi]** v7 dove disponibile, ordinabili nel tempo: nello scheletro solo l'id di `uploads` è v7 (`Guid.CreateVersion7()`); l'id della busta e quello delle attività sono `Guid.NewGuid()` (v4).
-- Tutti gli istanti in **UTC**; il fuso orario dell'utente si applica solo in presentazione e nel calcolo dei "giorni" per i riepiloghi.
+- Tutti gli istanti in **UTC**; il fuso orario dell'utente si applica solo in presentazione. In `analytics` il «giorno» (carico giornaliero, settimane lunedì-domenica, mesi) è **sempre il giorno UTC**: non c'è un fuso per atleta (limite dichiarato in [ADR 0011](adr/0011-analisi-e-metriche.md)).
 - Unità interne in **SI** (metri, secondi, watt, m/s); conversioni (km/h, min/km, miglia) solo in presentazione.
 
 ## Dati personali
 
-Posizione GPS, frequenza cardiaca e peso sono dati sensibili. Regole in [06-security.md](06-security.md): cifratura dei token (realizzata per quelli di Strava), cancellazione su `UserDeleted` (prevista, non realizzata: oggi l'account non si cancella), backup con la stessa politica di conservazione.
+Posizione GPS, frequenza cardiaca e peso sono dati sensibili. Regole in [06-security.md](06-security.md): cifratura dei token (realizzata per quelli di Strava), cancellazione su `UserDeleted` (prevista, non realizzata: oggi l'account non si cancella), backup con la stessa politica di conservazione. Con `analytics` i **dati sulla salute** (peso, altezza, data di nascita, sesso, frequenze e soglie, in `profile_values`) e una copia dello stream (FC, potenza, posizione) stanno in un secondo schema: non sono cifrati a riposo oltre ciò che fa il database, non compaiono in log, tracce, messaggi di errore né eventi, e **non hanno un canale di cancellazione** finché non esiste `UserDeleted`.
 
 ## Backup
 

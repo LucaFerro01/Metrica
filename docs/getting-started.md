@@ -2,7 +2,7 @@
 
 Come avviare Metrica sul proprio computer, provarlo a mano, eseguire i test e risolvere i problemi più comuni. Il comando di avvio è uno solo per sistema operativo: gli script `scripts/dev.ps1` (Windows) e `scripts/dev.sh` (Linux, macOS, Git Bash) hanno le stesse opzioni e gli stessi messaggi.
 
-> **Stato:** scheletro del sistema con accesso e sincronizzazione Strava. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente (con la fonte e, per Strava, i segmenti) e, **solo se la accendi** (`Sync__Enabled=true`, vedi *Webhook di Strava*), la sincronizzazione delle attività da Strava: storico di 12 mesi, webhook, stato nel Profilo. Mancano ancora analisi, pianificazione e Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
+> **Stato:** scheletro del sistema con accesso e sincronizzazione Strava. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente (con la fonte e, per Strava, i segmenti) e, **solo se la accendi** (`Sync__Enabled=true`, vedi *Webhook di Strava*), la sincronizzazione delle attività da Strava: storico di 12 mesi, webhook, stato nel Profilo. Con i servizi `activities` e `analytics` c'è anche la pagina **Analisi** (profilo fisiologico, zone, carico, forma, record, stime; vedi *Provare l'analisi*). Mancano ancora pianificazione e Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
 
 ## Prerequisiti
 
@@ -36,12 +36,12 @@ Lo script, in ordine:
 
 1. controlla i prerequisiti e che le porte da usare siano libere (in caso contrario dice quale processo le occupa);
 2. avvia l'infrastruttura con `docker compose -f deploy/compose.yaml up -d` (PostgreSQL con TimescaleDB e NATS; con `podman compose` se Docker manca o non risponde) e attende che siano pronti;
-3. compila **una volta sola e in sequenza** `identity`, `ingestion`, `activities` e `gateway` (quattro `dotnet run` paralleli si pesterebbero i file di compilazione condivisi);
-4. avvia i quattro servizi uno alla volta con `dotnet run --no-build`, in ambiente `Development`, e attende `/health/live` di ciascuno: `identity` per primo (applica da sola la sua migrazione) e il `gateway` per ultimo, perché ha bisogno di `identity` in salute (chiavi e server OIDC);
+3. compila **una volta sola e in sequenza** `identity`, `ingestion`, `activities`, `analytics` e `gateway` (cinque `dotnet run` paralleli si pesterebbero i file di compilazione condivisi);
+4. avvia i cinque servizi uno alla volta con `dotnet run --no-build`, in ambiente `Development`, e attende `/health/live` di ciascuno (identity, ingestion, activities, analytics, gateway): `identity` per primo (applica da sola la sua migrazione) e il `gateway` per ultimo, perché ha bisogno di `identity` in salute (chiavi e server OIDC);
 5. avvia il web (`pnpm -C src/web dev`; se manca `src/web/node_modules` esegue prima `pnpm -C src/web install --frozen-lockfile`) e attende `http://localhost:5173`;
 6. stampa gli indirizzi utili e resta in primo piano.
 
-La **prima volta** servono alcuni minuti (immagini dei contenitori, ripristino dei pacchetti NuGet e npm, compilazione); i riavvii successivi richiedono circa 20 secondi con le immagini e le dipendenze già presenti (tempo misurato su una macchina di sviluppo; varia con il carico). I log di ogni processo sono in `.dev-logs/` (un file per servizio: `identity.log`, `ingestion.log`, `activities.log`, `gateway.log`, `web.log`; cartella ignorata da git); l'elenco dei processi avviati è in `.dev-logs/pids`.
+La **prima volta** servono alcuni minuti (immagini dei contenitori, ripristino dei pacchetti NuGet e npm, compilazione); i riavvii successivi richiedono circa 20 secondi con le immagini e le dipendenze già presenti (tempo misurato su una macchina di sviluppo; varia con il carico). I log di ogni processo sono in `.dev-logs/` (un file per servizio: `identity.log`, `ingestion.log`, `activities.log`, `analytics.log`, `gateway.log`, `web.log`; cartella ignorata da git); l'elenco dei processi avviati è in `.dev-logs/pids`.
 
 ### Fermare
 
@@ -75,11 +75,13 @@ docker compose -f deploy/compose.yaml up -d      # con Podman: podman compose -f
 dotnet build src/services/identity/src/Metrica.Identity/Metrica.Identity.csproj
 dotnet build src/services/ingestion/src/Metrica.Ingestion/Metrica.Ingestion.csproj
 dotnet build src/services/activities/src/Metrica.Activities/Metrica.Activities.csproj
+dotnet build src/services/analytics/src/Metrica.Analytics/Metrica.Analytics.csproj
 dotnet build src/services/gateway/src/Metrica.Gateway/Metrica.Gateway.csproj
 # un terminale per servizio, in questo ordine (identity prima del gateway), ambiente Development:
 dotnet run --no-build --project src/services/identity/src/Metrica.Identity
 dotnet run --no-build --project src/services/ingestion/src/Metrica.Ingestion
 dotnet run --no-build --project src/services/activities/src/Metrica.Activities
+dotnet run --no-build --project src/services/analytics/src/Metrica.Analytics
 dotnet run --no-build --project src/services/gateway/src/Metrica.Gateway
 pnpm -C src/web dev
 ```
@@ -105,14 +107,15 @@ curl.exe http://localhost:5173/api/identity/external/providers    # {"strava":fa
 | Componente | Indirizzo | Ascolta su |
 |---|---|---|
 | Web (Vite) | http://localhost:5173 | `localhost`. Inoltra `/api` al gateway (nessun CORS). |
-| Gateway (YARP, con BFF) | http://localhost:5080 | `localhost`. `/api/bff/{login,signin-oidc,logout,session}` (sessione), `/api/identity/{...}` → identity (senza sessione), `/api/ingestion/{...}` → ingestion e `/api/activities/{...}` → activities (con sessione); `/webhooks/strava/{segreto}` → ingestion (pubblica, senza sessione né CSRF: è la rotta a cui deve puntare il tunnel per il webhook di Strava). |
+| Gateway (YARP, con BFF) | http://localhost:5080 | `localhost`. `/api/bff/{login,signin-oidc,logout,session}` (sessione), `/api/identity/{...}` → identity (senza sessione), `/api/ingestion/{...}` → ingestion e `/api/activities/{...}` → activities e `/api/analytics/{...}` → analytics (con sessione); `/webhooks/strava/{segreto}` → ingestion (pubblica, senza sessione né CSRF: è la rotta a cui deve puntare il tunnel per il webhook di Strava). |
 | `identity` | http://127.0.0.1:5083 | solo `127.0.0.1`. Utenti, accesso, token, Strava; il browser lo vede come `/api/identity` sull'origine del web. |
 | `ingestion` | http://127.0.0.1:5081 | solo `127.0.0.1` |
 | `activities` | http://127.0.0.1:5082 | solo `127.0.0.1` |
+| `analytics` | http://127.0.0.1:5084 | solo `127.0.0.1`. API di profilo, zone, metriche e letture (dietro il gateway: `/api/analytics`); consuma gli eventi di `activities`. 401 senza token o con un'altra audience, 404 per un percorso che non esiste. |
 | PostgreSQL | `127.0.0.1:5432` (database `metrica`, uno schema e un ruolo per servizio) | solo `127.0.0.1` (compose) |
 | NATS | `nats://127.0.0.1:4222`, monitoraggio http://127.0.0.1:8222 (`/healthz`) | solo `127.0.0.1` (compose) |
 
-Ogni servizio espone `/health/live` e `/health/ready`. In `Development` `identity`, `ingestion` e `activities` pubblicano anche il documento OpenAPI (`/openapi/v1.json`).
+Ogni servizio espone `/health/live` e `/health/ready`. In `Development` `identity`, `ingestion`, `activities` e `analytics` pubblicano anche il documento OpenAPI (`/openapi/v1.json`).
 
 **Origine pubblica.** Il browser deve usare sempre **http://localhost:5173** (DEC-017): è l'origine configurata in `Auth:Issuer` (`http://localhost:5173/api/identity`) e in `Bff:PublicOrigin` dei file `appsettings.Development.json`, quella dei `redirect_uri` di Strava e del gateway e quella a cui appartengono i cookie di sessione. Con `http://127.0.0.1:5173` o con la porta 5080 direttamente l'accesso non funziona (vedi *Problemi comuni*).
 
@@ -235,7 +238,24 @@ $env:Dev__UserId = '00000000-0000-4000-8000-000000000001'   # PowerShell; poi sc
 Dev__UserId=00000000-0000-4000-8000-000000000001 bash scripts/dev.sh    # bash
 ```
 
-Con `Dev:UserId` impostato `ingestion` e `activities` autenticano **ogni** richiesta come quell'utente, senza token: vale quindi se chiami i servizi direttamente (`curl http://127.0.0.1:5082/activities`, `curl -F "file=@percorso/del/file.gpx" http://127.0.0.1:5081/uploads`). Il **gateway e il web continuano a chiedere la sessione**: dal web serve comunque l'accesso. Ricordati di togliere la variabile (`Remove-Item Env:Dev__UserId`, o riapri il terminale): resta attiva nella sessione e, chiunque raggiunga quelle porte dalla tua macchina, agisce come quell'utente. Fuori da `Development` `Dev:UserId` viene ignorato del tutto e la richiesta senza token riceve 401.
+Con `Dev:UserId` impostato `ingestion`, `activities` e `analytics` autenticano **ogni** richiesta come quell'utente, senza token: vale quindi se chiami i servizi direttamente (`curl http://127.0.0.1:5082/activities`, `curl -F "file=@percorso/del/file.gpx" http://127.0.0.1:5081/uploads`). Il **gateway e il web continuano a chiedere la sessione**: dal web serve comunque l'accesso. Ricordati di togliere la variabile (`Remove-Item Env:Dev__UserId`, o riapri il terminale): resta attiva nella sessione e, chiunque raggiunga quelle porte dalla tua macchina, agisce come quell'utente. Fuori da `Development` `Dev:UserId` viene ignorato del tutto e la richiesta senza token riceve 401.
+
+## Provare l'analisi
+
+1. **Nuovo accesso.** Il gateway chiede ora anche lo scope `analytics`: una sessione aperta prima dell'aggiornamento non lo ha. Esci e accedi di nuovo (o riavvia tutto con lo script), altrimenti la pagina Analisi risponde 401.
+2. Apri **Analisi** e inserisci il profilo (FC massima e a riposo, FTP, soglia di ritmo, CSS, peso, altezza, data di nascita, sesso). Senza i valori necessari le metriche sono omesse e il motivo è scritto (per esempio `missing-threshold`). Ogni modifica di un valore (salvo l'altezza) avvia un **ricalcolo** in background dello storico (`Recompute:*`, acceso di default); finché dura, la pagina mostra che i numeri stanno cambiando.
+3. Le attività caricate da ora in poi arrivano da sole ad `analytics`. Per quelle **già presenti** prima della feature serve la **ripubblicazione dello storico** da parte di `activities`, spenta di default: avvia il servizio con `Republish__Enabled=true` (il giro è `Republish__Round`, intero da 1; per ripetere la ripubblicazione dopo averla fatta aumentalo; `Republish__BatchSize` e `Republish__MaxBatchBytes` regolano il lotto, quest'ultimo deve essere almeno quanto la più grande attività), poi togli la variabile e riavvia.
+
+```powershell
+$env:Republish__Enabled = 'true'; $env:Republish__Round = '1'; scripts\dev.ps1     # PowerShell
+Remove-Item Env:Republish__Enabled; Remove-Item Env:Republish__Round               # poi, dopo il giro
+```
+
+```bash
+Republish__Enabled=true Republish__Round=1 bash scripts/dev.sh    # bash
+```
+
+Il lavoro e i limiti sono descritti nel [README di `activities`](../src/services/activities/README.md) e in [ADR 0011](../ARCHITECTURE/adr/0011-analisi-e-metriche.md).
 
 ## Test
 
@@ -282,7 +302,7 @@ Attenzione: **ogni esecuzione aggiunge tre attività al database di sviluppo** (
 
 ## Rigenerare i tipi dell'API
 
-I tipi TypeScript del web sono generati dai documenti OpenAPI dei servizi e sono committati. Dopo aver cambiato le API, con `ingestion`, `activities` e `identity` avviati in `Development` (basta lo script):
+I tipi TypeScript del web sono generati dai documenti OpenAPI dei servizi e sono committati. Dopo aver cambiato le API, con `ingestion`, `activities`, `analytics` e `identity` avviati in `Development` (basta lo script, che li avvia tutti e cinque con il gateway):
 
 ```bash
 pnpm -C src/web gen:api
@@ -360,10 +380,10 @@ e poi riavvia con lo script (le migrazioni ricreano le tabelle: dovrai registrar
 ├── ARCHITECTURE/            Architettura e decisioni (ADR)
 ├── deploy/                  compose.yaml (PostgreSQL/TimescaleDB, NATS), init del database, configurazione NATS
 ├── src/
-│   ├── services/            identity, ingestion, activities, gateway (con test) e i servizi ancora da fare
+│   ├── services/            identity, ingestion, activities, analytics, gateway (con test) e i servizi ancora da fare
 │   ├── shared/              contracts, ServiceDefaults, Messaging
 │   └── web/                 Front-end React (vedi il suo README)
 └── tests/                   Infrastruttura di test condivisa e test di integrazione end-to-end
 ```
 
-Ogni servizio ha un proprio `README.md` (responsabilità, API, dati posseduti, limiti noti): [`identity`](../src/services/identity/README.md), [`ingestion`](../src/services/ingestion/README.md), [`activities`](../src/services/activities/README.md), [`gateway`](../src/services/gateway/README.md). Le decisioni architetturali sono in [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
+Ogni servizio ha un proprio `README.md` (responsabilità, API, dati posseduti, limiti noti): [`identity`](../src/services/identity/README.md), [`ingestion`](../src/services/ingestion/README.md), [`activities`](../src/services/activities/README.md), [`analytics`](../src/services/analytics/README.md), [`gateway`](../src/services/gateway/README.md). Le decisioni architetturali sono in [`ARCHITECTURE/`](../ARCHITECTURE/README.md).

@@ -114,6 +114,10 @@ internal sealed class DatabaseProbe
     private int _commitFailures;
     private int _activityInsertFailures;
 
+    private static readonly object Marker = new();
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbTransaction, object> _consumerTransactions = new();
+
     public ConcurrentQueue<string> Commands { get; } = new();
 
     /// <summary>Istanti (UTC) degli errori iniettati: i tentativi falliti di un evento, in ordine.</summary>
@@ -134,11 +138,17 @@ internal sealed class DatabaseProbe
     /// <summary>Esecuzioni dell'<c>INSERT</c> nelle attivita' (ogni evento non duplicato la esegue una volta per tentativo).</summary>
     public int ActivityInsertCount => CountCommands("INSERT INTO activities.activities ");
 
-    internal void OnCommand(string rawCommandText)
+    internal void OnCommand(string rawCommandText, DbTransaction? transaction = null)
     {
         // Il provider Npgsql cita gli identificatori solo se serve: si confronta il testo senza virgolette.
         var commandText = rawCommandText.Replace("\"", string.Empty, StringComparison.Ordinal);
         Commands.Enqueue(commandText);
+        if (transaction is not null && commandText.StartsWith("INSERT INTO activities.inbox ", StringComparison.Ordinal))
+        {
+            // Transazione del consumatore (e' l'unica che scrive l'inbox): solo i suoi commit sono soggetti ai guasti iniettati.
+            _consumerTransactions.AddOrUpdate(transaction, Marker);
+        }
+
         if (commandText.StartsWith("INSERT INTO activities.activity_laps ", StringComparison.Ordinal) && Consume(ref _lapInsertFailures))
         {
             Fail();
@@ -150,9 +160,13 @@ internal sealed class DatabaseProbe
         }
     }
 
-    internal void OnCommit()
+    /// <summary>
+    /// Il commit fallisce solo per le transazioni del consumatore: il relay dell'outbox (che gira nello stesso host e con lo stesso
+    /// contesto) fa commit propri e non deve consumare i guasti pensati per il consumatore.
+    /// </summary>
+    internal void OnCommit(DbTransaction transaction)
     {
-        if (Consume(ref _commitFailures))
+        if (_consumerTransactions.TryGetValue(transaction, out _) && Consume(ref _commitFailures))
         {
             Fail();
         }
@@ -187,37 +201,37 @@ internal sealed class ProbeCommandInterceptor(DatabaseProbe probe) : DbCommandIn
 {
     public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
     {
-        probe.OnCommand(command.CommandText);
+        probe.OnCommand(command.CommandText, command.Transaction);
         return result;
     }
 
     public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
     {
-        probe.OnCommand(command.CommandText);
+        probe.OnCommand(command.CommandText, command.Transaction);
         return ValueTask.FromResult(result);
     }
 
     public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<int> result)
     {
-        probe.OnCommand(command.CommandText);
+        probe.OnCommand(command.CommandText, command.Transaction);
         return result;
     }
 
     public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
-        probe.OnCommand(command.CommandText);
+        probe.OnCommand(command.CommandText, command.Transaction);
         return ValueTask.FromResult(result);
     }
 
     public override InterceptionResult<object> ScalarExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<object> result)
     {
-        probe.OnCommand(command.CommandText);
+        probe.OnCommand(command.CommandText, command.Transaction);
         return result;
     }
 
     public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(DbCommand command, CommandEventData eventData, InterceptionResult<object> result, CancellationToken cancellationToken = default)
     {
-        probe.OnCommand(command.CommandText);
+        probe.OnCommand(command.CommandText, command.Transaction);
         return ValueTask.FromResult(result);
     }
 }
@@ -226,13 +240,13 @@ internal sealed class ProbeTransactionInterceptor(DatabaseProbe probe) : DbTrans
 {
     public override InterceptionResult TransactionCommitting(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result)
     {
-        probe.OnCommit();
+        probe.OnCommit(transaction);
         return result;
     }
 
     public override ValueTask<InterceptionResult> TransactionCommittingAsync(DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
     {
-        probe.OnCommit();
+        probe.OnCommit(transaction);
         return ValueTask.FromResult(result);
     }
 }

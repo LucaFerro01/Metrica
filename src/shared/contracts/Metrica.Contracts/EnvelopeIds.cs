@@ -29,6 +29,36 @@ public static class EnvelopeIds
     public static Guid ForRevocation(Guid userId, string source, string triggerId) =>
         Derive("activity-source-revoked", userId, source, triggerId);
 
+    /// <summary>Id dell'envelope di <c>ActivityStored</c> (activities); <c>kind</c> proprio, mai quello di ingestion (DEC-003).</summary>
+    /// <remarks>
+    /// <paramref name="occurredAt"/> entra nel calcolo troncato al microsecondo, la precisione di <c>timestamptz</c>:
+    /// l'istante pubblicato e quello riletto dal database (e confrontato da analytics) danno lo stesso id.
+    /// </remarks>
+    public static Guid ForActivityStored(Guid userId, string source, string externalId, DateTimeOffset occurredAt) =>
+        Derive("activities-activity-stored", userId, source, externalId, MicrosecondTicks(occurredAt));
+
+    /// <summary>Id dell'envelope di <c>ActivityUpdated</c> (activities); istante troncato al microsecondo.</summary>
+    public static Guid ForActivityUpdated(Guid userId, string source, string externalId, DateTimeOffset occurredAt) =>
+        Derive("activities-activity-updated", userId, source, externalId, MicrosecondTicks(occurredAt));
+
+    /// <summary>Id dell'envelope di <see cref="ActivityRemoved"/>; istante troncato al microsecondo.</summary>
+    public static Guid ForActivityRemoved(Guid userId, string source, string externalId, DateTimeOffset occurredAt) =>
+        Derive("activities-activity-removed", userId, source, externalId, MicrosecondTicks(occurredAt));
+
+    /// <summary>Id dell'envelope di un <c>ActivityStored</c> ripubblicato nel giro <paramref name="round"/>; istante troncato al microsecondo.</summary>
+    public static Guid ForActivityRepublished(Guid userId, string source, string externalId, DateTimeOffset occurredAt, int round) =>
+        Derive(
+            "activities-activity-republished",
+            userId,
+            source,
+            externalId,
+            MicrosecondTicks(occurredAt),
+            round.ToString(CultureInfo.InvariantCulture));
+
+    // 1 microsecondo = 10 ticks.
+    private static string MicrosecondTicks(DateTimeOffset instant) =>
+        (instant.UtcTicks - (instant.UtcTicks % 10)).ToString(CultureInfo.InvariantCulture);
+
     private static string Ticks(DateTimeOffset instant) =>
         instant.UtcTicks.ToString(CultureInfo.InvariantCulture);
 

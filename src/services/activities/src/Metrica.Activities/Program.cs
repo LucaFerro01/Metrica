@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Metrica.Activities;
 using Metrica.Contracts;
 using Metrica.Messaging;
@@ -28,6 +30,15 @@ builder.Services.AddDbContext<ActivitiesDbContext>((services, options) =>
         services.GetRequiredService<IConfiguration>().GetConnectionString("Activities")
             ?? throw new InvalidOperationException("Manca la stringa di connessione 'ConnectionStrings:Activities'.")));
 
+// Outbox e relay verso NATS: gli eventi sulle attivita' (ActivityStored, ActivityUpdated, ActivityRemoved) si scrivono nella
+// stessa transazione della modifica. Senza AddOutbox IOutbox non e' registrato; senza il relay gli eventi non partirebbero mai.
+builder.Services.AddOutbox<ActivitiesDbContext>();
+builder.Services.AddOutboxRelay<ActivitiesDbContext>();
+
+// Orologio degli eventi pubblicati (sostituibile nei test) e pubblicatore, che legge anche lo stream dalla stessa connessione.
+builder.Services.TryAddSingleton(TimeProvider.System);
+builder.Services.AddScoped<ActivityEventPublisher>();
+
 // Scrive i punti dello stream con COPY binario nella connessione e nella transazione correnti del contesto: nello scope
 // di un messaggio (T12) inbox, gestore e punti si confermano o si annullano insieme.
 builder.Services.AddScoped<StreamWriter>();
@@ -54,6 +65,15 @@ builder.Services.AddOptions<ActivitiesApiOptions>()
     .Validate(o => o.IsValid(), ActivitiesApiOptions.ValidationMessage)
     .ValidateOnStart();
 builder.Services.AddScoped<ActivityStreamReader>();
+
+// Ripubblicazione dello storico (REQ-004, DEC-005): spenta di default (Republish:Enabled). Il servizio e' sempre registrato e legge le opzioni alla
+// partenza: spento termina subito senza toccare il database. Chiavi sconosciute e valori non validi fanno fallire l'avvio.
+builder.Services.AddSingleton<IValidateOptions<RepublishOptions>, RepublishOptionsValidator>();
+builder.Services.AddOptions<RepublishOptions>()
+    .BindConfiguration(RepublishOptions.SectionName, binder => binder.ErrorOnUnknownConfiguration = true)
+    .ValidateOnStart();
+builder.Services.AddScoped<RepublishRunner>();
+builder.Services.AddHostedService<RepublishService>();
 
 // JSON delle API (e quindi dello schema OpenAPI) come i contratti: Sport e' "run" e non "Run" o 0 (DEC-005); numeri solo come
 // numeri (le opzioni web predefinite accettano anche stringhe e lo schema diventerebbe "number | string" nel client generato).

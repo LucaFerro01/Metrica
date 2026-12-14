@@ -5,7 +5,7 @@ namespace Metrica.IntegrationTests.Support;
 /// <summary>
 /// AC-014 (REQ-026): registro condiviso, per tutto il processo di test, del controllo sui log di OGNI scenario. A fine di ogni
 /// scenario (<see cref="EndToEndSystem.DisposeAsync"/>, a host fermati, quindi con anche i log dell'arresto) cerca nei log dei
-/// quattro servizi tutto cio' che lo scenario ha generato di sensibile (password anche dei tentativi falliti e delle nuove
+/// servizi dello scenario (quattro, cinque con analytics) tutto cio' che lo scenario ha generato di sensibile (password anche dei tentativi falliti e delle nuove
 /// password, token di identity e di Strava, codici, <c>state</c>, secret) e qualunque JWT o indirizzo email; non fa fallire lo
 /// scenario (un'eccezione in <c>DisposeAsync</c> coprirebbe quella del test) ma registra l'esito. Lo legge
 /// <see cref="LogLeakFixture"/>, che alla fine della collection (cioe' dopo TUTTI gli scenari, quelli <c>Identity</c> compresi)
@@ -13,7 +13,8 @@ namespace Metrica.IntegrationTests.Support;
 /// </summary>
 internal static class LogLeakLedger
 {
-    private static readonly string[] Services = ["identity", "ingestion", "activities", "gateway"];
+    /// <summary>I quattro servizi di sempre; con <see cref="SystemOptions.Analytics"/> si aggiunge <c>analytics</c> (vedi <see cref="EndToEndSystem.RunningServices"/>).</summary>
+    internal static readonly string[] FourServices = ["identity", "ingestion", "activities", "gateway"];
     private static readonly ConcurrentQueue<string> Problems = new();
     private static int _scenarios;
     private static long _entries;
@@ -32,10 +33,11 @@ internal static class LogLeakLedger
     /// Il controllo di <see cref="Scan"/> senza effetti sul registro: i problemi (perdite e controlli a vuoto) di uno scenario, vuoto se
     /// non ce ne sono. Separato per poterlo provare con una perdita iniettata e poi rimossa (<c>LogLeakDetectorTests</c>).
     /// </summary>
-    internal static IReadOnlyList<string> Evaluate(string scenario, IReadOnlyList<LogEntry> entries, PrivacyProbes probes)
+    internal static IReadOnlyList<string> Evaluate(
+        string scenario, IReadOnlyList<LogEntry> entries, PrivacyProbes probes, IReadOnlyList<string>? services = null)
     {
         var problems = new List<string>();
-        foreach (var service in Services.Where(s => entries.All(e => e.Service != s)))
+        foreach (var service in (services ?? FourServices).Where(s => entries.All(e => e.Service != s)))
         {
             problems.Add($"[{scenario}] nessun log del servizio '{service}': il controllo sarebbe passato a vuoto.");
         }
@@ -59,7 +61,7 @@ internal static class LogLeakLedger
             Interlocked.Add(ref _entries, entries.Count);
             Interlocked.Add(ref _patterns, probes.Count);
 
-            foreach (var problem in Evaluate(scenario, entries, probes))
+            foreach (var problem in Evaluate(scenario, entries, probes, system.RunningServices))
             {
                 Problems.Enqueue(problem);
             }

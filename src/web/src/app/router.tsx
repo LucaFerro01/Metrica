@@ -3,6 +3,7 @@ import {
   createRootRouteWithContext,
   createRoute,
   createRouter,
+  lazyRouteComponent,
   Outlet,
   redirect,
   type RouterHistory,
@@ -10,6 +11,8 @@ import {
 import { ActivityDetailPage, ActivityListPage, parseActivitiesSearch, UploadPage } from '@/features/activities';
 import { LoginPage, parseLoginSearch, parseProfileSearch, ProfilePage, RegisterPage, sessionGuard } from '@/features/auth';
 import { AppShell } from './layout/AppShell';
+import { analisiPageExport, loadAnalytics } from './analyticsLoader';
+import { ActivityMetricsSectionLazy, AnalisiPageFallback } from './lazyAnalytics';
 import { PublicShell } from './layout/PublicShell';
 import { NotFoundPage } from './NotFoundPage';
 import { RootRouteError, RouteError } from './RouteError';
@@ -94,7 +97,8 @@ const activityDetailRoute = createRoute({
   component: function ActivityDetailRoute() {
     const { activityId } = activityDetailRoute.useParams();
     const backSearch = activityDetailRoute.useSearch();
-    return <ActivityDetailPage activityId={activityId} backSearch={backSearch} />;
+    // Zone e carico vengono da `analytics`: la composizione le passa al dettaglio (caricata a richiesta), che non importa dalla loro feature.
+    return <ActivityDetailPage activityId={activityId} backSearch={backSearch} metricsSection={ActivityMetricsSectionLazy} />;
   },
 });
 
@@ -102,6 +106,14 @@ const uploadRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'upload',
   component: UploadPage,
+});
+
+const analisiRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'analisi',
+  // Caricata a richiesta (il codice della feature non entra nel chunk iniziale); se il chunk non arriva, `RouteError` con «Riprova».
+  component: lazyRouteComponent(loadAnalytics, analisiPageExport),
+  pendingComponent: AnalisiPageFallback,
 });
 
 const profileRoute = createRoute({
@@ -122,7 +134,7 @@ const notFoundRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   publicRoute.addChildren([loginRoute, registerRoute]),
-  appRoute.addChildren([indexRoute, activitiesRoute, activityDetailRoute, uploadRoute, profileRoute, notFoundRoute]),
+  appRoute.addChildren([indexRoute, activitiesRoute, activityDetailRoute, uploadRoute, analisiRoute, profileRoute, notFoundRoute]),
 ]);
 
 /** `queryClient` è lo stesso dei provider: la guardia legge e scrive la sessione nella sua cache. */

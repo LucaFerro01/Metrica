@@ -17,7 +17,7 @@ internal sealed record OidcTokens(string AccessToken, string RefreshToken);
 internal sealed class ManualOidc(EndToEndSystem system, BrowserSession browser)
 {
     private const string ClientId = "metrica-gateway";
-    private const string Scope = "openid profile offline_access activities ingestion";
+    private const string Scope = "openid profile offline_access activities ingestion analytics";
 
     /// <summary>Segreto del client del gateway: il valore <c>dev_only_*</c> del file reale di identity.</summary>
     private static readonly string ClientSecret =

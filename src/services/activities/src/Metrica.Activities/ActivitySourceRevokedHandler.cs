@@ -18,11 +18,15 @@ namespace Metrica.Activities;
 /// successivo (un recupero dopo il ricollegamento) NON si tocca anche se la purga arriva in ritardo: il blocco consultivo sulla
 /// coppia (utente, fonte) serializza purga e import, quindi l'esito e' lo stesso in qualunque ordine. Il marcatore fa ignorare gli
 /// import con <c>SourceUpdatedAt</c> non successivo (il backlog ancora da consumare) e non torna mai indietro.</para>
+/// <para><b>Eventi.</b> Per ogni attivita' cancellata aggiunge all'outbox un <c>ActivityRemoved</c> (<see cref="ActivityEventPublisher"/>,
+/// DEC-004) nella stessa transazione, con l'orologio di <c>activities</c> letto dopo il blocco e strettamente crescente per (utente,
+/// fonte); una purga senza attivita' non pubblica nulla.</para>
 /// <para><b>Costo.</b> Gli stream sono in un'ipertabella senza chiave esterna: si cancellano per <c>activity_id</c> prima delle
 /// attivita' e la cancellazione visita i chunk dell'utente (limite noto, DEC-014).</para>
 /// <para>Nessun log (REQ-034).</para>
 /// </remarks>
-public sealed class ActivitySourceRevokedHandler(ActivitiesDbContext db) : IEventHandler<ActivitySourceRevoked>
+public sealed class ActivitySourceRevokedHandler(ActivitiesDbContext db, ActivityEventPublisher publisher)
+    : IEventHandler<ActivitySourceRevoked>
 {
     /// <inheritdoc />
     public async Task HandleAsync(EventEnvelope<ActivitySourceRevoked> envelope, CancellationToken ct)
@@ -38,14 +42,20 @@ public sealed class ActivitySourceRevokedHandler(ActivitiesDbContext db) : IEven
 
         var purgeable = db.Activities.Where(a =>
             a.UserId == userId && a.Source == source && (a.SourceUpdatedAt == null || a.SourceUpdatedAt <= revokedAt));
-        var ids = await purgeable.Select(a => a.Id).ToArrayAsync(ct);
-        if (ids.Length > 0)
+        // ExternalId si legge prima di cancellare: serve agli eventi ActivityRemoved (DEC-004). Ordine fisso (id) per risultati ripetibili.
+        var purged = await purgeable.OrderBy(a => a.Id).Select(a => new { a.Id, a.ExternalId }).ToArrayAsync(ct);
+        if (purged.Length > 0)
         {
+            var ids = purged.Select(a => a.Id).ToArray();
             await db.Database.ExecuteSqlRawAsync(
                 "DELETE FROM " + StreamWriter.TableName + " WHERE activity_id = ANY(@activityIds)",
                 [new NpgsqlParameter("activityIds", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = ids }],
                 ct);
             await purgeable.ExecuteDeleteAsync(ct);   // giri e segmenti: ON DELETE CASCADE
+
+            // Un ActivityRemoved per ogni attivita' cancellata, nella stessa transazione: analytics smette di contarle senza logica di fonte.
+            await publisher.PublishRemovedAsync(
+                userId, envelope.CorrelationId, source, [.. purged.Select(a => (a.Id, a.ExternalId))], ct);
         }
 
         var marker = await db.SourceRevocations.FindAsync([userId, source], ct);

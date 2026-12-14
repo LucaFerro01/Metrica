@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { i18n } from '@/shared/i18n';
+import { i18n, initI18n } from '@/shared/i18n';
 import { formatDateTime } from '@/shared/lib/format';
 import {
   activityId,
@@ -15,6 +17,7 @@ import {
 import { installFakeMatchMedia } from '@/test/matchMedia';
 import { renderApp } from '@/test/renderApp';
 import { resetPersistedPreferences } from '@/test/resetPreferences';
+import { ActivityDetailPage } from './ActivityDetailPage';
 
 const NBSP = ' ';
 const ID = activityId(7);
@@ -125,8 +128,10 @@ describe('dettaglio: riepilogo', () => {
     const api = stubActivitiesApi(() => jsonResponse(fullDetail()));
     await mount();
     await screen.findByRole('heading', { level: 1, name: 'Bici' });
-    expect(api.urls()).toHaveLength(1);
-    const [url] = api.urls();
+    // Il dettaglio dell'app compone anche la sezione di `analytics`: qui contano solo le richieste di `activities`.
+    const activityUrls = api.urls().filter((url) => url.pathname.startsWith('/api/activities'));
+    expect(activityUrls).toHaveLength(1);
+    const [url] = activityUrls;
     expect(url?.pathname).toBe(`/api/activities/${ID}`);
     expect(url?.searchParams.get('maxPoints')).toBe('2');
   });
@@ -251,7 +256,7 @@ describe('dettaglio: assente, non valido, errori', () => {
     expect(await screen.findByRole('status')).toHaveTextContent("Caricamento dell'attività…");
     gate.resolve(jsonResponse(fullDetail()));
     await screen.findByRole('heading', { level: 1, name: 'Bici' });
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText("Caricamento dell'attività…")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -272,13 +277,16 @@ describe('dettaglio: assente, non valido, errori', () => {
 
   it('«Riprova» ripete la richiesta e mostra il dettaglio', async () => {
     let healthy = false;
-    const api = stubActivitiesApi(() => (healthy ? jsonResponse(fullDetail()) : new Response(null, { status: 503 })));
+    // Le richieste di `analytics` (sezione composta dall'app) rispondono «non ancora disponibile»: qui conta solo `activities`.
+    const api = stubActivitiesApi((url) =>
+      url.pathname.startsWith('/api/analytics') ? new Response(null, { status: 404 }) : healthy ? jsonResponse(fullDetail()) : new Response(null, { status: 503 }),
+    );
     await mount();
     const alert = await screen.findByRole('alert');
     healthy = true;
     await userEvent.setup().click(within(alert).getByRole('button', { name: 'Riprova' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Bici' })).toBeInTheDocument();
-    expect(api.urls()).toHaveLength(2);
+    expect(api.urls().filter((url) => url.pathname === `/api/activities/${ID}`)).toHaveLength(2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
@@ -485,5 +493,58 @@ describe('dettaglio: fonte e segmenti (REQ-024, AC-012)', () => {
     ]);
     expect(table).toHaveTextContent('KOM #2');
     expect(within(table).getByText('Personal record')).toBeInTheDocument();
+  });
+});
+
+describe('dettaglio: sezione opzionale (composizione)', () => {
+  /** Il dettaglio da solo, senza la composizione dell'app: la sezione arriva (o no) dalla proprietà. */
+  async function renderDetail(metricsSection?: (props: { activityId: string }) => React.ReactNode) {
+    await initI18n();
+    await i18n.changeLanguage('it');
+    const root = createRootRoute();
+    const list = createRoute({ getParentRoute: () => root, path: 'activities', component: () => null });
+    const detail = createRoute({
+      getParentRoute: () => root,
+      path: 'activities/$activityId',
+      component: () => <ActivityDetailPage activityId={ID} metricsSection={metricsSection} />,
+    });
+    const router = createRouter({ routeTree: root.addChildren([list, detail]), history: createMemoryHistory({ initialEntries: [`/activities/${ID}`] }) });
+    await router.load();
+    return render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+  }
+
+  it('senza la sezione il dettaglio funziona come prima e non chiama altri servizi', async () => {
+    const api = stubActivitiesApi(() => jsonResponse(fullDetail({ source: 'strava', segments: [] })));
+    await renderDetail();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Bici' })).toBeInTheDocument();
+    expect(stat('Distanza')).toHaveTextContent('42,20 km');
+    expect(screen.getByRole('heading', { level: 2, name: 'Riepilogo' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Zone e carico' })).not.toBeInTheDocument();
+    expect(api.urls().filter((url) => !url.pathname.startsWith('/api/activities'))).toHaveLength(0);
+  });
+
+  it('con la sezione la mostra dopo il riepilogo e le passa l\'id dell\'attività', async () => {
+    stubActivitiesApi(() => jsonResponse(fullDetail({ source: 'strava', segments: [{ externalSegmentId: 'seg-1', name: 'Salita 1', distanceMeters: 1501, elapsedSeconds: 305, startOffsetSeconds: 60, endOffsetSeconds: 365, prRank: 1, komRank: null }] })));
+    await renderDetail(({ activityId }) => <section aria-label="Sezione di prova">{`id=${activityId}`}</section>);
+    const section = await screen.findByRole('region', { name: 'Sezione di prova' });
+    expect(section).toHaveTextContent(`id=${ID}`);
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+    expect(headings[0]).toBe('Riepilogo');
+    // La sezione sta tra il riepilogo e i segmenti.
+    const summary = screen.getByRole('heading', { level: 2, name: 'Riepilogo' });
+    const segments = screen.getByRole('heading', { level: 2, name: 'Segmenti' });
+    expect(summary.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section.compareDocumentPosition(segments) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('con la sezione assente e un errore del dettaglio, nessuna sezione', async () => {
+    stubActivitiesApi(() => new Response(null, { status: 404 }));
+    await renderDetail(() => <section aria-label="Sezione di prova" />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Attività non trovata' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Sezione di prova' })).not.toBeInTheDocument();
   });
 });

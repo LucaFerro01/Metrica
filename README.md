@@ -2,7 +2,7 @@
 
 Piattaforma web (desktop e mobile) che unisce gli allenamenti di **corsa, bici e nuoto** in un unico posto. Affianca le statistiche di Strava e aiuta ad analizzare, programmare e pianificare l'allenamento, sia per l'atleta amatore sia per quello evoluto o élite.
 
-> **Stato:** scheletro del sistema funzionante. Dal web si carica un file **GPX o FIT**; `ingestion` lo traduce nel modello comune e pubblica `ActivityImported` su NATS; `activities` lo salva (attività, giri e stream in TimescaleDB) e lo espone via API; il `gateway` (YARP) instrada le richieste; il web mostra elenco e dettaglio delle attività. L'**accesso è reale**: ci si registra e si accede dal web con email e password o con Strava (`identity`, ASP.NET Core Identity + OpenIddict); il `gateway` tiene la sessione (BFF) e i servizi validano i token ([ADR 0009](ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md)). La **sincronizzazione Strava** è realizzata ([ADR 0010](ARCHITECTURE/adr/0010-sincronizzazione-strava.md)): dopo il collegamento arrivano le attività degli ultimi 12 mesi (dalla più recente, nel rispetto dei limiti di richieste di Strava) e, via webhook, quelle create, modificate o cancellate, con stream e segmenti; scollegare Strava cancella le attività con fonte Strava; il Profilo mostra lo stato e «Sincronizza ora», lista e dettaglio mostrano la fonte e i segmenti. È **spenta di default** (`Sync__Enabled=true` per accenderla) e **non provata con Strava vera**: il formato reale delle risposte e i limiti reali sono assunti dalla documentazione e dal finto Strava dei test (prova manuale da eseguire: `agents/pflow/features/strava-sync/coverage.md`). Limiti: sessioni in memoria nel gateway, nessun ruolo allenatore, nessuna verifica dell'email né reset della password, coda dei lavori senza reinvio dei lavori falliti, app Strava non approvata utilizzabile da un solo atleta, nessuna deduplicazione tra file e Strava. **Non esistono** ancora: Zepp, `analytics`, `training-plan`, grafici e mappe, PWA, calendario e programmazione; i servizi nel contenitore sono previsti e la pipeline di integrazione continua è minima (`.github/workflows/ci.yml`: build, test .NET e controlli del web). Il resto del documento descrive il disegno previsto, salvo dove indicato. Come avviarlo: [Avvio](#avvio).
+> **Stato:** scheletro del sistema funzionante. Dal web si carica un file **GPX o FIT**; `ingestion` lo traduce nel modello comune e pubblica `ActivityImported` su NATS; `activities` lo salva (attività, giri e stream in TimescaleDB) e lo espone via API; il `gateway` (YARP) instrada le richieste; il web mostra elenco e dettaglio delle attività. L'**accesso è reale**: ci si registra e si accede dal web con email e password o con Strava (`identity`, ASP.NET Core Identity + OpenIddict); il `gateway` tiene la sessione (BFF) e i servizi validano i token ([ADR 0009](ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md)). La **sincronizzazione Strava** è realizzata ([ADR 0010](ARCHITECTURE/adr/0010-sincronizzazione-strava.md)): dopo il collegamento arrivano le attività degli ultimi 12 mesi (dalla più recente, nel rispetto dei limiti di richieste di Strava) e, via webhook, quelle create, modificate o cancellate, con stream e segmenti; scollegare Strava cancella le attività con fonte Strava; il Profilo mostra lo stato e «Sincronizza ora», lista e dettaglio mostrano la fonte e i segmenti. È **spenta di default** (`Sync__Enabled=true` per accenderla) e **non provata con Strava vera**: il formato reale delle risposte e i limiti reali sono assunti dalla documentazione e dal finto Strava dei test (prova manuale da eseguire: `agents/pflow/features/strava-sync/coverage.md`). Limiti: sessioni in memoria nel gateway, nessun ruolo allenatore, nessuna verifica dell'email né reset della password, coda dei lavori senza reinvio dei lavori falliti, app Strava non approvata utilizzabile da un solo atleta, nessuna deduplicazione tra file e Strava. L'**analisi** è realizzata ([ADR 0011](ARCHITECTURE/adr/0011-analisi-e-metriche.md)): `activities` pubblica gli eventi sulle attività e `analytics` calcola zone, carico (TSS, CTL/ATL/TSB), record, VO2max, FTP e TDEE da un profilo fisiologico con storico; la pagina Analisi del web li mostra con grafici (Recharts) e spiega metodo e limiti di ogni numero. Limiti dichiarati: giorno UTC senza fuso per atleta, nessuna cancellazione dell'account (`UserDeleted` non esiste), duplicati tra fonti contati due volte, ritmo corretto per pendenza e SWOLF non realizzati, stime indicative. Le attività già presenti prima della feature arrivano ad `analytics` con la ripubblicazione dello storico (`Republish__Enabled=true`, vedi la guida). **Non esistono** ancora: Zepp, `training-plan`, mappe, PWA, calendario e programmazione; i servizi nel contenitore sono previsti e la pipeline di integrazione continua è minima (`.github/workflows/ci.yml`: build, test .NET e controlli del web). Il resto del documento descrive il disegno previsto, salvo dove indicato. Come avviarlo: [Avvio](#avvio).
 > Il punto di partenza funzionale è il PoC [LucaFerro01/TriMetric](https://github.com/LucaFerro01/TriMetric); lo stack viene invece riprogettato da zero.
 
 ---
@@ -56,7 +56,7 @@ Dal PoC:
 - **TDEE**: dispendio energetico giornaliero.
 - **Riepiloghi** settimanali e mensili.
 
-Da aggiungere (da definire nel dettaglio, vedi [`ARCHITECTURE/08-analytics.md`](ARCHITECTURE/08-analytics.md)):
+Realizzato (vedi [`ARCHITECTURE/08-analytics.md`](ARCHITECTURE/08-analytics.md)); le voci non ancora fatte sono elencate nei limiti dell'[ADR 0011](ARCHITECTURE/adr/0011-analisi-e-metriche.md):
 
 - Carico di allenamento (TSS e varianti per sport) e curva **CTL/ATL/TSB** (condizione, fatica, forma).
 - Zone di frequenza cardiaca, potenza e ritmo, configurabili per atleta.
@@ -93,7 +93,7 @@ Oggi esistono **Attività** (elenco, con fonte e filtro per fonte), **Dettaglio 
 
 ## Architettura in breve
 
-Dettagli e motivazioni in [`ARCHITECTURE/`](ARCHITECTURE/README.md). Il diagramma e la tabella dei servizi mostrano il **disegno completo**: oggi sono implementati `gateway` (rotte verso `identity`, `ingestion` e `activities`, sessione BFF e CSRF, rotta pubblica del webhook di Strava), `identity` (email e password, Strava con rinnovo dei token e canale interno, server OAuth/OIDC), `ingestion` (file GPX/FIT e connettore Strava) e `activities` (con aggiornamento, cancellazione, segmenti); `analytics` e `training-plan` hanno solo la cartella con il README.
+Dettagli e motivazioni in [`ARCHITECTURE/`](ARCHITECTURE/README.md). Il diagramma e la tabella dei servizi mostrano il **disegno completo**: oggi sono implementati `gateway` (rotte verso `identity`, `ingestion`, `activities` e `analytics`, sessione BFF e CSRF, rotta pubblica del webhook di Strava), `identity` (email e password, Strava con rinnovo dei token e canale interno, server OAuth/OIDC), `ingestion` (file GPX/FIT e connettore Strava) `activities` (con aggiornamento, cancellazione, segmenti, pubblicazione degli eventi e ripubblicazione dello storico) e `analytics` (profilo, metriche, ricalcolo, letture); `training-plan` ha solo la cartella con il README.
 
 ```mermaid
 flowchart LR
@@ -176,7 +176,7 @@ I punti ancora aperti (ad esempio micro-frontend sì/no, libreria di grafici e m
 │   │   ├── ingestion/       Implementato (file GPX/FIT, connettore Strava)
 │   │   ├── activities/      Implementato
 │   │   ├── identity/        Implementato (email e password, Strava, OAuth/OIDC)
-│   │   ├── analytics/       Previsto (solo README)
+│   │   ├── analytics/       Implementato (profilo, zone, carico, record, stime; libreria di formule)
 │   │   └── training-plan/   Previsto (solo README)
 │   ├── shared/
 │   │   ├── contracts/       Eventi e contratti condivisi (solo definizioni)
@@ -186,7 +186,7 @@ I punti ancora aperti (ad esempio micro-frontend sì/no, libreria di grafici e m
 ├── tests/
 │   ├── Metrica.TestInfrastructure/        Fixture Testcontainers (TimescaleDB, NATS), emissione di token di prova, finto Strava
 │   ├── Metrica.TestInfrastructure.Tests/
-│   └── Metrica.IntegrationTests/          Test end-to-end: i quattro servizi veri con contenitori reali
+│   └── Metrica.IntegrationTests/          Test end-to-end: i cinque servizi veri con contenitori reali
 ├── deploy/
 │   ├── compose.yaml         Infrastruttura locale (PostgreSQL/Timescale, NATS), porte solo su 127.0.0.1
 │   ├── .env.example         Variabili di esempio (copiare in .env)
@@ -206,7 +206,7 @@ Regole di base:
 
 ## Avvio
 
-Un solo comando avvia l'infrastruttura locale (PostgreSQL con TimescaleDB e NATS, da `deploy/compose.yaml`), i servizi `identity`, `ingestion`, `activities` e `gateway` e il web:
+Un solo comando avvia l'infrastruttura locale (PostgreSQL con TimescaleDB e NATS, da `deploy/compose.yaml`), i servizi `identity`, `ingestion`, `activities`, `analytics` e `gateway` e il web:
 
 ```powershell
 # Windows
@@ -243,7 +243,7 @@ Gli script sono provati solo su Windows (`dev.ps1` con Windows PowerShell 5.1, `
 
 1. **Fondamenta:** scheletro dei servizi, gateway, identity, infrastruttura locale, CI. *In gran parte fatto:* scheletro dei servizi, gateway, infrastruttura locale, script di avvio e test di integrazione; `identity` è fatto (registrazione, accesso, token, Strava come accesso e rinnovo dei token); la CI è **minima** (build, test e controlli del web in GitHub Actions: nessuna pipeline per servizio né immagini).
 2. **Ingestione:** collegamento Strava, webhook, import FIT/GPX, archivio attività. *Fatta per Strava e file:* import FIT/GPX, archivio attività, collegamento Strava, webhook, recupero storico di 12 mesi, stream e segmenti, aggiornamento e cancellazione ([ADR 0010](ARCHITECTURE/adr/0010-sincronizzazione-strava.md)); **resta** la prova con Strava vera (azione dell'utente), il reinvio dei lavori falliti, la retention degli eventi del webhook e Zepp.
-3. **Analisi:** metriche base, zone, riepiloghi, CTL/ATL/TSB.
+3. **Analisi:** metriche base, zone, riepiloghi, CTL/ATL/TSB. *Fatta* ([ADR 0011](ARCHITECTURE/adr/0011-analisi-e-metriche.md)): zone, TSS, CTL/ATL/TSB, record, riepiloghi, confronto tra periodi, VO2max, FTP, TDEE, profilo con storico e ricalcolo; **restano** ritmo corretto per pendenza, SWOLF, fusi orari per atleta e cancellazione dell'account.
 4. **Programmazione:** template, allenamenti a step, calendario, matching.
 5. **Frontend completo:** dashboard, dettaglio attività, pianificazione, PWA offline.
 6. **Evoluzioni:** Zepp e altri produttori, piani periodizzati, modalità allenatore.

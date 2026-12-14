@@ -1,20 +1,17 @@
 using System.Globalization;
 using Microsoft.Extensions.Configuration;
-using Metrica.Messaging;
 
-namespace Metrica.Activities;
+namespace Metrica.Messaging;
 
 /// <summary>
-/// Lettura e validazione delle opzioni dei consumatori durevoli di <c>activities</c>, uguale per tutti: sezione
+/// Lettura e validazione delle opzioni dei consumatori durevoli, uguale per tutti i servizi: sezione
 /// <c>Consumers:&lt;Nome&gt;</c> con le sole chiavi <c>MaxDeliver</c>, <c>AckWaitSeconds</c> e <c>BackoffMilliseconds:N</c>.
 /// Nome del durevole, subject e concorrenza non sono configurabili; una chiave sconosciuta (un refuso) o un valore non valido
 /// fanno fallire l'avvio con un messaggio che nomina la chiave: mai ignorati in silenzio.
 /// </summary>
-internal static class ConsumerSettings
+public static class ConsumerSettings
 {
     public const int DefaultMaxDeliver = 5;
-
-    public const int DefaultAckWaitSeconds = 60;
 
     public const int MaxMaxDeliver = 100;
 
@@ -24,20 +21,32 @@ internal static class ConsumerSettings
 
     public const int MaxBackoffSteps = 10;
 
-    private const string MaxDeliverKey = "MaxDeliver";
-    private const string AckWaitKey = "AckWaitSeconds";
-    private const string BackoffKey = "BackoffMilliseconds";
+    /// <summary>Chiave del numero massimo di consegne.</summary>
+    public const string MaxDeliverKey = "MaxDeliver";
+
+    /// <summary>Chiave dell'attesa dell'ack, in secondi.</summary>
+    public const string AckWaitKey = "AckWaitSeconds";
+
+    /// <summary>Chiave dell'elenco delle attese tra i tentativi, in millisecondi (<c>BackoffMilliseconds:N</c>).</summary>
+    public const string BackoffKey = "BackoffMilliseconds";
 
     private static readonly string[] AllowedKeys = [MaxDeliverKey, AckWaitKey, BackoffKey];
 
     private static readonly TimeSpan[] DefaultBackoff =
         [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)];
 
-    /// <summary>Costruisce le opzioni dai valori predefiniti e dalla sezione <paramref name="sectionName"/>.</summary>
+    /// <summary>
+    /// Costruisce le opzioni dai valori predefiniti e dalla sezione <paramref name="sectionName"/>. <paramref name="defaultAckWaitSeconds"/> e'
+    /// il valore predefinito di <c>AckWait</c> del consumatore (usato se la sezione non ha <c>AckWaitSeconds</c>): ogni consumatore ha il suo.
+    /// </summary>
     /// <exception cref="InvalidOperationException">Chiave sconosciuta o valore non valido (il messaggio nomina la chiave).</exception>
-    public static ConsumerOptions Create(IConfiguration configuration, string sectionName, string durableName, string filterSubject)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="defaultAckWaitSeconds"/> fuori da 1..<see cref="MaxAckWaitSeconds"/>.</exception>
+    public static ConsumerOptions Create(
+        IConfiguration configuration, string sectionName, string durableName, string filterSubject, int defaultAckWaitSeconds)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentOutOfRangeException.ThrowIfLessThan(defaultAckWaitSeconds, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(defaultAckWaitSeconds, MaxAckWaitSeconds);
         var section = configuration.GetSection(sectionName);
 
         foreach (var child in section.GetChildren())
@@ -56,7 +65,7 @@ internal static class ConsumerSettings
             DurableName = durableName,
             FilterSubject = filterSubject,
             MaxDeliver = ReadInt(section, sectionName, MaxDeliverKey, DefaultMaxDeliver, 1, MaxMaxDeliver),
-            AckWait = TimeSpan.FromSeconds(ReadInt(section, sectionName, AckWaitKey, DefaultAckWaitSeconds, 1, MaxAckWaitSeconds)),
+            AckWait = TimeSpan.FromSeconds(ReadInt(section, sectionName, AckWaitKey, defaultAckWaitSeconds, 1, MaxAckWaitSeconds)),
             Backoff = ReadBackoff(section, sectionName),
             MaxConcurrency = 1,
         };

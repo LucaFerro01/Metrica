@@ -46,7 +46,7 @@ public sealed class BffTests
         Assert.Equal("code", authorize["response_type"]);
         Assert.Contains(authorize["response_mode"], new string?[] { null, "query" }); // "query" e' il valore predefinito: puo' non comparire
         Assert.Equal("S256", authorize["code_challenge_method"]);
-        Assert.Equal("openid profile offline_access activities ingestion", authorize["scope"]);
+        Assert.Equal("openid profile offline_access activities ingestion analytics", authorize["scope"]);
         Assert.Equal(FakeOidcProvider.ClientId, authorize["client_id"]);
         var exchange = Assert.Single(harness.Provider.TokenRequests);
         Assert.Equal(FakeOidcProvider.ClientSecret, exchange["client_secret"]); // il secret parte, ma solo verso il provider

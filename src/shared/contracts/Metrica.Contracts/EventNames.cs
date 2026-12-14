@@ -23,6 +23,24 @@ public static class EventNames
     /// <summary>Subject su cui ingestion pubblica <see cref="ActivitySourceRevoked"/>.</summary>
     public const string ActivitySourceRevokedSubject = "ingestion.activity-source.revoked";
 
+    /// <summary>Nome dell'evento di salvataggio di una nuova attivita' in activities (versione 1, payload <see cref="ActivitySnapshot"/>).</summary>
+    public const string ActivityStored = "ActivityStored";
+
+    /// <summary>Subject su cui activities pubblica <see cref="ActivityStored"/>.</summary>
+    public const string ActivityStoredSubject = "activities.activity.stored";
+
+    /// <summary>Nome dell'evento di aggiornamento di un'attivita' in activities (versione 1, payload <see cref="ActivitySnapshot"/>).</summary>
+    public const string ActivityUpdated = "ActivityUpdated";
+
+    /// <summary>Subject su cui activities pubblica <see cref="ActivityUpdated"/>.</summary>
+    public const string ActivityUpdatedSubject = "activities.activity.updated";
+
+    /// <summary>Nome dell'evento di cancellazione di un'attivita' da activities (versione 1, payload <see cref="ActivityRemoved"/>; diverso da <see cref="ActivityDeleted"/> di ingestion).</summary>
+    public const string ActivityRemoved = "ActivityRemoved";
+
+    /// <summary>Subject su cui activities pubblica <see cref="ActivityRemoved"/> (nota: termina con "deleted", distinto da <see cref="ActivityDeletedSubject"/>).</summary>
+    public const string ActivityRemovedSubject = "activities.activity.deleted";
+
     /// <summary>Nome dell'evento di registrazione di un utente (versione 1).</summary>
     public const string UserRegistered = "UserRegistered";
 

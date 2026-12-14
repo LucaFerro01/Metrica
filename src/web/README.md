@@ -2,7 +2,7 @@
 
 Frontend dell'applicazione: **React 19 + TypeScript (strict) + Vite**, con Tailwind CSS 4, TanStack Router e Query, `openapi-fetch` con tipi generati, `i18next`, `lucide-react`. Un'unica app responsiva con due layout (telefono sotto 768 px, desktop da 768 px), predisposta per un guscio nativo Capacitor che si aggiunge dopo lo scheletro (T21); nessuna PWA né service worker (DEC-015, DEC-016).
 
-- **Stato:** scaffold (T16), pagina Carica (T17) ed elenco e dettaglio delle attività con righe «in elaborazione» (T18): lo scheletro del web è completo, vedi le sezioni sotto. Gli altri ambiti (analisi, pianificazione, profilo, accesso) non esistono ancora.
+- **Stato:** scaffold (T16), pagina Carica (T17) ed elenco e dettaglio delle attività con righe «in elaborazione» (T18): lo scheletro del web è completo, vedi le sezioni sotto. Poi accesso e Profilo (feature `identity`), sincronizzazione Strava e la pagina **Analisi** con le zone e il carico nel dettaglio attività (feature `analytics`, T17-T19). Pianificazione e mappe non esistono ancora.
 - **Prerequisiti:** Node 22 o più recente, pnpm 12 (`packageManager` è fissato in `package.json`).
 - **Dialoga solo con il gateway** (`/api`, inoltrato dal dev server a `http://127.0.0.1:5080`).
 
@@ -19,7 +19,7 @@ Dalla radice del repository (`pnpm -C src/web <script>`) o da `src/web`.
 | `pnpm exec tsc -b` | Solo controllo dei tipi. |
 | `pnpm test` | Vitest + Testing Library (jsdom). Esclude `tests/e2e`. |
 | `pnpm test:e2e` | Playwright (`tests/e2e/`: `smoke.spec.ts`, `auth.spec.ts`, `identity-pages.spec.ts`, `upload.spec.ts`, `activities.spec.ts`, `real-stack.spec.ts`), ognuno a 375 px e a 1280 px. **Richiede i browser**: `pnpm exec playwright install chromium` (centinaia di MB, una tantum). Avvia (o riusa) il dev server su 5173. Smoke, auth, upload e activities intercettano `/api/*` (compreso `GET /api/bff/session`) con `page.route` (solo i percorsi che iniziano con `/api/`, non i moduli di Vite): non servono servizi. `real-stack.spec.ts` si salta salvo `E2E_REAL=1` (vedi *Prova sullo stack reale*); usa registrazione e accesso veri (vedi *Prova sullo stack reale*). |
-| `pnpm gen:api` | Rigenera `src/shared/api/ingestion.d.ts`, `activities.d.ts` e `identity.d.ts` dai documenti OpenAPI di `ingestion` (`:5081`), `activities` (`:5082`) e `identity` (`:5083`). Servono i servizi avviati in `Development` (identity ha bisogno del database: infrastruttura di `deploy/compose.yaml`). Si può rigenerare un solo file con `gen:api:ingestion`, `gen:api:activities` o `gen:api:identity`. Da eseguire quando cambiano le API, poi rivedere il diff. |
+| `pnpm gen:api` | Rigenera `src/shared/api/ingestion.d.ts`, `activities.d.ts`, `identity.d.ts` e `analytics.d.ts` dai documenti OpenAPI di `ingestion` (`:5081`), `activities` (`:5082`), `identity` (`:5083`) e `analytics` (`:5084`). Servono i servizi avviati in `Development` (identity ha bisogno del database: infrastruttura di `deploy/compose.yaml`). Si può rigenerare un solo file con `gen:api:ingestion`, `gen:api:activities`, `gen:api:identity` o `gen:api:analytics`. Da eseguire quando cambiano le API, poi rivedere il diff. |
 
 ## Sessione, guardia e CSRF (T12)
 
@@ -90,7 +90,7 @@ src/web/
 ├── src/
 │   ├── main.tsx
 │   ├── index.css         Tailwind e variabili di tema (UNICO punto dei colori, chiaro e scuro)
-│   ├── app/              router, provider, layout (AppShell, BottomNav, SideNav, ThemeToggle, LanguageSwitch)
+│   ├── app/              router, provider, layout (AppShell, BottomNav, SideNav, SettingsMenu con ThemeToggle e LanguageSwitch)
 │   ├── features/
 │   │   ├── auth/         sessione, guardia, uscita, pagine Accedi, Registrati e Profilo (`profile/`) + index.ts
 │   │   └── activities/   upload/, pending/ (upload in sospeso), data/ (API, ricerca), display/, list/, detail/ + index.ts (interfaccia pubblica)
@@ -119,6 +119,18 @@ src/web/
 |---|---|---|---|
 | activities | `<base>` | `/activities`, `/activities/{id}` | `/api/activities` → `/activities` |
 | ingestion | `<base>/ingestion` | `/uploads` | `/api/ingestion/uploads` → `/uploads` |
+| analytics | `<base>/analytics` | `/profile`, `/zones`, `/load/settings`, `/status` | `/api/analytics/profile` → `/profile` |
+
+## Analisi (`features/analytics`, T17)
+
+Pagina `/analisi` (voce di navigazione «Analisi»), client `analyticsClient` con base `<API_BASE>/analytics` (CSRF e 401 come gli altri). Tipi in `src/shared/api/analytics.d.ts`, generati con `pnpm gen:api:analytics` dal documento OpenAPI del servizio `analytics` avviato in `Development` (`:5084`, serve l'infrastruttura di `deploy/compose.yaml`).
+
+- **Sezioni** (`page/sections.ts`, punto di estensione): profilo fisiologico (valori in vigore e storico per tipo, aggiunta/correzione/cancellazione con data di validità, proposte di soglia da confermare o rifiutare), zone (sostituzione dei limiti per metrica, ripristino dei predefiniti) e costanti di carico (CTL/ATL, 1..365 giorni). Ogni sezione ha i propri stati di caricamento, vuoto ed errore. Le sezioni di lettura (grafici, riepiloghi, record, stime, confronto) si aggiungono come una riga del registro, con `AnalysisSection` e, se leggono dati con `recomputing`, `useReportRecomputing`.
+- **«Dati in aggiornamento»:** `RecomputingProvider` legge `GET /status` (con polling ogni 4 s solo mentre ricalcola) e le sezioni possono segnalarlo; alla fine del ricalcolo si rileggono i dati. L'avviso sta in una regione `role="status"` sempre presente.
+- **Unità:** ritmo di soglia e CSS sono in m/s nell'API e così si inseriscono; il web mostra la conversione leggibile (min/km, min/100 m) come aiuto, senza cambiare l'API. I limiti delle zone di ritmo si scrivono `m:ss` e si inviano in secondi. La data predefinita «in vigore dal» è oggi in UTC (il giorno del servizio).
+- **Errori:** i testi vengono sempre dai codici (`type` del problema e `errors[].type`), mai da `title`/`detail` del server e mai con il valore inserito.
+- **Privacy:** nessun dato di salute in `localStorage`/`sessionStorage`, indirizzo, query string o console (test in `features/analytics/privacy.test.tsx`, compresa una scansione dei sorgenti).
+- **Test:** Vitest con `src/test/fakeAnalyticsApi.ts` (API in memoria) e `mountAnalysis.ts`; Playwright in `tests/e2e/analytics.spec.ts` (375 e 1280 px, italiano e inglese, API intercettata). I grafici (curva CTL/ATL/TSB, riepiloghi, tendenze) usano Recharts (DEC-013) in componenti `lazy`, ognuno con una tabella accessibile equivalente; le altre specifiche sono `analytics-readings.spec.ts` (curva, riepiloghi, record, stime, confronto) e `analytics-activity.spec.ts` (zone e carico nel dettaglio). Pagina e sezione di Analisi si caricano a richiesta (`src/app/analyticsLoader.ts`, `lazyAnalytics.tsx`): `vite build` non dà più l'avviso sulla dimensione dei chunk (`index-*.js` 163 kB, `vendor-*.js` 395 kB, `analytics-*.js` 93 kB); vedi `ARCHITECTURE/04-frontend.md` (*Prestazioni*).
 
 ## Formattazione
 

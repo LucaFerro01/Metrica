@@ -123,23 +123,74 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
     }
 
     /// <summary>
+    /// analytics T07, AC-021 (REQ-025): <c>analytics_svc</c> non legge ne' scrive negli schemi <c>identity</c>, <c>ingestion</c> e
+    /// <c>activities</c> (tabelle vere, cronologia delle migrazioni compresa) e gli altri tre ruoli non toccano lo schema <c>analytics</c>
+    /// (nemmeno creandovi tabelle, e leggendo e scrivendo quelle che ci fossero); <c>analytics_svc</c> opera invece sul proprio schema (controllo
+    /// positivo con le stesse istruzioni). Con analytics T16 il sistema avvia il servizio vero, che migra il proprio schema: le tabelle ci sono
+    /// davvero e la matrice le prova tutte (anche la cronologia delle migrazioni di analytics).
+    /// </summary>
+    [Fact]
+    [Trait("Category", AnalyticsSupport.Category)]
+    public async Task Ac021_AnalyticsRoleIsIsolated_InBothDirections()
+    {
+        await using var system = await EndToEndSystem.StartAsync(db, nats, AnalyticsSupport.Options);
+        await DropProbeTablesAsync(system);
+
+        string[] others = ["identity", "ingestion", "activities"];
+        var tables = new Dictionary<string, IReadOnlyList<string>>();
+        foreach (var service in others.Append("analytics"))
+        {
+            tables[service] = await TablesOfAsync(system, service);
+        }
+
+        Assert.All(others, service => Assert.NotEmpty(tables[service]));   // gli schemi veri hanno tabelle: la matrice non prova il vuoto
+        Assert.Superset(
+            new HashSet<string>(["activities", "activity_metrics", "best_efforts", "profile_values", "recompute_jobs", "__EFMigrationsHistory"]),
+            tables["analytics"].ToHashSet());   // analytics e' partito e ha migrato: anche il suo schema ha le tabelle vere
+
+        // Positivo: sul proprio schema analytics_svc legge e scrive (e toglie la tabella di prova).
+        await AssertAllowedAsync("analytics", "analytics", tables["analytics"]);
+
+        // Negativo: analytics_svc, su ogni tabella degli altri schemi (e per crearvene una), e gli altri ruoli su analytics.
+        foreach (var other in others)
+        {
+            await AssertDeniedOnOneConnectionAsync("analytics", await StatementsAsync(other, tables[other]));
+            await AssertDeniedOnOneConnectionAsync(other, await StatementsAsync("analytics", tables["analytics"]));
+        }
+
+        await AssertDeniedAsync("analytics", "CREATE SCHEMA it_isolation_escape");
+        await AssertDeniedAsync("analytics", "SET ROLE activities_svc");
+        await AssertDeniedAsync("activities", "SET ROLE analytics_svc");
+    }
+
+    /// <summary>
     /// strava-sync T15, AC-016: le migrazioni della feature sono esattamente le tre approvate, e nessun'altra: i file nel repository e la
-    /// cronologia applicata dai servizi veri nel database coincidono con l'elenco (le iniziali piu' le tre).
+    /// cronologia applicata dai servizi veri nel database coincidono con l'elenco (le iniziali piu' le tre). Con la feature analytics
+    /// l'elenco di <c>activities</c> comprende anche <c>AddOutboxAndRepublishState</c> (outbox, stato di ripubblicazione e orologio degli eventi).
     /// </summary>
     [Fact]
     [Trait("Category", StravaSyncSupport.Category)]
-    public async Task Ac016_TheFeatureMigrationsAreExactlyTheThreeApproved_NoOtherMigrationExists()
+    [Trait("Category", AnalyticsSupport.Category)]
+    public async Task Ac016_AppliedMigrationsAreExactlyTheApprovedOnes_OfAllFourServices_NoOtherMigrationExists()
     {
         var expected = new Dictionary<string, string[]>
         {
             ["identity"] = ["20261121080721_InitialIdentitySchema", "20261201082028_AddStravaConnectionStatus"],
-            ["activities"] = ["20261115085102_InitialActivitiesSchema", "20261202134932_AddActivityUpdateAndSegments"],
+            ["activities"] =
+            [
+                "20261115085102_InitialActivitiesSchema",
+                "20261202134932_AddActivityUpdateAndSegments",
+                "20261207150447_AddOutboxAndRepublishState",   // analytics T03: outbox, republish_state, event_clock
+            ],
             ["ingestion"] = ["20261113123204_InitialIngestionSchema", "20261202153614_AddStravaSyncSchema"],
+            // analytics (T07, integrata in T16): una sola migrazione approvata, applicata dal servizio vero.
+            ["analytics"] = ["20261209112345_InitialAnalyticsSchema"],
         };
+        var expectedFiles = expected;
 
         // File: ogni servizio ha nella sua cartella Migrations solo questi (esclusi i .Designer e lo snapshot, che non sono migrazioni).
         var root = RepositoryRoot();
-        foreach (var (service, ids) in expected)
+        foreach (var (service, ids) in expectedFiles)
         {
             var project = $"Metrica.{char.ToUpperInvariant(service[0])}{service[1..]}";
             var folder = Path.Combine(root, "src", "services", service, "src", project, "Migrations");
@@ -153,7 +204,7 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
         }
 
         // Database: la cronologia applicata dai servizi, per schema, e' la stessa (nessuna migrazione applicata in piu', nessuna in meno).
-        await using var system = await EndToEndSystem.StartAsync(db, nats, StravaSyncSupport.Options);
+        await using var system = await EndToEndSystem.StartAsync(db, nats, StravaSyncSupport.Options with { Analytics = true });
         foreach (var (service, ids) in expected)
         {
             var applied = new List<string>();
@@ -200,6 +251,7 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
     {
         await system.Db.ExecuteAsync("DROP TABLE IF EXISTS ingestion.it_isolation_probe");
         await system.Db.ExecuteAsync("DROP TABLE IF EXISTS activities.it_isolation_probe");
+        await system.Db.ExecuteAsync("DROP TABLE IF EXISTS analytics.it_isolation_probe");
     }
 
     private async Task AssertAllowedAsync(string role, string schema, IReadOnlyList<string> tables)

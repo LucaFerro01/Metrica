@@ -88,7 +88,8 @@ internal sealed class NatsProbe(INatsJSContext js)
     public async Task<int> CountAsync(string stream, string subject)
     {
         var info = await Js.GetStreamAsync(stream, new StreamInfoRequest { SubjectsFilter = subject });
-        return info.Info.State.Subjects is { } subjects && subjects.TryGetValue(subject, out var count) ? (int)count : 0;
+        // Con un carattere jolly nel filtro il server restituisce un conteggio per ogni subject concreto: si sommano.
+        return info.Info.State.Subjects is { } subjects ? (int)subjects.Values.Sum() : 0;
     }
 
     public Task<int> EventsCountAsync() => CountAsync(EventNames.EventsStream, EventNames.ActivityImportedSubject);
@@ -130,11 +131,70 @@ internal sealed class NatsProbe(INatsJSContext js)
     /// <summary>Consumatori durevoli di ingestion con la sincronizzazione Strava accesa (<c>ConnectionLinked</c>, <c>ConnectionRevoked</c>).</summary>
     public static readonly string[] IngestionDurables = ["ingestion-connection-linked", "ingestion-connection-revoked"];
 
+    /// <summary>Consumatori durevoli di analytics: <c>ActivityStored</c>, <c>ActivityUpdated</c>, <c>ActivityRemoved</c> (subject <c>activities.activity.stored|updated|deleted</c>).</summary>
+    public static readonly string[] AnalyticsDurables = ["analytics-activity-stored", "analytics-activity-updated", "analytics-activity-deleted"];
+
     /// <summary>Tutti i consumatori durevoli dei servizi sullo stream <c>EVENTS</c>: si cancellano tra gli scenari (ogni host li ricrea all'avvio).</summary>
     private static readonly string[] AllDurables =
     [
-        ActivitiesDurable, "activities-activity-deleted", "activities-activity-source-revoked", .. IngestionDurables,
+        ActivitiesDurable, "activities-activity-deleted", "activities-activity-source-revoked", .. IngestionDurables, .. AnalyticsDurables,
     ];
+
+    /// <summary>Subject su cui <c>activities</c> pubblica gli eventi per analytics (e che analytics consuma).</summary>
+    public static readonly string[] ActivityEventSubjects =
+        [EventNames.ActivityStoredSubject, EventNames.ActivityUpdatedSubject, EventNames.ActivityRemovedSubject];
+
+    /// <summary>Messaggi dello stream <c>EVENTS</c> sui subject di <c>activities</c> (stored, updated, deleted), con il payload.</summary>
+    public async Task<IReadOnlyList<StreamMessage>> ActivityEventsAsync(bool withPayload = true) =>
+        await ReadAsync(EventNames.EventsStream, "activities.>", withPayload);
+
+    /// <summary>Tutti i messaggi dello stream <c>EVENTS</c> con il payload, di qualunque subject.</summary>
+    public Task<IReadOnlyList<StreamMessage>> AllEventsAsync() => ReadAsync(EventNames.EventsStream, null, withPayload: true);
+
+    /// <summary>Messaggi nello stream <c>EVENTS</c> sul subject (anche con caratteri jolly).</summary>
+    public Task<int> EventsCountAsync(string subject) => CountAsync(EventNames.EventsStream, subject);
+
+    /// <summary>Messaggi in tutta la <c>DLQ</c> (di qualunque consumatore), dal SERVER.</summary>
+    public async Task<int> DlqTotalAsync() => (int)(await Js.GetStreamAsync(EventNames.DlqStream)).Info.State.Messages;
+
+    /// <summary>Svuota i messaggi dello stream <c>EVENTS</c> sul subject (anche con jolly): l'orologio di un'attivita' preesistente senza eventi.</summary>
+    public async Task PurgeEventsAsync(string subject) =>
+        await Js.PurgeStreamAsync(EventNames.EventsStream, new StreamPurgeRequest { Filter = subject });
+
+    /// <summary>Tutti e tre i consumatori di analytics hanno elaborato (o confermato) tutto: nulla in attesa ne' non confermato.</summary>
+    public async Task<bool> AnalyticsDrainedAsync()
+    {
+        foreach (var durable in AnalyticsDurables)
+        {
+            try
+            {
+                if ((await Js.GetConsumerAsync(EventNames.EventsStream, durable)).Info is not { NumPending: 0, NumAckPending: 0 })
+                {
+                    return false;
+                }
+            }
+            catch (NatsJSApiException)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Pubblica una busta qualunque sul subject indicato (come farebbe il servizio che lo possiede), con un identificativo di deduplica opzionale.</summary>
+    public async Task PublishAsync<T>(string subject, EventEnvelope<T> envelope, string? msgId = null)
+    {
+        var ack = await Js.PublishAsync(
+            subject,
+            JsonSerializer.SerializeToUtf8Bytes(envelope, ContractJson.Options),
+            NatsRawSerializer<byte[]>.Default,
+            msgId is null ? null : new NatsJSPubOpts { MsgId = msgId });
+        if (ack.Error is { } error)
+        {
+            throw new NatsJSApiException(error);
+        }
+    }
 
     /// <summary>Il consumatore durevole esiste sullo stream <c>EVENTS</c>.</summary>
     public async Task<bool> ConsumerExistsAsync(string name)

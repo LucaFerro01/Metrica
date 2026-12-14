@@ -34,7 +34,7 @@ internal sealed class Database(TimescaleFixture fixture)
     public TimescaleFixture Fixture { get; } = fixture;
 
     /// <summary>
-    /// Svuota le tabelle dei due schemi (se esistono gia': alla prima esecuzione le crea la migrazione all'avvio degli host).
+    /// Svuota le tabelle degli schemi dei servizi (se esistono gia': alla prima esecuzione le crea la migrazione all'avvio degli host).
     /// Sicuro solo perche' la collection non gira in parallelo e gli host dello scenario non sono ancora avviati.
     /// </summary>
     public Task ResetAsync() => ExecuteAsync(
@@ -44,6 +44,7 @@ internal sealed class Database(TimescaleFixture fixture)
             -- Tabella di prova del test sugli schemi: non deve sopravvivere a un test fallito.
             DROP TABLE IF EXISTS ingestion.it_isolation_probe;
             DROP TABLE IF EXISTS activities.it_isolation_probe;
+            DROP TABLE IF EXISTS analytics.it_isolation_probe;
             IF to_regclass('ingestion.outbox') IS NOT NULL THEN
                 TRUNCATE ingestion.outbox, ingestion.uploads;
             END IF;
@@ -56,7 +57,23 @@ internal sealed class Database(TimescaleFixture fixture)
                 -- Vincolo aggiunto da un test sulla DLQ: non deve sopravvivere a un test fallito.
                 ALTER TABLE activities.activity_laps DROP CONSTRAINT IF EXISTS it_forbidden_lap;
                 TRUNCATE activities.activity_stream, activities.activity_laps, activities.activity_segment_efforts, activities.activity_tombstones,
-                    activities.activity_source_revocations, activities.inbox, activities.activities;
+                    activities.activity_source_revocations, activities.inbox, activities.outbox, activities.republish_state,
+                    activities.event_clock, activities.activities;
+            END IF;
+            -- Veleno dei test sugli errori del database (vedi InstallProfilePoisonAsync): non deve sopravvivere a un test fallito.
+            IF to_regclass('analytics.profile_values') IS NOT NULL THEN
+                DROP TRIGGER IF EXISTS it_poison ON analytics.profile_values;
+                DROP POLICY IF EXISTS it_poison ON analytics.profile_values;
+                ALTER TABLE analytics.profile_values NO FORCE ROW LEVEL SECURITY;
+                ALTER TABLE analytics.profile_values DISABLE ROW LEVEL SECURITY;
+            END IF;
+            DROP FUNCTION IF EXISTS analytics.it_poison();
+            DROP FUNCTION IF EXISTS analytics.it_poison_select(uuid, double precision);
+            -- Schema analytics (migrazione InitialAnalyticsSchema): esiste solo se un servizio analytics ha migrato questo database.
+            IF to_regclass('analytics.activities') IS NOT NULL THEN
+                TRUNCATE analytics.activity_metrics, analytics.best_efforts, analytics.activity_tombstones, analytics.inbox,
+                    analytics.profile_values, analytics.zone_overrides, analytics.load_settings, analytics.threshold_proposals,
+                    analytics.recompute_jobs, analytics.activities;
             END IF;
         END
         $$;
@@ -416,6 +433,72 @@ internal sealed class Database(TimescaleFixture fixture)
 
         return values;
     }
+
+    // ---- analytics e gli eventi di activities (analytics T16) ---------------------------------------------------------------------
+
+    /// <summary>Righe di una tabella di <c>analytics</c> dell'utente (<c>activities</c>, <c>activity_metrics</c>, <c>best_efforts</c>, <c>activity_tombstones</c>, <c>profile_values</c>, <c>recompute_jobs</c>...).</summary>
+    public Task<long> AnalyticsCountAsync(string table, Guid userId) =>
+        ScalarAsync<long>($"SELECT count(*) FROM analytics.{table} WHERE user_id = @u", ("u", userId));
+
+    /// <summary>Messaggi dell'outbox di activities con quel tipo (<c>ActivityStored</c>, <c>ActivityUpdated</c>, <c>ActivityRemoved</c>).</summary>
+    public Task<long> ActivitiesOutboxTypeCountAsync(string type) =>
+        ScalarAsync<long>("SELECT count(*) FROM activities.outbox WHERE type = @t", ("t", type));
+
+    /// <summary>Messaggi dell'outbox di activities che il relay non ha ancora pubblicato su NATS.</summary>
+    public Task<long> ActivitiesOutboxUnpublishedAsync() =>
+        ScalarAsync<long>("SELECT count(*) FROM activities.outbox WHERE published_at IS NULL");
+
+    /// <summary>Stato salvato della ripubblicazione dello storico (<c>republish_state</c>): giro e stato, o <c>null</c> se non e' mai partita.</summary>
+    public async Task<(int Round, string Status)?> RepublishStateAsync()
+    {
+        await using var connection = await OpenAsync();
+        await using var command = new NpgsqlCommand("SELECT round, status FROM activities.republish_state", connection);
+        await using var reader = await command.ExecuteReaderAsync();
+        return await reader.ReadAsync() ? (reader.GetInt32(0), reader.GetString(1)) : null;
+    }
+
+    /// <summary>
+    /// Induce un errore del DATABASE che riporta i dati nel messaggio, come fa PostgreSQL per una chiave duplicata («Key (..)=(..) already exists»):
+    /// un trigger sull'inserimento di <c>analytics.profile_values</c> e una regola di sicurezza sulla lettura sollevano un errore con utente,
+    /// tipo e valore. Serve a provare che il testo di un errore del database non arriva ai log. <see cref="RemoveProfilePoisonAsync"/> lo toglie
+    /// (anche <see cref="ResetAsync"/>).
+    /// </summary>
+    public Task InstallProfilePoisonAsync(bool onInsert, bool onSelect) =>
+        ExecuteAsync(
+            (onInsert
+                ? """
+                  CREATE OR REPLACE FUNCTION analytics.it_poison() RETURNS trigger LANGUAGE plpgsql AS $f$
+                  BEGIN
+                      RAISE EXCEPTION 'it_poison user=% kind=% value=% from=%', NEW.user_id, NEW.kind, NEW.value_number, NEW.valid_from USING ERRCODE = '23505';
+                  END
+                  $f$;
+                  CREATE TRIGGER it_poison BEFORE INSERT ON analytics.profile_values FOR EACH ROW EXECUTE FUNCTION analytics.it_poison();
+                  """
+                : string.Empty)
+            + (onSelect
+                ? """
+                  CREATE OR REPLACE FUNCTION analytics.it_poison_select(u uuid, v double precision) RETURNS boolean LANGUAGE plpgsql AS $f$
+                  BEGIN
+                      RAISE EXCEPTION 'it_poison user=% value=%', u, v USING ERRCODE = '23505';
+                  END
+                  $f$;
+                  ALTER TABLE analytics.profile_values ENABLE ROW LEVEL SECURITY;
+                  ALTER TABLE analytics.profile_values FORCE ROW LEVEL SECURITY;
+                  CREATE POLICY it_poison ON analytics.profile_values FOR SELECT USING (analytics.it_poison_select(user_id, value_number));
+                  """
+                : string.Empty));
+
+    /// <summary>Toglie ogni effetto di <see cref="InstallProfilePoisonAsync"/>.</summary>
+    public Task RemoveProfilePoisonAsync() =>
+        ExecuteAsync(
+            """
+            DROP TRIGGER IF EXISTS it_poison ON analytics.profile_values;
+            DROP POLICY IF EXISTS it_poison ON analytics.profile_values;
+            ALTER TABLE analytics.profile_values NO FORCE ROW LEVEL SECURITY;
+            ALTER TABLE analytics.profile_values DISABLE ROW LEVEL SECURITY;
+            DROP FUNCTION IF EXISTS analytics.it_poison();
+            DROP FUNCTION IF EXISTS analytics.it_poison_select(uuid, double precision);
+            """);
 
     public async Task<NpgsqlConnection> OpenAsync()
     {

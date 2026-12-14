@@ -65,7 +65,10 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
                 "activity_source_revocations:BASE TABLE",
                 "activity_stream:BASE TABLE",
                 "activity_tombstones:BASE TABLE",
+                "event_clock:BASE TABLE",
                 "inbox:BASE TABLE",
+                "outbox:BASE TABLE",
+                "republish_state:BASE TABLE",
             ],
             tables);
 
@@ -99,16 +102,20 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
-    public async Task MigrationsHistory_LivesInTheServiceSchema_WithTheTwoMigrations()
+    public async Task MigrationsHistory_LivesInTheServiceSchema_WithTheThreeMigrations()
     {
         await using var connection = await OpenAdminAsync();
 
         var migrations = await QueryAsync(connection,
-            "SELECT migration_id FROM activities.\"__EFMigrationsHistory\"", r => r.GetString(0));
+            "SELECT migration_id FROM activities.\"__EFMigrationsHistory\" ORDER BY migration_id COLLATE \"C\"", r => r.GetString(0));
 
-        Assert.Equal(2, migrations.Count);
+        Assert.Equal(3, migrations.Count);
         Assert.Matches(@"^\d{14}_InitialActivitiesSchema$", migrations.Single(m => m.Contains("Initial", StringComparison.Ordinal))); // nessun prefisso "US" (DEC-011)
-        Assert.Matches(@"^\d{14}_AddActivityUpdateAndSegments$", migrations.Single(m => !m.Contains("Initial", StringComparison.Ordinal)));
+        Assert.Matches(@"^\d{14}_AddActivityUpdateAndSegments$", migrations.Single(m => m.EndsWith("_AddActivityUpdateAndSegments", StringComparison.Ordinal)));
+        Assert.Matches(@"^\d{14}_AddOutboxAndRepublishState$", migrations.Single(m => m.EndsWith("_AddOutboxAndRepublishState", StringComparison.Ordinal)));
+        Assert.Equal(
+            ["InitialActivitiesSchema", "AddActivityUpdateAndSegments", "AddOutboxAndRepublishState"],
+            migrations.Select(m => m[15..]).ToArray());   // ordine di applicazione
     }
 
     [Fact]
@@ -272,6 +279,75 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
     }
 
     [Fact]
+    public async Task OutboxTable_HasExactlyThePlannedColumns()
+    {
+        await using var connection = await OpenAdminAsync();
+
+        var columns = await ColumnsAsync(connection, "outbox");
+
+        Assert.Equal(
+            Sorted(
+                new Column("id", "uuid", "NO", null),
+                new Column("subject", "text", "NO", null),
+                new Column("type", "text", "NO", null),
+                new Column("payload", "bytea", "NO", null),
+                new Column("created_at", "timestamp with time zone", "NO", null),
+                new Column("published_at", "timestamp with time zone", "YES", null),
+                new Column("attempts", "integer", "NO", "0"),
+                new Column("last_error", "text", "YES", null)),
+            Sorted(columns));
+    }
+
+    [Fact]
+    public async Task RepublishStateTable_HasExactlyThePlannedColumns()
+    {
+        await using var connection = await OpenAdminAsync();
+
+        var columns = await ColumnsAsync(connection, "republish_state");
+
+        Assert.Equal(
+            Sorted(
+                new Column("id", "smallint", "NO", null),
+                new Column("round", "integer", "NO", null),
+                new Column("status", "character varying", "NO", null),
+                new Column("last_user_id", "uuid", "YES", null),
+                new Column("last_activity_id", "uuid", "YES", null),
+                new Column("updated_at", "timestamp with time zone", "NO", null)),
+            Sorted(columns));
+        Assert.Equal(
+            16,
+            (await QueryAsync(connection,
+                """
+                SELECT character_maximum_length FROM information_schema.columns
+                WHERE table_schema = 'activities' AND table_name = 'republish_state' AND column_name = 'status'
+                """,
+                r => r.GetInt32(0))).Single());
+    }
+
+    [Fact]
+    public async Task EventClockTable_HasExactlyThePlannedColumns()
+    {
+        await using var connection = await OpenAdminAsync();
+
+        var columns = await ColumnsAsync(connection, "event_clock");
+
+        Assert.Equal(
+            Sorted(
+                new Column("user_id", "uuid", "NO", null),
+                new Column("source", "character varying", "NO", null),
+                new Column("last_occurred_at", "timestamp with time zone", "NO", null)),
+            Sorted(columns));
+        Assert.Equal(
+            32,
+            (await QueryAsync(connection,
+                """
+                SELECT character_maximum_length FROM information_schema.columns
+                WHERE table_schema = 'activities' AND table_name = 'event_clock' AND column_name = 'source'
+                """,
+                r => r.GetInt32(0))).Single());
+    }
+
+    [Fact]
     public async Task Indexes_AreExactlyThePlannedOnes()
     {
         await using var connection = await OpenAdminAsync();
@@ -280,7 +356,7 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
             """
             SELECT tablename, indexname, indexdef
             FROM pg_indexes
-            WHERE schemaname = 'activities' AND tablename IN ('activities', 'activity_laps', 'activity_segment_efforts', 'activity_source_revocations', 'activity_stream', 'activity_tombstones', 'inbox')
+            WHERE schemaname = 'activities' AND tablename IN ('activities', 'activity_laps', 'activity_segment_efforts', 'activity_source_revocations', 'activity_stream', 'activity_tombstones', 'event_clock', 'inbox', 'outbox', 'republish_state')
             ORDER BY tablename COLLATE "C", indexname COLLATE "C"
             """,
             r => (r.GetString(0), r.GetString(1), r.GetString(2)));
@@ -311,8 +387,16 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
                     "CREATE INDEX ix_activity_stream_activity_time ON activities.activity_stream USING btree (activity_id, \"time\")"),
                 ("activity_tombstones", "pk_activity_tombstones",
                     "CREATE UNIQUE INDEX pk_activity_tombstones ON activities.activity_tombstones USING btree (user_id, source, external_id)"),
+                ("event_clock", "pk_event_clock",
+                    "CREATE UNIQUE INDEX pk_event_clock ON activities.event_clock USING btree (user_id, source)"),
                 ("inbox", "pk_inbox",
                     "CREATE UNIQUE INDEX pk_inbox ON activities.inbox USING btree (consumer, message_id)"),
+                ("outbox", "ix_outbox_unpublished",
+                    "CREATE INDEX ix_outbox_unpublished ON activities.outbox USING btree (created_at) WHERE (published_at IS NULL)"),
+                ("outbox", "pk_outbox",
+                    "CREATE UNIQUE INDEX pk_outbox ON activities.outbox USING btree (id)"),
+                ("republish_state", "pk_republish_state",
+                    "CREATE UNIQUE INDEX pk_republish_state ON activities.republish_state USING btree (id)"),
             ],
             indexes);
     }
@@ -344,7 +428,10 @@ public sealed class SchemaTests(TimescaleFixture db, NatsFixture nats)
                 ("pk_activity_segment_efforts", "p", "activities.activity_segment_efforts", "PRIMARY KEY (id)"),
                 ("pk_activity_source_revocations", "p", "activities.activity_source_revocations", "PRIMARY KEY (user_id, source)"),
                 ("pk_activity_tombstones", "p", "activities.activity_tombstones", "PRIMARY KEY (user_id, source, external_id)"),
+                ("pk_event_clock", "p", "activities.event_clock", "PRIMARY KEY (user_id, source)"),
                 ("pk_inbox", "p", "activities.inbox", "PRIMARY KEY (consumer, message_id)"),
+                ("pk_outbox", "p", "activities.outbox", "PRIMARY KEY (id)"),
+                ("pk_republish_state", "p", "activities.republish_state", "PRIMARY KEY (id)"),
             ],
             constraints);
         Assert.DoesNotContain(constraints, c => c.Item3 == "activities.activity_stream");

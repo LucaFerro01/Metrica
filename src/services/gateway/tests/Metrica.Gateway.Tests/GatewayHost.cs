@@ -28,7 +28,8 @@ internal sealed class GatewayHost(
     TimeProvider? time = null,
     string environment = "Development",
     Action<IServiceCollection>? configureServices = null,
-    string? identityAddress = null) : WebApplicationFactory<Program>
+    string? identityAddress = null,
+    string? analyticsAddress = null) : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -39,6 +40,7 @@ internal sealed class GatewayHost(
             ["ReverseProxy:Clusters:ingestion:Destinations:primary:Address"] = ingestionAddress ?? ClosedPort.Address(),
             ["ReverseProxy:Clusters:activities:Destinations:primary:Address"] = activitiesAddress ?? ClosedPort.Address(),
             ["ReverseProxy:Clusters:identity:Destinations:primary:Address"] = identityAddress ?? ClosedPort.Address(),
+            ["ReverseProxy:Clusters:analytics:Destinations:primary:Address"] = analyticsAddress ?? ClosedPort.Address(),
         };
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {

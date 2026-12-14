@@ -19,5 +19,5 @@ public static class ActivitySourceRevokedConsumer
     /// <summary>Costruisce le opzioni dai valori predefiniti e dalla sezione <see cref="SectionName"/>.</summary>
     /// <exception cref="InvalidOperationException">Chiave sconosciuta o valore non valido (il messaggio nomina la chiave).</exception>
     public static ConsumerOptions CreateOptions(IConfiguration configuration) =>
-        ConsumerSettings.Create(configuration, SectionName, DurableName, EventNames.ActivitySourceRevokedSubject);
+        ConsumerSettings.Create(configuration, SectionName, DurableName, EventNames.ActivitySourceRevokedSubject, ActivityImportedConsumer.DefaultAckWaitSeconds);
 }

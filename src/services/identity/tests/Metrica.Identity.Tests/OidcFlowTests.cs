@@ -131,7 +131,7 @@ public sealed class OidcFlowTests(TimescaleFixture db, NatsFixture nats)
         Assert.Equal(account.Id, id);
         Assert.Equal(account.DisplayName, payload.GetProperty("name").GetString());
         Assert.Equal(
-            new[] { ApiAudiences.Activities, ApiAudiences.Ingestion }.Order(StringComparer.Ordinal),
+            new[] { ApiAudiences.Activities, ApiAudiences.Ingestion, ApiAudiences.Analytics }.Order(StringComparer.Ordinal),
             Audiences(payload).Order(StringComparer.Ordinal));
         var lifetime = payload.GetProperty("exp").GetInt64() - payload.GetProperty("iat").GetInt64();
         Assert.InRange(lifetime, 1, 15 * 60);   // REQ-014
@@ -183,6 +183,19 @@ public sealed class OidcFlowTests(TimescaleFixture db, NatsFixture nats)
         var tokens = OidcFlow.ParseTokens(await OidcFlow.ExchangeAsync(system.Client.NewSession(), OidcFlow.LocationParameter(authorize, "code")!, pkce.Verifier));
 
         Assert.Equal([ApiAudiences.Ingestion], Audiences(tokens.AccessPayload));
+    }
+
+    [Fact]
+    public async Task TheAnalyticsScope_BecomesOnlyTheAnalyticsAudience()
+    {
+        await using var system = Start(db, nats);
+        await system.RegisterAsync();
+        var pkce = Pkce.New();
+
+        var authorize = await OidcFlow.AuthorizeAsync(system.Client, pkce, scope: "openid analytics");
+        var tokens = OidcFlow.ParseTokens(await OidcFlow.ExchangeAsync(system.Client.NewSession(), OidcFlow.LocationParameter(authorize, "code")!, pkce.Verifier));
+
+        Assert.Equal([ApiAudiences.Analytics], Audiences(tokens.AccessPayload));
     }
 
     // ------------------------------------------------------------------------------------------ rifiuti

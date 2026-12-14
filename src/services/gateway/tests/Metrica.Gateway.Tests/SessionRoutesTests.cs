@@ -110,6 +110,40 @@ public sealed class SessionRoutesTests
         Assert.False(received.HasHeader("Cookie"));
     }
 
+    [Theory]
+    [InlineData("GET", "/api/analytics/profile")]
+    [InlineData("PUT", "/api/analytics/profile")]
+    [InlineData("GET", "/api/analytics/activities/" + Id + "/metrics")]
+    public async Task WithoutASession_TheAnalyticsRouteAnswers401_AndNoBackendIsContacted(string method, string path)
+    {
+        await using var scenario = await Scenario.StartAsync();
+        var content = method is "PUT" ? new StringContent("{}") : null;
+
+        using var response = await scenario.Raw.SendAsync(Request(new HttpMethod(method), path, csrf: true, content: content));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(string.Empty, await response.Content.ReadAsStringAsync());
+        scenario.AssertNoBackendReached();
+    }
+
+    [Fact]
+    public async Task WithASession_TheAnalyticsBackendReceivesTheGatewayBearer_AndNotTheClientCookie()
+    {
+        await using var scenario = await Scenario.StartAsync();
+        var session = await scenario.SignInAsync();
+        using var request = Request(HttpMethod.Get, "/api/analytics/profile", $"{session}; tracking=abc", csrf: true);
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer token-ostile-del-client");
+
+        using var response = await scenario.Raw.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var received = scenario.AssertReachedOnly(scenario.Analytics);
+        Assert.Equal("Bearer " + scenario.Provider.LastAccessToken, received.Header("Authorization"));
+        Assert.Single(received.Headers, h => h.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase));
+        Assert.False(received.HasHeader("Cookie"));
+        Assert.DoesNotContain("token-ostile-del-client", string.Join('\n', received.Headers.Select(h => h.Key + ": " + h.Value)), StringComparison.Ordinal);
+    }
+
     // ---------------------------------------------------------------------------------- con la sessione: ingestion e activities
 
     [Theory]

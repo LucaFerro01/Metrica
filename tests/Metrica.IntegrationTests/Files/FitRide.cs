@@ -26,7 +26,10 @@ internal sealed class FitRide
 
     public string DefaultFileName => $"uscita-privata-{Seed:N}.fit";
 
-    public SysDateTime Start => ComputeStart(Seed);
+    /// <summary>Inizio scelto dal test (UTC); se assente dipende dal seme (un giorno qualunque dal 2020).</summary>
+    public SysDateTime? StartAt { get; init; }
+
+    public SysDateTime Start => StartAt ?? ComputeStart(Seed);
 
     private int Lat0Semicircles => 536_870_912 + (int)(BitConverter.ToUInt32(Seed.ToByteArray(), 0) % 100_000_000);
 

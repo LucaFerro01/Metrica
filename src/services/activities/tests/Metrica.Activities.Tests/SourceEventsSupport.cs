@@ -1,9 +1,72 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Metrica.Contracts;
+using Metrica.Messaging;
 using Metrica.TestInfrastructure;
 
 namespace Metrica.Activities.Tests;
+
+/// <summary>Costruisce il pubblicatore di eventi sul contesto del test con l'outbox vera di <c>Metrica.Messaging</c> e l'orologio dato.</summary>
+internal static class TestPublisher
+{
+    public static ActivityEventPublisher Create(ActivitiesDbContext context, TimeProvider clock)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(context);
+        services.AddOutbox<ActivitiesDbContext>();
+        var outbox = services.BuildServiceProvider().CreateScope().ServiceProvider.GetRequiredService<IOutbox>();
+        return new ActivityEventPublisher(context, outbox, clock, new ActivityStreamReader(context));
+    }
+}
+
+/// <summary>Riga di <c>activities.outbox</c> con il payload della busta.</summary>
+internal sealed record OutboxEvent(Guid Id, string Subject, string Type, byte[] Payload)
+{
+    public DateTimeOffset OccurredAt =>
+        JsonDocument.Parse(Payload).RootElement.GetProperty("occurredAt").GetDateTimeOffset();
+
+    public EventEnvelope<ActivitySnapshot> Snapshot() =>
+        JsonSerializer.Deserialize<EventEnvelope<ActivitySnapshot>>(Payload, ContractJson.Options)!;
+
+    public EventEnvelope<ActivityRemoved> Removed() =>
+        JsonSerializer.Deserialize<EventEnvelope<ActivityRemoved>>(Payload, ContractJson.Options)!;
+}
+
+/// <summary>Letture di verifica (come superutente) di <c>outbox</c> ed <c>event_clock</c>.</summary>
+internal static class EventsData
+{
+    /// <summary>Eventi pubblicati per l'utente, in ordine di <c>OccurredAt</c> (poi id).</summary>
+    public static async Task<List<OutboxEvent>> OutboxAsync(TimescaleFixture db, Guid userId)
+    {
+        await using var connection = new NpgsqlConnection(db.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT id, subject, type, payload FROM activities.outbox WHERE convert_from(payload, 'UTF8')::jsonb ->> 'userId' = @u",
+            connection);
+        command.Parameters.AddWithValue("u", userId.ToString());
+        var rows = new List<OutboxEvent>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows.Add(new OutboxEvent(reader.GetGuid(0), reader.GetString(1), reader.GetString(2), (byte[])reader[3]));
+        }
+
+        return [.. rows.OrderBy(r => r.OccurredAt).ThenBy(r => r.Id)];
+    }
+
+    public static async Task<DateTimeOffset?> ClockAsync(TimescaleFixture db, Guid userId, string source)
+    {
+        await using var connection = new NpgsqlConnection(db.AdminConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT last_occurred_at FROM activities.event_clock WHERE user_id = @u AND source = @s", connection);
+        command.Parameters.AddWithValue("u", userId);
+        command.Parameters.AddWithValue("s", source);
+        return await command.ExecuteScalarAsync() is DateTime value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;
+    }
+}
 
 /// <summary>Riga di <c>activities.activity_segment_efforts</c>.</summary>
 internal sealed record SegmentRow(
@@ -96,26 +159,31 @@ internal static class SourceEventsData
 /// Gestori chiamati direttamente (database reale, nessun NATS), ciascuno in una propria transazione confermata, come fa il
 /// consumatore: serve a provare l'ordine, l'idempotenza e la commutativita' degli eventi senza il trasporto.
 /// </summary>
-internal sealed class SourceEventsRig(ActivitiesDbContext context, DatabaseProbe probe) : IAsyncDisposable
+internal sealed class SourceEventsRig(ActivitiesDbContext context, DatabaseProbe probe, ManualTimeProvider clock) : IAsyncDisposable
 {
     public ActivitiesDbContext Db { get; } = context;
 
     public DatabaseProbe Probe { get; } = probe;
 
-    public ActivityImportedHandler Imported { get; } = new(context, new StreamWriter(context));
+    /// <summary>Orologio di <c>activities</c> iniettato nel pubblicatore: il test lo sposta (anche all'indietro).</summary>
+    public ManualTimeProvider Clock { get; } = clock;
 
-    public ActivityDeletedHandler Deleted { get; } = new(context);
+    public ActivityEventPublisher Publisher { get; } = TestPublisher.Create(context, clock);
 
-    public ActivitySourceRevokedHandler Revoked { get; } = new(context);
+    public ActivityImportedHandler Imported { get; } = new(context, new StreamWriter(context), TestPublisher.Create(context, clock));
 
-    public static async Task<SourceEventsRig> CreateAsync(TimescaleFixture db)
+    public ActivityDeletedHandler Deleted { get; } = new(context, TestPublisher.Create(context, clock));
+
+    public ActivitySourceRevokedHandler Revoked { get; } = new(context, TestPublisher.Create(context, clock));
+
+    public static async Task<SourceEventsRig> CreateAsync(TimescaleFixture db, ManualTimeProvider? clock = null)
     {
         await MigratedDatabase.EnsureAsync(db);
         var probe = new DatabaseProbe();
         var options = new DbContextOptionsBuilder<ActivitiesDbContext>();
         ActivitiesDbContext.Configure(options, db.ConnectionStringFor("activities"));
         options.AddInterceptors(new ProbeCommandInterceptor(probe), new ProbeTransactionInterceptor(probe));
-        return new SourceEventsRig(new ActivitiesDbContext(options.Options), probe);
+        return new SourceEventsRig(new ActivitiesDbContext(options.Options), probe, clock ?? new ManualTimeProvider(DateTimeOffset.UtcNow));
     }
 
     /// <summary>Esegue il gestore in una transazione e la conferma (un messaggio = una transazione).</summary>

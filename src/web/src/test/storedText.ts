@@ -4,3 +4,8 @@
 export function storedText(): string {
   return JSON.stringify({ local: { ...localStorage }, session: { ...sessionStorage } });
 }
+
+/** Chiavi presenti nel web storage, per asserire che ci siano solo quelle attese. */
+export function storedKeys(): { local: string[]; session: string[] } {
+  return { local: Object.keys(localStorage), session: Object.keys(sessionStorage) };
+}

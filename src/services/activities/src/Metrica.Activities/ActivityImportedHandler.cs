@@ -35,13 +35,19 @@ namespace Metrica.Activities;
 /// confrontarlo e di scriverlo (<see cref="SourceEventSupport.ToStoredInstant"/>): un messaggio riconsegnato non risulta mai
 /// "piu' recente" di se' stesso. Senza <c>SourceUpdatedAt</c> non c'e' un ordine da confrontare: lapidi e marcatori non si
 /// consultano e un'attivita' esistente non si aggiorna.</para>
+/// <para><b>Eventi.</b> Per ogni modifica accettata, nella stessa transazione e dopo la scrittura dei figli, <see cref="ActivityEventPublisher"/>
+/// aggiunge all'outbox <c>ActivityStored</c> (attivita' nuova) o <c>ActivityUpdated</c> (sostituita) con la fotografia letta dai dati
+/// appena scritti (stream compreso); <c>OccurredAt</c> e' l'orologio di <c>activities</c> letto dopo il blocco, mai l'istante di
+/// <c>ingestion</c> (REQ-001, REQ-002; DEC-002, DEC-003). Un messaggio ignorato (lapide, revoca, versione non piu' recente,
+/// duplicato) non pubblica nulla.</para>
 /// <para><b>Dati.</b> <c>user_id</c> e' SEMPRE <c>envelope.UserId</c>; <c>sport</c> e' il testo minuscolo di <see cref="SportConverter"/>;
 /// <c>created_at</c> e' l'ora UTC dell'elaborazione (non cambia negli aggiornamenti); gli istanti sono scritti in UTC (un
 /// <c>DateTimeOffset</c> con offset non zero non e' scrivibile cosi' com'e' su <c>timestamptz</c>). Nomi di tabella e colonne
 /// dell'<c>INSERT</c> vengono dal modello EF (nessun nome scritto a mano).</para>
 /// <para>Nessun log (REQ-034): ne' coordinate, ne' frequenza cardiaca, ne' nomi di segmenti, ne' identificativi dell'evento.</para>
 /// </remarks>
-public sealed class ActivityImportedHandler(ActivitiesDbContext db, StreamWriter streamWriter) : IEventHandler<ActivityImported>
+public sealed class ActivityImportedHandler(ActivitiesDbContext db, StreamWriter streamWriter, ActivityEventPublisher publisher)
+    : IEventHandler<ActivityImported>
 {
     /// <summary>Colonna dell'<c>INSERT</c>: proprieta' del modello (da cui si ricava il nome), tipo Npgsql e valore.</summary>
     private sealed record InsertColumn(string Property, NpgsqlDbType Type, Func<InsertValues, object?> Value);
@@ -107,8 +113,9 @@ public sealed class ActivityImportedHandler(ActivitiesDbContext db, StreamWriter
             ct);
         if (inserted == 1)
         {
-            // 5) Attivita' nuova: giri, segmenti e punti nella stessa transazione.
+            // 5) Attivita' nuova: giri, segmenti e punti nella stessa transazione, poi l'evento ActivityStored.
             await WriteChildrenAsync(values.Id, data, ct);
+            await PublishAsync(userId, envelope.CorrelationId, values.Id, isNew: true, ct);
             return;
         }
 
@@ -128,6 +135,19 @@ public sealed class ActivityImportedHandler(ActivitiesDbContext db, StreamWriter
         }
 
         await ReplaceAsync(existing.Id, data, newVersion, ct);
+        await PublishAsync(userId, envelope.CorrelationId, existing.Id, isNew: false, ct);   // ActivityUpdated
+    }
+
+    /// <summary>
+    /// Pubblica l'evento con la fotografia letta dai dati appena scritti e conferma nel contesto (stessa transazione del consumatore)
+    /// attivita' gia' scritte, riga dell'outbox e orologio degli eventi. Solo per modifiche accettate: i rami che ignorano il
+    /// messaggio escono prima e non pubblicano nulla.
+    /// </summary>
+    private async Task PublishAsync(Guid userId, Guid correlationId, Guid activityId, bool isNew, CancellationToken ct)
+    {
+        await publisher.PublishSavedAsync(userId, correlationId, activityId, isNew, ct);
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
     }
 
     /// <summary>Esiste una lapide dell'attivita' o un marcatore di revoca della fonte con istante non anteriore a <paramref name="version"/>?</summary>

@@ -12,7 +12,8 @@ namespace Metrica.Activities;
 /// </summary>
 /// <remarks>
 /// <para>Rifiuta: busta nulla, <c>Id</c> o <c>UserId</c> vuoti, <c>Version</c> diversa da <see cref="SupportedVersion"/>, <c>Type</c> diverso
-/// da <see cref="EventNames.ActivityImported"/>, <c>Data</c> nulla; <c>Source</c> e <c>ExternalId</c> nulli, vuoti, solo
+/// da <see cref="EventNames.ActivityImported"/>, <c>Data</c> nulla; <c>Source</c> (al massimo
+/// <see cref="ActivitiesDbContext.MaxSourceLength"/> caratteri) e <c>ExternalId</c> nulli, vuoti, solo
 /// spazi, oltre <see cref="MaxKeyLength"/> caratteri o con caratteri che PostgreSQL non memorizza (NUL, surrogati isolati);
 /// <c>Sport</c> non definito; istanti che Npgsql scrive come infinito (compreso il valore predefinito di un campo mancante);
 /// numeri non finiti in durata, distanza, dislivello, riepilogo, giri e valori dello stream; <c>Summary</c>, <c>Laps</c> (o un
@@ -70,7 +71,9 @@ public static class ActivityImportedValidation
             throw Invalid("Data e' nulla.");
         }
 
-        RequireKey(data.Source, nameof(ActivityImported.Source));
+        // La fonte e' una chiave di lapidi, revoche e dell'orologio degli eventi (varchar(32)): oltre il limite l'evento
+        // pubblicato non avrebbe una riga di orologio e l'INSERT fallirebbe ad ogni tentativo.
+        RequireKey(data.Source, nameof(ActivityImported.Source), ActivitiesDbContext.MaxSourceLength);
         RequireKey(data.ExternalId, nameof(ActivityImported.ExternalId));
 
         if (!Enum.IsDefined(data.Sport))

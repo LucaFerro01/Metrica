@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createActivitiesClient, createIdentityClient, createIngestionClient, resolveApiBase } from './client';
+import {
+  createActivitiesClient,
+  createAnalyticsClient,
+  createIdentityClient,
+  createIngestionClient,
+  resolveApiBase,
+} from './client';
 import { CSRF_HEADER, CSRF_VALUE, csrfMiddleware } from './csrf';
 import { onUnauthorized } from './sessionEvents';
 
@@ -79,6 +85,38 @@ describe('fetch del client activities', () => {
     vi.stubGlobal('fetch', fetchMock);
     await client.GET('/activities');
     expect(new URL(lastUrl(fetchMock)).pathname).toBe('/api/activities');
+  });
+});
+
+describe('client analytics', () => {
+  it('profilo: GET <base>/analytics/profile', async () => {
+    const fetchMock = fakeFetch({ asOf: '2026-12-10', kinds: [], pendingProposals: [] });
+    await createAnalyticsClient(BASE).GET('/profile', { fetch: fetchMock });
+    expect(lastUrl(fetchMock)).toBe('http://gateway.test/api/analytics/profile');
+  });
+
+  it('valori del profilo: PUT <base>/analytics/profile/values con l\'intestazione anti-CSRF', async () => {
+    const fetchMock = fakeFetch({});
+    await createAnalyticsClient(BASE).PUT('/profile/values', {
+      body: { kind: 'ftp', validFrom: '2026-12-10', value: 250 },
+      fetch: fetchMock,
+    });
+    const request = fetchMock.mock.calls.at(-1)?.[0];
+    expect(request?.url).toBe('http://gateway.test/api/analytics/profile/values');
+    expect(request?.method).toBe('PUT');
+    expect(request?.headers.get('X-Metrica-Csrf')).toBe('1');
+  });
+
+  it('DELETE e POST portano l\'intestazione, GET no', async () => {
+    const fetchMock = fakeFetch({});
+    const client = createAnalyticsClient(BASE);
+    const id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    await client.DELETE('/zones/{metric}', { params: { path: { metric: 'hr' } }, fetch: fetchMock });
+    expect(fetchMock.mock.calls.at(-1)?.[0].headers.get('X-Metrica-Csrf')).toBe('1');
+    await client.POST('/profile/proposals/{id}/confirm', { params: { path: { id } }, fetch: fetchMock });
+    expect(fetchMock.mock.calls.at(-1)?.[0].headers.get('X-Metrica-Csrf')).toBe('1');
+    await client.GET('/status', { fetch: fetchMock });
+    expect(fetchMock.mock.calls.at(-1)?.[0].headers.has('X-Metrica-Csrf')).toBe(false);
   });
 });
 
@@ -165,6 +203,11 @@ describe('401 dei client (REQ-023)', () => {
     stop = onUnauthorized(unauthorized);
   });
   afterEach(() => stop());
+
+  it('un 401 di analytics si segnala', async () => {
+    await createAnalyticsClient(BASE).GET('/status', { fetch: fakeFetch({}, 401) });
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+  });
 
   it('un 401 di activities e di ingestion si segnala', async () => {
     await createActivitiesClient(BASE).GET('/activities', { fetch: fakeFetch({}, 401) });
