@@ -183,7 +183,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T04: Core: modello degli step, multisport e validazione
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-001, REQ-002, REQ-005, REQ-006, REQ-008, AC-004
 **Depends on:** T02
 **Tier:** standard — logica pura con regole definite nei requisiti
