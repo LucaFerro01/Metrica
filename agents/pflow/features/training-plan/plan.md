@@ -355,7 +355,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T10: Schema `training_plan`, DbContext e migrazione iniziale (approvazione)
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-039, REQ-042, REQ-043, REQ-046, DEC-004, DEC-010, DEC-012, DEC-017
 **Depends on:** T04, T07
 **Tier:** strong — migrazione di database, concorrenza e isolamento per utente
@@ -378,7 +378,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
   - Tabella `plans`: `id` uuid PK; `user_id` uuid not null; `name` varchar(120) not null; `sport` text not null con CHECK in (`run`,`ride`,`swim`,`multisport`); `goal_name` varchar(120) null; `goal_date` date null; `start_date` date null; `document` jsonb not null; `schema_version` int not null; `version` int not null; `created_at`, `updated_at` timestamptz not null; indice `(user_id)`.
   - Tabella `calendar_entries`: `id` uuid PK; `user_id` uuid not null; `day` date not null; `sport` text not null con CHECK come sopra; `title` varchar(120) not null; `document` jsonb not null; `schema_version` int not null; `plan_id` uuid null FK → `plans(id)` ON DELETE SET NULL; `phase` text null; `edited_by_user` boolean not null default false; `version` int not null; `created_at`, `updated_at` timestamptz not null; indici `(user_id, day)` e `(plan_id)`.
   - Tabella `activity_facts`: `id` uuid PK; `user_id` uuid not null; `source` text not null; `external_id` text not null; `activity_id` uuid not null; `sport` text not null con CHECK in (`run`,`ride`,`swim`,`other`); `start_time` timestamptz not null; `day` date not null; `moving_seconds` double precision null; `elapsed_seconds` double precision null; `distance_meters` double precision null; `last_event_at` timestamptz not null; `deleted_at` timestamptz null (lapide); indice unico `(user_id, source, external_id)`; indice `(user_id, day, sport)`; indice `(activity_id)`.
-  - Tabella `matches`: `id` uuid PK; `user_id` uuid not null; `calendar_entry_id` uuid not null FK → `calendar_entries(id)` ON DELETE CASCADE; `activity_fact_id` uuid not null FK → `activity_facts(id)` ON DELETE CASCADE; `state` text not null con CHECK in (`automatic`,`manual`,`dissolved`); `dissolved_reason` text null (codice stabile: `user`, `sport-changed`, `out-of-window`, `activity-removed`); `score` double precision null; `created_at`, `updated_at` timestamptz not null; indice unico parziale `(calendar_entry_id)` WHERE `state` in (`automatic`,`manual`); indice unico parziale `(activity_fact_id)` WHERE `state` in (`automatic`,`manual`); indice unico `(calendar_entry_id, activity_fact_id)`.
+  - Tabella `matches`: `id` uuid PK; `user_id` uuid not null; `calendar_entry_id` uuid not null FK → `calendar_entries(id)` ON DELETE CASCADE; `activity_fact_id` uuid not null FK → `activity_facts(id)` ON DELETE CASCADE; `state` text not null con CHECK in (`automatic`,`manual`,`dissolved`); `dissolved_reason` text null (codice stabile del `Core`: `athlete-dissolved`, `manual-replaced`, `activity-reassigned`, `entry-moved`, `sport-changed`, `activity-removed`; nessun vincolo CHECK); `score` double precision null; `created_at`, `updated_at` timestamptz not null; indice unico parziale `(calendar_entry_id)` WHERE `state` in (`automatic`,`manual`); indice unico parziale `(activity_fact_id)` WHERE `state` in (`automatic`,`manual`); indice unico `(calendar_entry_id, activity_fact_id)`.
   - Tabella `inbox`: `message_id` uuid, `consumer` text, `processed_at` timestamptz; PK `(consumer, message_id)`.
   - Nessun passo sui dati.
 

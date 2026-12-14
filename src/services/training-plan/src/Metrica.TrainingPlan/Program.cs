@@ -15,6 +15,18 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 builder.AddServiceDefaults();
 builder.AddServiceAuthentication(ApiAudiences.TrainingPlan);   // token firmati da identity con audience metrica-training-plan (DEC-009)
 
+// La stringa di connessione si legge alla prima risoluzione del contesto (non qui), cosi' un override aggiunto dopo
+// la registrazione (ad esempio dalle WebApplicationFactory) e' rispettato. Nessun logging dei dati sensibili.
+builder.Services.AddDbContext<TrainingPlanDbContext>((services, options) =>
+    TrainingPlanDbContext.Configure(
+        options,
+        services.GetRequiredService<IConfiguration>().GetConnectionString("TrainingPlan")
+            ?? throw new InvalidOperationException("Manca la stringa di connessione 'ConnectionStrings:TrainingPlan'.")));
+
+// /health/ready: solo il database. NATS non e' un controllo di prontezza.
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database", tags: [ServiceDefaultsExtensions.ReadyTag]);
+
 // JSON delle API (e quindi dello schema OpenAPI) come i contratti: enum in camelCase come stringhe; numeri solo come numeri.
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
@@ -28,6 +40,9 @@ var app = builder.Build();
 
 if (app.Environment.IsDevelopment())
 {
+    using var scope = app.Services.CreateScope();
+    scope.ServiceProvider.GetRequiredService<TrainingPlanDbContext>().MigrateUnderLock();   // migrazioni solo in Development, con un blocco consultivo
+
     app.MapOpenApi();   // /openapi/v1.json: documento dell'API, solo in sviluppo
 }
 

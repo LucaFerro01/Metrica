@@ -1,13 +1,14 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Metrica.TestInfrastructure;
 
 namespace Metrica.TrainingPlan.Tests;
 
-/// <summary>L'host reale di <c>Metrica.TrainingPlan</c> (<c>Program</c>) in processo, con i token di prova di <see cref="TestTokenIssuer"/>.</summary>
+/// <summary>L'host reale di <c>Metrica.TrainingPlan</c> (<c>Program</c>) in processo, con i token di prova di <see cref="TestTokenIssuer"/>, collegato al database del ruolo <c>training_plan_svc</c> dei contenitori di prova.</summary>
 /// <remarks>
 /// <b>Trappola della configurazione.</b> <c>ConfigureAppConfiguration</c> e' applicato DOPO la costruzione dell'host: vale solo per i
 /// valori letti alla prima risoluzione dei servizi. <c>Auth:*</c> e' letto da <c>Program</c> mentre registra i servizi: va in
@@ -15,6 +16,7 @@ namespace Metrica.TrainingPlan.Tests;
 /// </remarks>
 internal sealed class TrainingPlanHost(
     string environment,
+    string connectionString,
     IReadOnlyDictionary<string, string?>? startupSettings = null,
     ILoggerProvider? logs = null,
     Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
@@ -36,6 +38,11 @@ internal sealed class TrainingPlanHost(
             builder.ConfigureTestServices(configureServices);
         }
 
+        builder.ConfigureAppConfiguration((_, configuration) =>
+            configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:TrainingPlan"] = connectionString,
+            }));
         builder.ConfigureLogging(logging =>
         {
             logging.ClearProviders();
@@ -48,6 +55,7 @@ internal sealed class TrainingPlanHost(
 
     /// <summary>Host in <c>Development</c> che si fida dei token di <paramref name="issuer"/> (chiavi servite da <paramref name="jwks"/>).</summary>
     public static TrainingPlanHost Development(
+        TimescaleFixture db,
         TestTokenIssuer issuer,
         TestJwksServer jwks,
         IReadOnlyDictionary<string, string?>? extraStartupSettings = null,
@@ -64,7 +72,7 @@ internal sealed class TrainingPlanHost(
             settings[key] = value;
         }
 
-        return new TrainingPlanHost("Development", settings, logs, configureServices);
+        return new TrainingPlanHost("Development", db.ConnectionStringFor("training_plan"), settings, logs, configureServices);
     }
 
     /// <summary>Avvia l'host (i servizi si risolvono alla prima richiesta o a <c>Services</c>) e restituisce un client.</summary>
