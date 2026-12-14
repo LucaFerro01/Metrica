@@ -19,7 +19,8 @@ Modelli di allenamento, allenamenti a step, calendario e matching tra allenament
 ## Sessions
 - 2026-12-14 — development initialized
 - 2026-12-14 — piano confermato dall'utente (29 task, DEC-001…022); stato `implementation`
-- 2026-12-14 — T01 completato (tier strong, revisione indipendente Approved al primo giro; Formulas.Tests 214 verdi, golden e purezza invariati; una nota minore sul test dei limiti di FC corretta); commit in attesa dell'utente
+- 2026-12-14 — T01 completato (tier strong, revisione indipendente Approved al primo giro; Formulas.Tests 214 verdi, golden e purezza invariati; una nota minore sul test dei limiti di FC corretta); commit `781c538` (documenti della feature in `a6897e0`)
+- 2026-12-14 — T02 completato (tier strong, revisione indipendente Approved al primo giro; build `-warnaserror` pulita, TrainingPlan.Tests 10, Core.Tests 2, Contracts.Tests 88 verdi; pacchetti EF rinviati a T10; un host avviato dall'agente per la prova dal vivo fermato da me); commit in attesa dell'utente
 - 2026-12-14 — requisiti raccolti con 13 domande (web completo senza PWA, intensità relativa e assoluta, matching automatico con correzione manuale, piani periodizzati con bozza generata, aderenza volume+carico, export FIT e ICS, multisport pianificato ma non abbinato, giorno UTC, calendario come snapshot, UserDeleted fuori scope); requisiti confermati dall'utente
 
 ## Requirements

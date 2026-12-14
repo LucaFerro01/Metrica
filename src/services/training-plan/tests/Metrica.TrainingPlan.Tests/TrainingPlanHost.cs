@@ -1,0 +1,76 @@
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Metrica.TestInfrastructure;
+
+namespace Metrica.TrainingPlan.Tests;
+
+/// <summary>L'host reale di <c>Metrica.TrainingPlan</c> (<c>Program</c>) in processo, con i token di prova di <see cref="TestTokenIssuer"/>.</summary>
+/// <remarks>
+/// <b>Trappola della configurazione.</b> <c>ConfigureAppConfiguration</c> e' applicato DOPO la costruzione dell'host: vale solo per i
+/// valori letti alla prima risoluzione dei servizi. <c>Auth:*</c> e' letto da <c>Program</c> mentre registra i servizi: va in
+/// <c>startupSettings</c> (<c>UseSetting</c>), altrimenti e' IGNORATO IN SILENZIO.
+/// </remarks>
+internal sealed class TrainingPlanHost(
+    string environment,
+    IReadOnlyDictionary<string, string?>? startupSettings = null,
+    ILoggerProvider? logs = null,
+    Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment(environment);
+
+        foreach (var (key, value) in startupSettings ?? new Dictionary<string, string?>())
+        {
+            if (value is not null)
+            {
+                builder.UseSetting(key, value);
+            }
+        }
+
+        if (configureServices is not null)
+        {
+            builder.ConfigureTestServices(configureServices);
+        }
+
+        builder.ConfigureLogging(logging =>
+        {
+            logging.ClearProviders();
+            if (logs is not null)
+            {
+                logging.AddProvider(logs);
+            }
+        });
+    }
+
+    /// <summary>Host in <c>Development</c> che si fida dei token di <paramref name="issuer"/> (chiavi servite da <paramref name="jwks"/>).</summary>
+    public static TrainingPlanHost Development(
+        TestTokenIssuer issuer,
+        TestJwksServer jwks,
+        IReadOnlyDictionary<string, string?>? extraStartupSettings = null,
+        ILoggerProvider? logs = null,
+        Action<IServiceCollection>? configureServices = null)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Auth:Issuer"] = issuer.Issuer,
+            ["Auth:BackchannelAddress"] = jwks.BaseAddress,
+        };
+        foreach (var (key, value) in extraStartupSettings ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
+        }
+
+        return new TrainingPlanHost("Development", settings, logs, configureServices);
+    }
+
+    /// <summary>Avvia l'host (i servizi si risolvono alla prima richiesta o a <c>Services</c>) e restituisce un client.</summary>
+    public HttpClient Start()
+    {
+        _ = Services;
+        return CreateClient();
+    }
+}

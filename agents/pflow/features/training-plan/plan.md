@@ -126,7 +126,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T02: Scheletro dei progetti `training-plan`, autenticazione, health e configurazione
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-040 (parte), REQ-041 (parte), REQ-046 (parte), DEC-005, DEC-009
 **Depends on:** T01
 **Tier:** strong — tocca il contratto condiviso `ApiAudiences` e il cablaggio di autenticazione di un nuovo servizio
@@ -361,6 +361,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 **Tier:** strong — migrazione di database, concorrenza e isolamento per utente
 
 **Action:**
+- Aggiungere al progetto host i pacchetti `Npgsql.EntityFrameworkCore.PostgreSQL`, `EFCore.NamingConventions` e `Microsoft.EntityFrameworkCore.Design` (`PrivateAssets=all`), rinviati da T02 perché senza DbContext sarebbero inutilizzati; health check `database` e `ConnectionStrings:TrainingPlan` in `appsettings.Development.json`.
 - `TrainingPlanDbContext` (schema `training_plan`, convenzione snake_case, tabella di storia delle migrazioni nello schema, `IInboxDbContext` con `ApplyInbox()`), entità `WorkoutTemplate`, `CalendarEntry`, `Plan`, `ActivityFact`, `Match` con documenti JSONB (`jsonb` colonna `document`, `schema_version`), colonna `version` intera configurata come token di concorrenza di EF e incrementata nell'override di `SaveChanges` del DbContext per le entità modificate (non nei singoli handler); `TrainingPlanDesignTimeFactory` senza segreti; `MigrateUnderLock` in Development.
 - **Punto di approvazione:** prima di creare la migrazione mostrare all'utente l'elenco di `Schema changes` e il comando `dotnet ef migrations add InitialTrainingPlanSchema --project src/services/training-plan/src/Metrica.TrainingPlan/Metrica.TrainingPlan.csproj --output-dir Migrations`; crearla solo dopo il sì; poi eseguire il controllo di ambito del riferimento (ogni operazione corrisponde a una pianificata).
 - Test di schema: tabelle, colonne, indici e vincoli presenti nel database del test applicando la migrazione; isolamento tra utenti a livello di query; `version` incrementata.
