@@ -47,6 +47,12 @@ public static class LoadFormulas
     /// <summary>Intensita' relativa (riserva di FC) a cui un'ora vale hrTSS 100.</summary>
     public const double HeartRateReferenceIntensity = 0.85;
 
+    private const string PowerMethod = "power-np-coggan";
+    private const string RunMethod = "pace-run-rtss";
+    private const string SwimMethod = "pace-swim-stss";
+    private const int RunExponent = 2;
+    private const int SwimExponent = 3;
+
     /// <summary>
     /// Potenza normalizzata: media mobile a 30 s sulla linea del tempo ATTIVA (le pause sono tolte come fa WKO), calcolata in
     /// modo esatto sul segnale a tratti costanti con gli scarti reali (finestre a passo di 1 s), poi quarta potenza, media e
@@ -54,7 +60,7 @@ public static class LoadFormulas
     /// </summary>
     public static MetricResult<double> NormalizedPower(IReadOnlyList<double>? times, IReadOnlyList<double?>? power)
     {
-        const string method = "power-np-coggan";
+        const string method = PowerMethod;
         var anomalies = new AnomalyCollector();
         var (intervals, reason) = SeriesCleaner.Clean(times, power, AnomalyRules.PowerMin, AnomalyRules.PowerMax, anomalies);
         if (intervals is null)
@@ -70,7 +76,7 @@ public static class LoadFormulas
     /// <summary>NP, IF e TSS di potenza da FTP.</summary>
     public static MetricResult<LoadValue> PowerLoad(IReadOnlyList<double>? times, IReadOnlyList<double?>? power, double? ftpWatts)
     {
-        const string method = "power-np-coggan";
+        const string method = PowerMethod;
         var anomalies = new AnomalyCollector();
         var (intervals, reason) = SeriesCleaner.Clean(times, power, AnomalyRules.PowerMin, AnomalyRules.PowerMax, anomalies);
         if (intervals is null)
@@ -97,11 +103,11 @@ public static class LoadFormulas
 
     /// <summary>rTSS da velocita' (m/s) e soglia di ritmo in s/km; senza correzione per la pendenza.</summary>
     public static MetricResult<LoadValue> RunLoad(IReadOnlyList<double>? times, IReadOnlyList<double?>? speed, double? thresholdPaceSecondsPerKm) =>
-        PaceLoad("pace-run-rtss", times, speed, thresholdPaceSecondsPerKm, 1000, AnomalyRules.RunSpeedMax, AnomalyRules.RunMinMovingSpeed, exponent: 2);
+        PaceLoad(RunMethod, times, speed, thresholdPaceSecondsPerKm, 1000, AnomalyRules.RunSpeedMax, AnomalyRules.RunMinMovingSpeed, RunExponent);
 
     /// <summary>sTSS da velocita' (m/s) e CSS in s ogni 100 m; cubico sul rapporto di intensita'.</summary>
     public static MetricResult<LoadValue> SwimLoad(IReadOnlyList<double>? times, IReadOnlyList<double?>? speed, double? cssSecondsPer100m) =>
-        PaceLoad("pace-swim-stss", times, speed, cssSecondsPer100m, 100, AnomalyRules.SwimSpeedMax, AnomalyRules.SwimMinMovingSpeed, exponent: 3);
+        PaceLoad(SwimMethod, times, speed, cssSecondsPer100m, 100, AnomalyRules.SwimSpeedMax, AnomalyRules.SwimMinMovingSpeed, SwimExponent);
 
     /// <summary>
     /// Carico da FC (TRIMP di Banister normalizzato a hrTSS) con FC massima e a riposo. Metodo
@@ -110,12 +116,7 @@ public static class LoadFormulas
     public static MetricResult<LoadValue> HeartRateLoad(
         IReadOnlyList<double>? times, IReadOnlyList<double?>? heartRate, double? maxHeartRate, double? restingHeartRate, FormulaSex? sex = null)
     {
-        var method = sex switch
-        {
-            FormulaSex.Male => "hr-banister-trimp-male",
-            FormulaSex.Female => "hr-banister-trimp-female",
-            _ => "hr-banister-trimp",
-        };
+        var method = HeartRateMethod(sex);
         var anomalies = new AnomalyCollector();
         var (intervals, reason) = SeriesCleaner.Clean(times, heartRate, AnomalyRules.HeartRateMin, AnomalyRules.HeartRateMax, anomalies);
         if (intervals is null)
@@ -135,7 +136,7 @@ public static class LoadFormulas
             return Result.Omitted<LoadValue>(method, OmissionReasons.InvalidThreshold, anomalies.ToList());
         }
 
-        var (a, b) = sex == FormulaSex.Female ? (0.86, 1.67) : (0.64, 1.92);
+        var (a, b) = BanisterCoefficients(sex);
         double trimp = 0, duration = 0;
         foreach (var interval in intervals)
         {
@@ -149,8 +150,75 @@ public static class LoadFormulas
             duration += interval.Seconds;
         }
 
-        var reference = 60 * HeartRateReferenceIntensity * a * Math.Exp(b * HeartRateReferenceIntensity);
+        var reference = BanisterReference(a, b);
         return Result.Ok(new LoadValue(trimp / reference * 100, null, null, duration), method, anomalies.ToList());
+    }
+
+    /// <summary>
+    /// TSS pianificato di uno step a potenza COSTANTE (bici), stesso metodo di <see cref="PowerLoad"/> (<c>power-np-coggan</c>):
+    /// con potenza costante NP = potenza media, quindi TSS = durata_h * IF^2 * 100 (identico a
+    /// durata_s * NP * IF / (FTP * 3600) * 100). La potenza normalizzata non si ricava dai soli ingressi (manca la FTP) e resta
+    /// <c>null</c>. Durata non finita o non positiva, o fattore di intensita' non finito o non positivo: <c>invalid-input</c>.
+    /// </summary>
+    public static MetricResult<LoadValue> PlannedPowerLoad(double durationSeconds, double intensityFactor) =>
+        PlannedIntensityLoad(PowerMethod, durationSeconds, intensityFactor, exponent: 2);
+
+    /// <summary>
+    /// TSS pianificato di uno step a ritmo COSTANTE: corsa (<c>pace-run-rtss</c>, IF^2) o nuoto (<c>pace-swim-stss</c>, IF^3),
+    /// con IF = velocita' dello step / velocita' di soglia (o CSS), stessi esponenti di <see cref="RunLoad"/> e
+    /// <see cref="SwimLoad"/>. Altri sport: <c>unsupported-sport</c>; ingressi non validi: <c>invalid-input</c>.
+    /// </summary>
+    public static MetricResult<LoadValue> PlannedPaceLoad(FormulaSport sport, double durationSeconds, double intensityFactor) =>
+        sport switch
+        {
+            FormulaSport.Run => PlannedIntensityLoad(RunMethod, durationSeconds, intensityFactor, RunExponent),
+            FormulaSport.Swim => PlannedIntensityLoad(SwimMethod, durationSeconds, intensityFactor, SwimExponent),
+            _ => Result.Omitted<LoadValue>("load", OmissionReasons.UnsupportedSport),
+        };
+
+    /// <summary>
+    /// hrTSS pianificato di uno step a FC COSTANTE: stessi coefficienti per sesso, normalizzazione e metodi di
+    /// <see cref="HeartRateLoad"/>. <paramref name="heartRate"/> e' la FC dello step (per un intervallo o una zona, il punto
+    /// medio scelto dal chiamante: stima piu' grossolana del dato reale); x = clamp((FC - riposo)/(max - riposo), 0, 1).
+    /// FC massima o a riposo assenti: <c>missing-threshold</c>; non valide: <c>invalid-threshold</c>; durata o FC non finite,
+    /// durata non positiva: <c>invalid-input</c>.
+    /// </summary>
+    public static MetricResult<LoadValue> PlannedHeartRateLoad(
+        double durationSeconds, double heartRate, double? maxHeartRate, double? restingHeartRate, FormulaSex? sex = null)
+    {
+        var method = HeartRateMethod(sex);
+        if (maxHeartRate is null || restingHeartRate is null)
+        {
+            return Result.Omitted<LoadValue>(method, OmissionReasons.MissingThreshold);
+        }
+
+        var max = maxHeartRate.Value;
+        var rest = restingHeartRate.Value;
+        if (!double.IsFinite(max) || !double.IsFinite(rest) || rest <= 0 || max <= rest)
+        {
+            return Result.Omitted<LoadValue>(method, OmissionReasons.InvalidThreshold);
+        }
+
+        if (!double.IsFinite(durationSeconds) || durationSeconds <= 0 || !double.IsFinite(heartRate))
+        {
+            return Result.Omitted<LoadValue>(method, OmissionReasons.InvalidInput);
+        }
+
+        var (a, b) = BanisterCoefficients(sex);
+        var x = Math.Clamp((heartRate - rest) / (max - rest), 0, 1);
+        var trimp = durationSeconds / 60 * x * a * Math.Exp(b * x);
+        return Result.Ok(new LoadValue(trimp / BanisterReference(a, b) * 100, null, null, durationSeconds), method);
+    }
+
+    private static MetricResult<LoadValue> PlannedIntensityLoad(string method, double durationSeconds, double intensityFactor, int exponent)
+    {
+        if (!double.IsFinite(durationSeconds) || durationSeconds <= 0 || !double.IsFinite(intensityFactor) || intensityFactor <= 0)
+        {
+            return Result.Omitted<LoadValue>(method, OmissionReasons.InvalidInput);
+        }
+
+        var tss = durationSeconds / 3600 * Math.Pow(intensityFactor, exponent) * 100;
+        return Result.Ok(new LoadValue(tss, intensityFactor, null, durationSeconds), method);
     }
 
     /// <summary>
@@ -232,6 +300,21 @@ public static class LoadFormulas
         var tss = duration / 3600 * Math.Pow(intensity, exponent) * 100;
         return Result.Ok(new LoadValue(tss, intensity, null, duration), method, anomalies.ToList());
     }
+
+    private static string HeartRateMethod(FormulaSex? sex) => sex switch
+    {
+        FormulaSex.Male => "hr-banister-trimp-male",
+        FormulaSex.Female => "hr-banister-trimp-female",
+        _ => "hr-banister-trimp",
+    };
+
+    /// <summary>Coefficienti (a, b) del TRIMP di Banister: donne 0,86 e 1,67; uomini (e sesso non indicato) 0,64 e 1,92.</summary>
+    private static (double A, double B) BanisterCoefficients(FormulaSex? sex) =>
+        sex == FormulaSex.Female ? (0.86, 1.67) : (0.64, 1.92);
+
+    /// <summary>TRIMP di un'ora alla riserva di riferimento (<see cref="HeartRateReferenceIntensity"/>): vale hrTSS 100.</summary>
+    private static double BanisterReference(double a, double b) =>
+        60 * HeartRateReferenceIntensity * a * Math.Exp(b * HeartRateReferenceIntensity);
 
     private static string? ThresholdReason(double? value) =>
         value is null ? OmissionReasons.MissingThreshold : double.IsFinite(value.Value) && value.Value > 0 ? null : OmissionReasons.InvalidThreshold;
