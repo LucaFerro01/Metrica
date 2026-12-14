@@ -394,7 +394,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T11: `analytics`: lettura batch del TSS svolto per attività
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-028 (abilitante), DEC-011
 **Depends on:** none
 **Tier:** strong — modifica additiva al contratto pubblico di un servizio esistente, con controllo di proprietà

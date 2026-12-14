@@ -9,7 +9,7 @@ namespace Metrica.Analytics;
 
 /// <summary>
 /// API di lettura dei risultati (REQ-011..REQ-018, REQ-023; dietro al gateway <c>/api/analytics</c>, percorsi senza prefisso):
-/// <c>GET /activities/{activityId}/metrics</c> (<c>GetActivityMetrics</c>), <c>GET /load</c> (<c>GetLoad</c>), <c>GET /summaries</c>
+/// <c>GET /activities/{activityId}/metrics</c> (<c>GetActivityMetrics</c>), <c>GET /activities/load</c> (<c>GetActivityLoadBatch</c>), <c>GET /load</c> (<c>GetLoad</c>), <c>GET /summaries</c>
 /// (<c>GetSummaries</c>), <c>GET /records</c> (<c>GetRecords</c>), <c>GET /estimates</c> (<c>GetEstimates</c>) e <c>GET /compare</c>
 /// (<c>GetComparison</c>). Identita' ed errori come in <see cref="ProfileEndpoints"/>: l'utente viene SOLO dal token, un'attivita' di un altro
 /// utente da' lo stesso 404 di una sconosciuta, mai testo libero o valori nei messaggi.
@@ -25,6 +25,7 @@ namespace Metrica.Analytics;
 public static class ReadEndpoints
 {
     public const string GetActivityMetricsOperation = "GetActivityMetrics";
+    public const string GetActivityLoadBatchOperation = "GetActivityLoadBatch";
     public const string GetLoadOperation = "GetLoad";
     public const string GetSummariesOperation = "GetSummaries";
     public const string GetRecordsOperation = "GetRecords";
@@ -47,6 +48,22 @@ public static class ReadEndpoints
             .Produces<ActivityMetricsResponse>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // `/activities/load` (2 segmenti, letterale) non si sovrappone a `/activities/{activityId:guid}/metrics` (3 segmenti).
+        routes.MapGet("/activities/load", GetActivityLoadBatchAsync)
+            .RequireAuthorization()
+            .WithName(GetActivityLoadBatchOperation)
+            .WithTags("Metrics")
+            .WithSummary("Carico (TSS) svolto di piu' attivita' in una sola richiesta.")
+            .WithDescription(
+                "ids: da 1 a 100 identificativi di attivita' (GUID nel formato canonico con trattini) separati da virgola, senza spazi ne' elementi vuoti, parametro indicato una sola volta. "
+                + "Restituisce un array di {activityId, tss, method} (stesso valore e stesso metodo di 'load' in GET /activities/{activityId}/metrics) solo per le attivita' dell'utente che hanno un carico calcolato: "
+                + "quelle sconosciute, di altri utenti o senza carico sono omesse (la risposta non distingue i casi). I doppioni sono restituiti una volta; l'ordine e' quello della prima comparsa in ids. "
+                + "400: ids assente, ripetuto, vuoto, con piu' di 100 elementi, con un elemento vuoto o non valido (invalid-query).")
+            .Produces<IReadOnlyList<ActivityLoadBatchEntry>>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status500InternalServerError);
 
         routes.MapGet("/load", GetLoadAsync)
             .RequireAuthorization()
@@ -132,6 +149,27 @@ public static class ReadEndpoints
         }
 
         return await service.GetMetricsAsync(userId, activityId, ct) is { } metrics ? TypedResults.Ok(metrics) : ApiProblems.ActivityNotFound();
+    }
+
+    // Il parametro e' dichiarato (stringa) per il documento OpenAPI; si legge da request per distinguere assente, vuoto e ripetuto.
+    private static async Task<IResult> GetActivityLoadBatchAsync(
+        ClaimsPrincipal user,
+        [FromQuery(Name = "ids")] string? idsText,
+        HttpRequest request,
+        [FromServices] ActivityReadService service,
+        CancellationToken ct)
+    {
+        if (!ApiUser.TryGetUserId(user, out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        if (!ReadQuery.TryRequiredGuidList(request, "ids", ReadQuery.MaxLoadIds, out var ids))
+        {
+            return ApiProblems.InvalidQueryList("ids", ReadQuery.MaxLoadIds);
+        }
+
+        return TypedResults.Ok(await service.GetLoadBatchAsync(userId, ids, ct));
     }
 
     // I parametri sono dichiarati (stringhe) per il documento OpenAPI; si leggono da request per distinguere assente, vuoto e ripetuto.

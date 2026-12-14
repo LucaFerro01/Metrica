@@ -97,6 +97,17 @@ internal static class ApiProblems
             statusCode: StatusCodes.Status400BadRequest,
             detail: $"Il parametro '{parameter}' deve essere uno tra: {allowed}; indicato una sola volta.");
 
+    /// <summary>
+    /// 400 per un parametro di query che e' un elenco di GUID (<c>ids</c>): il <c>detail</c> dice il formato e il massimo, mai il valore
+    /// ricevuto ne' quale elemento e' errato.
+    /// </summary>
+    public static IResult InvalidQueryList(string parameter, int max) =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.InvalidQuery),
+            title: "Parametro non valido",
+            statusCode: StatusCodes.Status400BadRequest,
+            detail: $"Il parametro '{parameter}' deve contenere da 1 a {max} identificativi (GUID nel formato canonico) separati da virgola, senza spazi ne' elementi vuoti, indicato una sola volta.");
+
     public static IResult ActivityNotFound() =>
         Results.Problem(
             type: TypeOf(ApiErrorCodes.ActivityNotFound),

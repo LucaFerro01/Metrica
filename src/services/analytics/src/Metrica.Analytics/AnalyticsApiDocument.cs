@@ -8,7 +8,7 @@ namespace Metrica.Analytics;
 /// <summary>
 /// Completa il documento OpenAPI per il client generato: le date dei parametri di query (<c>on</c>, <c>from</c>, <c>to</c>, <c>aFrom</c>, ...:
 /// gli handler le leggono come testo per rispondere con i propri errori) con il formato <c>date</c> e l'obbligatorieta' dove la richiesta la esige,
-/// le enumerazioni di <c>period</c> e <c>sport</c>, l'elenco delle metriche nel parametro di percorso <c>metric</c> e il tipo del campo
+/// le enumerazioni di <c>period</c> e <c>sport</c>, l'elenco <c>ids</c> (testo obbligatorio) del carico di piu' attivita', l'elenco delle metriche nel parametro di percorso <c>metric</c> e il tipo del campo
 /// <c>value</c> della richiesta di scrittura del profilo (numero o stringa) e dei valori della spiegazione di una proposta (numero o stringa). Nessun esempio: il documento descrive la forma, mai dati del profilo.
 /// </summary>
 public static class AnalyticsApiDocument
@@ -84,6 +84,12 @@ public static class AnalyticsApiDocument
                 {
                     parameter.Schema = EnumSchema(ReadQuery.Sports);
                     parameter.Required = false;
+                }
+                else if (parameter.Name == "ids" && name == ReadEndpoints.GetActivityLoadBatchOperation)
+                {
+                    parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.String };
+                    parameter.Required = true;
+                    parameter.Description = "Da 1 a 100 identificativi di attivita' (GUID canonici) separati da virgola, senza spazi.";
                 }
                 else if (parameter.Name == "metric" && MetricOperations.Contains(name))
                 {

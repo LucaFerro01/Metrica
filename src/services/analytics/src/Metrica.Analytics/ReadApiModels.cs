@@ -14,6 +14,12 @@ namespace Metrica.Analytics;
 /// <param name="Method">Metodo della formula (<c>power-np-coggan</c>, <c>pace-run-rtss</c>, <c>pace-swim-stss</c>, <c>hr-banister-trimp</c> e varianti per sesso).</param>
 public sealed record ActivityLoadEntry(double Tss, string Method);
 
+/// <summary>Voce di <c>GET /activities/load</c>: il carico (TSS) svolto di un'attivita' dell'utente e il metodo con cui e' stato calcolato.</summary>
+/// <param name="ActivityId">Identificativo dell'attivita' in <c>activities</c> (quello della richiesta, in forma canonica minuscola).</param>
+/// <param name="Tss">Carico di allenamento (TSS), lo stesso valore di <c>load.tss</c> in <c>GET /activities/{activityId}/metrics</c>.</param>
+/// <param name="Method">Metodo della formula, lo stesso di <c>load.method</c> (<c>power-np-coggan</c>, <c>pace-run-rtss</c>, <c>hr-banister-trimp-male</c>, ...).</param>
+public sealed record ActivityLoadBatchEntry(Guid ActivityId, double Tss, string Method);
+
 /// <summary>Tempo nelle zone di una metrica per l'attivita'.</summary>
 /// <param name="Metric">Metrica: <c>hr|power|run_pace|swim_pace</c>.</param>
 /// <param name="Unit">Unita' dei limiti: <c>bpm</c>, <c>W</c> oppure <c>m/s</c> per i ritmi (che si calcolano sulla velocita').</param>
