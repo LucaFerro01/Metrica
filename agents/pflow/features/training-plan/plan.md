@@ -211,7 +211,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T05: Core: risoluzione dei target e totali pianificati
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-003, REQ-004, REQ-005, REQ-006, REQ-007, AC-001, AC-002, AC-003, AC-005
 **Depends on:** T01, T04
 **Tier:** standard — logica pura con interfacce note (zone e soglie come dati in ingresso)
