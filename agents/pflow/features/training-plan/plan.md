@@ -240,7 +240,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T06: Core: matching, punteggio e stati dell'abbinamento
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-023, REQ-024, REQ-025, REQ-026, REQ-027, AC-013, AC-014, AC-015, AC-016, AC-017 (parte logica)
 **Depends on:** T04
 **Tier:** standard — logica pura con regole di DEC-013
