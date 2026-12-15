@@ -36,7 +36,7 @@ public static class ValidationErrorTypes
 /// <summary>Validatore del modello degli step (REQ-008): totale, raccoglie tutti gli errori senza lanciare eccezioni.</summary>
 public static class WorkoutValidator
 {
-    /// <summary>Valida il documento e, se indicato, il nome del template (1–120 caratteri dopo il trim; la descrizione e' del chiamante).</summary>
+    /// <summary>Valida il documento e, se indicato, il nome del template (1–120 caratteri dopo il trim; la descrizione e' del chiamante). Le etichette con NUL o surrogate non accoppiate sono <c>invalid-type</c>.</summary>
     public static IReadOnlyList<ValidationError> Validate(WorkoutDocument document, string? name = null)
     {
         var run = new Run();
@@ -50,6 +50,10 @@ public static class WorkoutValidator
             else if (trimmed.Length > WorkoutLimits.MaxNameLength)
             {
                 run.Add("name", ValidationErrorTypes.OutOfRange);
+            }
+            else if (TextRules.HasInvalidCharacters(trimmed))
+            {
+                run.Add("name", ValidationErrorTypes.InvalidType);
             }
         }
 
@@ -216,6 +220,10 @@ public static class WorkoutValidator
             if (step.Label is { Length: > WorkoutLimits.MaxLabelLength })
             {
                 Add(path + ".label", ValidationErrorTypes.OutOfRange);
+            }
+            else if (TextRules.HasInvalidCharacters(step.Label))
+            {
+                Add(path + ".label", ValidationErrorTypes.InvalidType);   // NUL o surrogata non accoppiata (TextRules)
             }
         }
 

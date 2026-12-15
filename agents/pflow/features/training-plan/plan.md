@@ -449,7 +449,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T13: Host: API dei template
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-001…REQ-008, REQ-039, REQ-042, REQ-043, AC-001, AC-002, AC-003, AC-004, AC-005 (parte), AC-022 (parte), AC-023 (parte)
 **Depends on:** T05, T10, T12
 **Tier:** strong — contratto API pubblico con isolamento per utente, concorrenza e limiti

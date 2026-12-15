@@ -25,6 +25,25 @@ public static class ApiErrorCodes
     public const string InvalidBody = "invalid-body";
     public const string InvalidQuery = "invalid-query";
     public const string InternalError = "internal-error";
+
+    // Template.
+    public const string TemplateNotFound = "template-not-found";
+    public const string VersionConflict = "version-conflict";
+    public const string PreconditionRequired = "precondition-required";
+    public const string InvalidIfMatch = "invalid-if-match";
+    public const string LimitExceeded = "limit-exceeded";
+    public const string StoredDocumentInvalid = "stored-document-invalid";
+
+    // Codici dei campi (come in analytics; i codici del documento vengono dal Core).
+    public const string Required = "required";
+    public const string InvalidType = "invalid-type";
+    public const string OutOfRange = "out-of-range";
+    public const string UnknownValue = "unknown-value";
+    public const string UnknownField = "unknown-field";
+    public const string SportMismatch = "sport-mismatch";
+
+    /// <summary>Il documento non e' leggibile dal lettore stretto del Core (proprieta', discriminatori o enumerazioni sconosciuti, tipi errati).</summary>
+    public const string InvalidDocument = "invalid-document";
 }
 
 /// <summary>Risposte di errore dell'API: <c>type</c> e <c>title</c> stabili, <c>detail</c> fisso, mai un valore del piano o un identificativo.</summary>
@@ -53,4 +72,57 @@ internal static class ApiProblems
             title: "Corpo non valido",
             statusCode: StatusCodes.Status400BadRequest,
             detail: "Il corpo deve essere un oggetto JSON di dimensione contenuta.");
+
+    /// <summary>400 per un parametro di query enumerato: il <c>detail</c> elenca i valori ammessi, mai quello ricevuto.</summary>
+    public static IResult InvalidQuery(string parameter, string allowed) =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.InvalidQuery),
+            title: "Parametro non valido",
+            statusCode: StatusCodes.Status400BadRequest,
+            detail: $"Il parametro '{parameter}' deve essere uno tra: {allowed}; indicato una sola volta.");
+
+    /// <summary>404 identico per un template inesistente e per uno di un altro utente (REQ-039).</summary>
+    public static IResult TemplateNotFound() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.TemplateNotFound),
+            title: "Template non trovato",
+            statusCode: StatusCodes.Status404NotFound,
+            detail: "Il template richiesto non esiste.");
+
+    public static IResult PreconditionRequired() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.PreconditionRequired),
+            title: "Versione richiesta",
+            statusCode: StatusCodes.Status428PreconditionRequired,
+            detail: "La richiesta deve indicare la versione letta nell'intestazione If-Match (l'ETag ricevuto).");
+
+    public static IResult InvalidIfMatch() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.InvalidIfMatch),
+            title: "If-Match non valido",
+            statusCode: StatusCodes.Status400BadRequest,
+            detail: "If-Match deve contenere un solo ETag forte tra virgolette, come quello ricevuto (ad esempio \"3\"); '*' non è accettato.");
+
+    public static IResult VersionConflict() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.VersionConflict),
+            title: "Versione superata",
+            statusCode: StatusCodes.Status409Conflict,
+            detail: "Il template è cambiato dopo l'ultima lettura: rileggilo e riprova.");
+
+    /// <summary>409: l'utente ha raggiunto il tetto di template (testo fisso: non dice quanti ne ha).</summary>
+    public static IResult LimitExceeded() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.LimitExceeded),
+            title: "Troppi template",
+            statusCode: StatusCodes.Status409Conflict,
+            detail: "Hai già il numero massimo di template: cancellane qualcuno prima di crearne altri.");
+
+    /// <summary>500: un documento salvato non e' leggibile dal Core. Testo fisso, nessun dato del documento.</summary>
+    public static IResult StoredDocumentInvalid() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.StoredDocumentInvalid),
+            title: "Dati salvati non utilizzabili",
+            statusCode: StatusCodes.Status500InternalServerError,
+            detail: "Il documento salvato non è utilizzabile.");
 }

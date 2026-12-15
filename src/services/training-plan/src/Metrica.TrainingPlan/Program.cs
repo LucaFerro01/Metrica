@@ -37,6 +37,8 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 // Client di analytics (DEC-001): inoltra il token dell'utente della richiesta in corso, un solo tentativo, mai eccezioni.
 builder.Services.AddAnalyticsClient(builder.Configuration);
 
+builder.Services.AddScoped<TemplateService>();
+
 builder.Services.AddOpenApi(options => options.AddTrainingPlanApiDocument());
 
 var app = builder.Build();
@@ -54,6 +56,8 @@ if (app.Environment.IsDevelopment())
 app.UseMiddleware<UnhandledErrorMiddleware>();
 
 app.MapServiceDefaults();
+
+app.MapTemplateEndpoints();
 
 // Il fallback autenticato rende il confine di sicurezza esplicito: senza token valido per l'audience metrica-training-plan ogni percorso
 // e' 401 (e non rivela quali esistano), con un token valido e' 404, anche per un metodo HTTP sbagliato su un percorso esistente (non 405).
