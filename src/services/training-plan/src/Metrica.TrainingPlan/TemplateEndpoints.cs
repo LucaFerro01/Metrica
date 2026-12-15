@@ -1,11 +1,8 @@
-using System.Globalization;
 using System.Security.Claims;
-using System.Text.RegularExpressions;
 using Metrica.TrainingPlan.Core;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Net.Http.Headers;
 
 namespace Metrica.TrainingPlan;
 
@@ -35,10 +32,6 @@ public static partial class TemplateEndpoints
     public const string DeleteOperation = "DeleteTemplate";
 
     private const string Json = "application/json";
-
-    /// <summary>ETag forte: un intero positivo senza zeri iniziali tra virgolette.</summary>
-    [GeneratedRegex("^\"([1-9][0-9]{0,9})\"$")]
-    private static partial Regex StrongETag();
 
     public static IEndpointRouteBuilder MapTemplateEndpoints(this IEndpointRouteBuilder routes)
     {
@@ -123,31 +116,6 @@ public static partial class TemplateEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         return routes;
-    }
-
-    private static string ETagOf(int version) => "\"" + version.ToString(CultureInfo.InvariantCulture) + "\"";
-
-    private static void SetETag(HttpContext context, int version) => context.Response.Headers.ETag = ETagOf(version);
-
-    /// <summary>Esito della lettura di <c>If-Match</c>: versione attesa, oppure la risposta di errore da restituire.</summary>
-    private static bool TryReadIfMatch(HttpRequest request, out int version, out IResult? error)
-    {
-        version = 0;
-        error = null;
-        if (!request.Headers.TryGetValue(HeaderNames.IfMatch, out var values) || values.Count == 0)
-        {
-            error = ApiProblems.PreconditionRequired();
-            return false;
-        }
-
-        var match = values.Count == 1 ? StrongETag().Match(values[0] ?? string.Empty) : null;
-        if (match is not { Success: true } || !int.TryParse(match.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out version))
-        {
-            error = ApiProblems.InvalidIfMatch();
-            return false;
-        }
-
-        return true;
     }
 
     private static TemplateResponse ToResponse(WorkoutTemplate template, WorkoutDocument document) => new(
@@ -237,7 +205,7 @@ public static partial class TemplateEndpoints
             return ApiProblems.LimitExceeded();
         }
 
-        SetETag(context, template.Version);
+        ApiETag.Set(context, template.Version);
         return Results.Created($"/templates/{template.Id}", ToResponse(template, parsed.Document));
     }
 
@@ -277,7 +245,7 @@ public static partial class TemplateEndpoints
             zones.IsAvailable ? zones.Value! : AthleteZones.Empty,
             out var resolved);
 
-        SetETag(context, template.Version);
+        ApiETag.Set(context, template.Version);
         return TypedResults.Ok(new TemplateDetailResponse(
             template.Id,
             template.Name,
@@ -300,7 +268,7 @@ public static partial class TemplateEndpoints
             return Results.Unauthorized();
         }
 
-        if (!TryReadIfMatch(context.Request, out var expected, out var ifMatchError))
+        if (!ApiETag.TryReadIfMatch(context.Request, out var expected, out var ifMatchError))
         {
             return ifMatchError!;
         }
@@ -323,7 +291,7 @@ public static partial class TemplateEndpoints
             case WriteStatus.Conflict:
                 return ApiProblems.VersionConflict();
             default:
-                SetETag(context, template!.Version);
+                ApiETag.Set(context, template!.Version);
                 return TypedResults.Ok(ToResponse(template, parsed.Document));
         }
     }
@@ -336,7 +304,7 @@ public static partial class TemplateEndpoints
             return Results.Unauthorized();
         }
 
-        if (!TryReadIfMatch(context.Request, out var expected, out var ifMatchError))
+        if (!ApiETag.TryReadIfMatch(context.Request, out var expected, out var ifMatchError))
         {
             return ifMatchError!;
         }

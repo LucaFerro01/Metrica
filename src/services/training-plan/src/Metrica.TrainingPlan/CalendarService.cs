@@ -1,0 +1,357 @@
+using System.Linq.Expressions;
+using Metrica.TrainingPlan.Core;
+using Microsoft.EntityFrameworkCore;
+
+namespace Metrica.TrainingPlan;
+
+/// <summary>Che cosa e' cambiato in una voce: serve al punto di estensione <c>OnEntriesChangedAsync</c> (T16: ricalcolo del matching).</summary>
+internal enum CalendarChangeKind
+{
+    Created,
+    Edited,
+    Moved,
+    Deleted,
+}
+
+/// <summary>
+/// Una modifica gia' scritta (nella transazione in corso) su una voce: la voce, il suo giorno e il suo sport PRIMA della modifica (per
+/// <see cref="CalendarChangeKind.Created"/> non ci sono: <c>null</c>).
+/// </summary>
+internal sealed record CalendarChange(CalendarChangeKind Kind, CalendarEntry Entry, DateOnly? PreviousDay, string? PreviousSport);
+
+/// <summary>Esito di una scrittura sul calendario.</summary>
+internal enum CalendarWriteStatus
+{
+    Done,
+    NotFound,
+    Conflict,
+    TemplateNotFound,
+    LimitExceeded,
+    StoredDocumentInvalid,
+}
+
+/// <summary>Esito con la voce scritta (tracciata dal contesto, con la versione finale) e il suo documento letto dal Core.</summary>
+internal sealed record CalendarWriteResult(CalendarWriteStatus Status, CalendarEntry? Entry = null, WorkoutDocument? Document = null)
+{
+    public static CalendarWriteResult Of(CalendarWriteStatus status) => new(status);
+}
+
+/// <summary>Voce letta con il suo abbinamento in vigore (<c>automatic</c> o <c>manual</c>), se c'e'.</summary>
+internal sealed record CalendarEntryRow(CalendarEntry Entry, string? MatchState, double? MatchScore, Guid? MatchActivityId);
+
+/// <summary>
+/// Il PUNTO UNICO delle modifiche alle voci del calendario (REQ-009, REQ-010, REQ-039, REQ-042, REQ-043): creazione (da template o nuova),
+/// sostituzione, spostamento, copia e cancellazione. Ogni query passa da <see cref="UserScope.ForUser"/>: una voce di un altro utente e'
+/// indistinguibile da una inesistente. Nessun dato di una voce nei log.
+/// </summary>
+/// <remarks>
+/// <para><b>Concorrenza.</b> Come per i template: la versione attesa (<c>If-Match</c>) diventa il valore ORIGINALE del token di concorrenza e il
+/// <see cref="TrainingPlanDbContext"/> la incrementa. Ogni scrittura e' UNA transazione (<c>InTransactionAsync</c>): modifica, punto di estensione,
+/// commit. Il limite di voci si verifica sotto un blocco consultivo per utente.</para>
+/// <para><b>Punto di estensione per T16.</b> Dopo il primo <c>SaveChanges</c> e prima del commit, ogni scrittura chiama
+/// <c>OnEntriesChangedAsync</c> con l'elenco delle modifiche, nella STESSA transazione e con lo stesso contesto: li' T16 chiama
+/// <c>MatchingService</c> (creazione, spostamento, modifica, cancellazione) e T15 puo' passare piu' voci generate da un piano. Le modifiche
+/// che il punto di estensione fa alle entita' tracciate (per esempio la <c>version</c> della voce a ogni cambio di abbinamento, DEC-020) sono
+/// salvate dal <c>SaveChanges</c> successivo, e la risposta riporta la versione FINALE della voce.</para>
+/// <para><b>Regola di <c>edited_by_user</c>.</b> La creazione e la copia sono dell'atleta ma non sono una modifica: <c>false</c>. Ogni
+/// sostituzione e ogni spostamento (anche di una voce generata da un piano) lo pongono a <c>true</c>, cosi' "riapplica il piano" (T15) conserva le
+/// voci modificate a mano.</para>
+/// </remarks>
+internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clock)
+{
+    /// <summary>Voci di calendario per utente (REQ-042).</summary>
+    public const int MaxEntriesPerUser = 5000;
+
+    /// <summary>Giorni massimi (con gli estremi) di un intervallo di lettura (REQ-011).</summary>
+    public const int MaxRangeDays = 366;
+
+    /// <summary>Primo e ultimo giorno ammessi per una voce (UTC).</summary>
+    public static readonly DateOnly MinDay = new(2000, 1, 1);
+
+    public static readonly DateOnly MaxDay = new(2100, 12, 31);
+
+    private const string ActiveAutomatic = "automatic";
+    private const string ActiveManual = "manual";
+
+    /// <summary>Ora corrente al microsecondo (la precisione di <c>timestamptz</c>): la risposta di scrittura coincide con la lettura successiva.</summary>
+    private DateTimeOffset Now()
+    {
+        var now = clock.GetUtcNow();
+        return now.AddTicks(-(now.Ticks % 10));
+    }
+
+    /// <summary>Oggi (UTC) secondo l'orologio del servizio.</summary>
+    public DateOnly Today() => DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
+
+    // ---------- letture ----------
+
+    /// <summary>
+    /// Le voci dell'intervallo (estremi inclusi) con l'abbinamento in vigore, in UNA query: giorno, poi creazione, poi id. Solo gli abbinamenti
+    /// <c>automatic</c> e <c>manual</c> contano; uno <c>dissolved</c> e' ignorato (un indice unico garantisce al piu' uno in vigore per voce).
+    /// </summary>
+    public async Task<IReadOnlyList<CalendarEntryRow>> ListAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct) =>
+        await Rows(userId, e => e.Day >= from && e.Day <= to).ToListAsync(ct);
+
+    public Task<CalendarEntryRow?> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
+        Rows(userId, e => e.Id == id).SingleOrDefaultAsync(ct);
+
+    private IQueryable<CalendarEntryRow> Rows(Guid userId, Expression<Func<CalendarEntry, bool>> filter) =>
+        // L'abbinamento in vigore (al massimo uno per voce: indice unico parziale) e il fatto dell'attivita' (la FK ne garantisce l'esistenza)
+        // sono una sottoquery correlata: una sola istruzione SQL per tutte le voci, mai una per voce.
+        from e in db.CalendarEntries.AsNoTracking().ForUser(userId).Where(filter)
+        orderby e.Day, e.CreatedAt, e.Id
+        let a = (from m in db.Matches.AsNoTracking().ForUser(userId)
+                 where m.CalendarEntryId == e.Id && (m.State == ActiveAutomatic || m.State == ActiveManual)
+                 join f in db.ActivityFacts.AsNoTracking().ForUser(userId) on m.ActivityFactId equals f.Id
+                 select new { m.State, m.Score, f.ActivityId }).FirstOrDefault()
+        select new CalendarEntryRow(e, a == null ? null : a.State, a == null ? null : a.Score, a == null ? (Guid?)null : a.ActivityId);
+
+    /// <summary>Legge il documento di una voce con il lettore STRETTO del Core; <c>null</c> se non e' leggibile o non coincide con le colonne.</summary>
+    public static WorkoutDocument? ReadDocument(CalendarEntry entry) => TemplateService.ReadDocument(entry.Document, entry.SchemaVersion, entry.Sport);
+
+    // ---------- scritture ----------
+
+    /// <summary>Crea una voce da un template (copia del documento) o da un documento nuovo; <see cref="CalendarWriteStatus.TemplateNotFound"/> o <see cref="CalendarWriteStatus.LimitExceeded"/> se non si puo'.</summary>
+    public Task<CalendarWriteResult> CreateAsync(Guid userId, ParsedEntryCreate parsed, CancellationToken ct) =>
+        InTransactionAsync(async () =>
+        {
+            string title, sport, documentJson;
+            WorkoutDocument document;
+            if (parsed.TemplateId is { } templateId)
+            {
+                var template = await db.WorkoutTemplates.AsNoTracking().ForUser(userId).SingleOrDefaultAsync(t => t.Id == templateId, ct);
+                if (template is null)
+                {
+                    return CalendarWriteResult.Of(CalendarWriteStatus.TemplateNotFound);
+                }
+
+                if (TemplateService.ReadDocument(template) is not { } read)
+                {
+                    return CalendarWriteResult.Of(CalendarWriteStatus.StoredDocumentInvalid);
+                }
+
+                document = read;
+                documentJson = WorkoutDocumentJson.Serialize(read);
+                title = parsed.Title ?? template.Name;
+                sport = template.Sport;
+            }
+            else
+            {
+                var created = parsed.New!;
+                (title, sport, document, documentJson) = (created.Title, created.Sport, created.Document, created.DocumentJson);
+            }
+
+            return await AddEntryAsync(userId, parsed.Day, title, sport, document, documentJson, ct);
+        }, ct);
+
+    /// <summary>Sostituzione di titolo, sport e documento se la versione e' quella attesa; pone <c>edited_by_user</c>.</summary>
+    public Task<CalendarWriteResult> ReplaceAsync(Guid userId, Guid id, int expectedVersion, ParsedEntryReplace parsed, CancellationToken ct) =>
+        InTransactionAsync(async () =>
+        {
+            var entry = await db.CalendarEntries.ForUser(userId).SingleOrDefaultAsync(e => e.Id == id, ct);
+            if (entry is null)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.NotFound);
+            }
+
+            if (entry.Version != expectedVersion)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.Conflict);
+            }
+
+            var change = new CalendarChange(CalendarChangeKind.Edited, entry, entry.Day, entry.Sport);
+            entry.Title = parsed.Title;
+            entry.Sport = parsed.Sport;
+            entry.Document = parsed.DocumentJson;
+            entry.SchemaVersion = parsed.Document.SchemaVersion;
+            entry.EditedByUser = true;
+            MarkModified(entry, expectedVersion);
+
+            return await SaveModifiedAsync(entry, change, parsed.Document, ct);
+        }, ct);
+
+    /// <summary>
+    /// Sposta la voce al giorno indicato (pone <c>edited_by_user</c>). Lo stesso giorno e' un successo idempotente: nessuna scrittura, la versione non
+    /// cambia (la precondizione <c>If-Match</c> vale comunque).
+    /// </summary>
+    public Task<CalendarWriteResult> MoveAsync(Guid userId, Guid id, int expectedVersion, DateOnly day, CancellationToken ct) =>
+        InTransactionAsync(async () =>
+        {
+            var entry = await db.CalendarEntries.ForUser(userId).SingleOrDefaultAsync(e => e.Id == id, ct);
+            if (entry is null)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.NotFound);
+            }
+
+            if (entry.Version != expectedVersion)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.Conflict);
+            }
+
+            if (ReadDocument(entry) is not { } document)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.StoredDocumentInvalid);
+            }
+
+            if (entry.Day == day)
+            {
+                return new CalendarWriteResult(CalendarWriteStatus.Done, entry, document);
+            }
+
+            var change = new CalendarChange(CalendarChangeKind.Moved, entry, entry.Day, entry.Sport);
+            entry.Day = day;
+            entry.EditedByUser = true;
+            MarkModified(entry, expectedVersion);
+
+            return await SaveModifiedAsync(entry, change, document, ct);
+        }, ct);
+
+    /// <summary>
+    /// Copia la voce (richiede la versione letta della sorgente) in una NUOVA voce al giorno indicato: snapshot del documento, versione 1,
+    /// <c>edited_by_user</c> falso, nessun piano e nessun abbinamento; conta per il limite. La sorgente non cambia.
+    /// </summary>
+    public Task<CalendarWriteResult> CopyAsync(Guid userId, Guid id, int expectedVersion, DateOnly day, CancellationToken ct) =>
+        InTransactionAsync(async () =>
+        {
+            var source = await db.CalendarEntries.AsNoTracking().ForUser(userId).SingleOrDefaultAsync(e => e.Id == id, ct);
+            if (source is null)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.NotFound);
+            }
+
+            if (source.Version != expectedVersion)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.Conflict);
+            }
+
+            if (ReadDocument(source) is not { } document)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.StoredDocumentInvalid);
+            }
+
+            return await AddEntryAsync(userId, day, source.Title, source.Sport, document, WorkoutDocumentJson.Serialize(document), ct);
+        }, ct);
+
+    /// <summary>Cancella la voce se la versione e' quella attesa; gli abbinamenti seguono (FK a cascata), i fatti delle attivita' restano.</summary>
+    public Task<CalendarWriteResult> DeleteAsync(Guid userId, Guid id, int expectedVersion, CancellationToken ct) =>
+        InTransactionAsync(async () =>
+        {
+            var entry = await db.CalendarEntries.ForUser(userId).SingleOrDefaultAsync(e => e.Id == id, ct);
+            if (entry is null)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.NotFound);
+            }
+
+            if (entry.Version != expectedVersion)
+            {
+                return CalendarWriteResult.Of(CalendarWriteStatus.Conflict);
+            }
+
+            var change = new CalendarChange(CalendarChangeKind.Deleted, entry, entry.Day, entry.Sport);
+            db.Entry(entry).Property(e => e.Version).OriginalValue = expectedVersion;
+            db.CalendarEntries.Remove(entry);
+            try
+            {
+                await SaveAsync([change], ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                // Modificata o cancellata da un'altra richiesta nel frattempo: se la riga non c'e' piu' e' come una voce inesistente.
+                db.ChangeTracker.Clear();
+                return CalendarWriteResult.Of(
+                    await db.CalendarEntries.AsNoTracking().ForUser(userId).AnyAsync(e => e.Id == id, ct)
+                        ? CalendarWriteStatus.Conflict
+                        : CalendarWriteStatus.NotFound);
+            }
+
+            return CalendarWriteResult.Of(CalendarWriteStatus.Done);
+        }, ct);
+
+    // ---------- meccanismo comune ----------
+
+    /// <summary>Una scrittura = una transazione: confermata solo se l'esito e' <see cref="CalendarWriteStatus.Done"/>, altrimenti annullata.</summary>
+    private async Task<CalendarWriteResult> InTransactionAsync(Func<Task<CalendarWriteResult>> work, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var result = await work();
+        if (result.Status == CalendarWriteStatus.Done)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Aggiunge una nuova voce (creazione e copia) sotto il blocco per utente: conteggio e inserimento non si separano, due richieste insieme
+    /// non superano il tetto. Chiamato DENTRO la transazione.
+    /// </summary>
+    private async Task<CalendarWriteResult> AddEntryAsync(
+        Guid userId, DateOnly day, string title, string sport, WorkoutDocument document, string documentJson, CancellationToken ct)
+    {
+        var lockKey = "training_plan:calendar:" + userId.ToString("N");
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
+
+        if (await db.CalendarEntries.ForUser(userId).CountAsync(ct) >= MaxEntriesPerUser)
+        {
+            return CalendarWriteResult.Of(CalendarWriteStatus.LimitExceeded);
+        }
+
+        var now = Now();
+        var entry = new CalendarEntry
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Day = day,
+            Sport = sport,
+            Title = title,
+            Document = documentJson,
+            SchemaVersion = document.SchemaVersion,
+            EditedByUser = false,
+            Version = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.CalendarEntries.Add(entry);
+        await SaveAsync([new CalendarChange(CalendarChangeKind.Created, entry, null, null)], ct);
+        return new CalendarWriteResult(CalendarWriteStatus.Done, entry, document);
+    }
+
+    /// <summary>Imposta <c>updated_at</c> e la versione attesa come valore originale (l'UPDATE la confronta); anche con contenuto identico la versione sale.</summary>
+    private void MarkModified(CalendarEntry entry, int expectedVersion)
+    {
+        entry.UpdatedAt = Now();
+        var tracked = db.Entry(entry);
+        tracked.Property(e => e.Version).OriginalValue = expectedVersion;
+        tracked.Property(e => e.UpdatedAt).IsModified = true;
+    }
+
+    private async Task<CalendarWriteResult> SaveModifiedAsync(CalendarEntry entry, CalendarChange change, WorkoutDocument document, CancellationToken ct)
+    {
+        try
+        {
+            await SaveAsync([change], ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return CalendarWriteResult.Of(CalendarWriteStatus.Conflict);   // una modifica concorrente ha vinto la corsa
+        }
+
+        return new CalendarWriteResult(CalendarWriteStatus.Done, entry, document);
+    }
+
+    /// <summary>Salva le modifiche, chiama il punto di estensione e salva quelle che il punto di estensione ha fatto (nessuna scrittura se non ce ne sono).</summary>
+    private async Task SaveAsync(IReadOnlyList<CalendarChange> changes, CancellationToken ct)
+    {
+        await db.SaveChangesAsync(ct);
+        await OnEntriesChangedAsync(changes, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// PUNTO DI ESTENSIONE (T16): chiamato per ogni scrittura nella transazione in corso, DOPO che le modifiche sono scritte e PRIMA del commit.
+    /// Qui T16 ricalcola il matching (<c>MatchingService</c>) per i giorni e gli sport toccati (nuovi e, se cambiano, vecchi: <see cref="CalendarChange.PreviousDay"/>
+    /// e <see cref="CalendarChange.PreviousSport"/>). Per ora non fa nulla: la tabella <c>matches</c> la popola T16.
+    /// </summary>
+    private Task OnEntriesChangedAsync(IReadOnlyList<CalendarChange> changes, CancellationToken ct) => Task.CompletedTask;
+}

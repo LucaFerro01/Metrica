@@ -28,7 +28,7 @@ internal static class TemplateRequestParser
     {
         var list = new List<FieldError>();
         errors = list;
-        if (body.EnumerateObject().Any(p => !IsKnown(p)))
+        if (body.EnumerateObject().Any(p => !IsKnown(p, KnownProperties)))
         {
             list.Add(ApiProblems.Field("body", ApiErrorCodes.UnknownField));
         }
@@ -58,11 +58,11 @@ internal static class TemplateRequestParser
     }
 
     /// <summary>Proprieta' nota; un nome con un escape non UTF-16 valido (per cui <c>Name</c> lancia) e' sconosciuto.</summary>
-    private static bool IsKnown(JsonProperty property)
+    internal static bool IsKnown(JsonProperty property, string[] known)
     {
         try
         {
-            return KnownProperties.Contains(property.Name, StringComparer.Ordinal);
+            return known.Contains(property.Name, StringComparer.Ordinal);
         }
         catch (InvalidOperationException)
         {
@@ -84,7 +84,7 @@ internal static class TemplateRequestParser
     /// Il testo di una stringa JSON; <c>false</c> se non e' una stringa o se contiene un escape che non e' UTF-16 valido (surrogata isolata,
     /// per cui <c>GetString</c> lancia): in quel caso non e' un testo accettabile.
     /// </summary>
-    private static bool TryGetText(JsonElement element, out string text)
+    internal static bool TryGetText(JsonElement element, out string text)
     {
         text = string.Empty;
         if (element.ValueKind != JsonValueKind.String)
@@ -103,43 +103,44 @@ internal static class TemplateRequestParser
         }
     }
 
-    private static string? ParseName(JsonElement body, List<FieldError> errors)
+    /// <summary>Nome (o titolo, <paramref name="field"/>): 1-120 caratteri dopo il trim, senza NUL ne' surrogate isolate.</summary>
+    internal static string? ParseName(JsonElement body, List<FieldError> errors, string field = "name")
     {
-        if (!body.TryGetProperty("name", out var element) || element.ValueKind == JsonValueKind.Null)
+        if (!body.TryGetProperty(field, out var element) || element.ValueKind == JsonValueKind.Null)
         {
-            errors.Add(ApiProblems.Field("name", ApiErrorCodes.Required));
+            errors.Add(ApiProblems.Field(field, ApiErrorCodes.Required));
             return null;
         }
 
         if (!TryGetText(element, out var raw))
         {
-            errors.Add(ApiProblems.Field("name", ApiErrorCodes.InvalidType));
+            errors.Add(ApiProblems.Field(field, ApiErrorCodes.InvalidType));
             return null;
         }
 
         var name = raw.Trim();
         if (name.Length == 0)
         {
-            errors.Add(ApiProblems.Field("name", ApiErrorCodes.Required));
+            errors.Add(ApiProblems.Field(field, ApiErrorCodes.Required));
             return null;
         }
 
         if (name.Length > WorkoutLimits.MaxNameLength)
         {
-            errors.Add(ApiProblems.Field("name", ApiErrorCodes.OutOfRange));
+            errors.Add(ApiProblems.Field(field, ApiErrorCodes.OutOfRange));
             return null;
         }
 
         if (TextRules.HasInvalidCharacters(name))
         {
-            errors.Add(ApiProblems.Field("name", ApiErrorCodes.InvalidType));
+            errors.Add(ApiProblems.Field(field, ApiErrorCodes.InvalidType));
             return null;
         }
 
         return name;
     }
 
-    private static string? ParseSport(JsonElement body, List<FieldError> errors)
+    internal static string? ParseSport(JsonElement body, List<FieldError> errors)
     {
         if (!body.TryGetProperty("sport", out var element) || element.ValueKind == JsonValueKind.Null)
         {
@@ -191,7 +192,7 @@ internal static class TemplateRequestParser
         return (description.Length == 0 ? null : description, true);
     }
 
-    private static (WorkoutDocument? Document, string? Json) ParseDocument(JsonElement body, List<FieldError> errors)
+    internal static (WorkoutDocument? Document, string? Json) ParseDocument(JsonElement body, List<FieldError> errors)
     {
         if (!body.TryGetProperty("document", out var element) || element.ValueKind == JsonValueKind.Null)
         {

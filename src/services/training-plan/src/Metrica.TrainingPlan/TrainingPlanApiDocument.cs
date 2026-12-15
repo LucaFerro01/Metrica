@@ -8,21 +8,37 @@ namespace Metrica.TrainingPlan;
 
 /// <summary>
 /// Documento OpenAPI del servizio. Intestazione, schema di sicurezza Bearer (JWT con audience <c>metrica-training-plan</c>) su ogni operazione,
-/// e per i template: il filtro <c>sport</c> come enumerazione, <c>If-Match</c> obbligatorio nelle modifiche, le intestazioni <c>ETag</c> e
+/// e per template e calendario: il filtro <c>sport</c> come enumerazione, <c>If-Match</c> obbligatorio nelle modifiche, le intestazioni <c>ETag</c> e
 /// <c>Location</c> nelle risposte e il documento degli step come oggetto. Nessun esempio: il documento descrive la forma, mai dati del piano.
 /// </summary>
 public static class TrainingPlanApiDocument
 {
     private const string BearerScheme = "Bearer";
 
-    private static readonly string[] ETagResponses = [TemplateEndpoints.CreateOperation + ":201", TemplateEndpoints.GetOperation + ":200", TemplateEndpoints.ReplaceOperation + ":200"];
+    private static readonly string[] ETagResponses =
+    [
+        TemplateEndpoints.CreateOperation + ":201", TemplateEndpoints.GetOperation + ":200", TemplateEndpoints.ReplaceOperation + ":200",
+        CalendarEndpoints.CreateOperation + ":201", CalendarEndpoints.GetOperation + ":200", CalendarEndpoints.ReplaceOperation + ":200",
+        CalendarEndpoints.MoveOperation + ":200", CalendarEndpoints.CopyOperation + ":201",
+    ];
 
-    private static readonly string[] IfMatchOperations = [TemplateEndpoints.ReplaceOperation, TemplateEndpoints.DeleteOperation];
+    private static readonly string[] LocationResponses = [TemplateEndpoints.CreateOperation, CalendarEndpoints.CreateOperation, CalendarEndpoints.CopyOperation];
+
+    private static readonly string[] IfMatchOperations =
+    [
+        TemplateEndpoints.ReplaceOperation, TemplateEndpoints.DeleteOperation,
+        CalendarEndpoints.ReplaceOperation, CalendarEndpoints.DeleteOperation, CalendarEndpoints.MoveOperation, CalendarEndpoints.CopyOperation,
+    ];
+
+    private static readonly string[] DateQueryParameters = ["from", "to"];
+
+    /// <summary>Il documento degli step, anche come proprieta' facoltativa (<c>JsonElement?</c>).</summary>
+    private static bool IsDocumentType(Type type) => (Nullable.GetUnderlyingType(type) ?? type) == typeof(JsonElement);
 
     public static OpenApiOptions AddTrainingPlanApiDocument(this OpenApiOptions options)
     {
         // Il documento degli step e' l'unico JsonElement delle API: nome stabile e leggibile nel client generato.
-        options.CreateSchemaReferenceId = type => type.Type == typeof(JsonElement) ? "WorkoutDocument" : OpenApiOptions.CreateDefaultSchemaReferenceId(type);
+        options.CreateSchemaReferenceId = type => IsDocumentType(type.Type) ? "WorkoutDocument" : OpenApiOptions.CreateDefaultSchemaReferenceId(type);
 
         options.AddDocumentTransformer((document, _, _) =>
         {
@@ -47,7 +63,7 @@ public static class TrainingPlanApiDocument
         options.AddSchemaTransformer((schema, context, _) =>
         {
             // Il documento degli step e' un oggetto libero per OpenAPI (la sua forma e' quella di WorkoutDocumentJson, validata dal servizio).
-            if (context.JsonTypeInfo.Type == typeof(JsonElement))
+            if (IsDocumentType(context.JsonTypeInfo.Type))
             {
                 schema.Type = JsonSchemaType.Object;
                 schema.Description = "Documento degli step: schemaVersion, sport e nodes (sport singolo) oppure segments (multisport).";
@@ -78,6 +94,13 @@ public static class TrainingPlanApiDocument
                     };
                     parameter.Required = false;
                 }
+
+                if (name == CalendarEndpoints.ListOperation && DateQueryParameters.Contains(parameter.Name))
+                {
+                    parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "date" };
+                    parameter.Required = true;
+                    parameter.Description = "Giorno UTC nel formato yyyy-MM-dd, estremo incluso; indicato una sola volta.";
+                }
             }
 
             if (IfMatchOperations.Contains(name))
@@ -88,7 +111,7 @@ public static class TrainingPlanApiDocument
                     Name = "If-Match",
                     In = ParameterLocation.Header,
                     Required = true,
-                    Description = "ETag forte letto con il template (un intero tra virgolette, ad esempio \"3\"); '*' non e' accettato.",
+                    Description = "ETag forte letto con la risorsa (un intero tra virgolette, ad esempio \"3\"); '*' non e' accettato.",
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String },
                 });
             }
@@ -101,14 +124,14 @@ public static class TrainingPlanApiDocument
                     concrete.Headers ??= new Dictionary<string, IOpenApiHeader>();
                     concrete.Headers["ETag"] = new OpenApiHeader
                     {
-                        Description = "Versione del template come ETag forte (un intero tra virgolette).",
+                        Description = "Versione della risorsa come ETag forte (un intero tra virgolette).",
                         Schema = new OpenApiSchema { Type = JsonSchemaType.String },
                     };
-                    if (name == TemplateEndpoints.CreateOperation)
+                    if (LocationResponses.Contains(name))
                     {
                         concrete.Headers["Location"] = new OpenApiHeader
                         {
-                            Description = "Percorso del template creato, relativo al servizio.",
+                            Description = "Percorso della risorsa creata, relativo al servizio.",
                             Schema = new OpenApiSchema { Type = JsonSchemaType.String },
                         };
                     }

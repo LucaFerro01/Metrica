@@ -34,6 +34,11 @@ public static class ApiErrorCodes
     public const string LimitExceeded = "limit-exceeded";
     public const string StoredDocumentInvalid = "stored-document-invalid";
 
+    // Calendario.
+    public const string EntryNotFound = "entry-not-found";
+    public const string InvalidRange = "invalid-range";
+    public const string RangeTooLarge = "range-too-large";
+
     // Codici dei campi (come in analytics; i codici del documento vengono dal Core).
     public const string Required = "required";
     public const string InvalidType = "invalid-type";
@@ -41,6 +46,10 @@ public static class ApiErrorCodes
     public const string UnknownValue = "unknown-value";
     public const string UnknownField = "unknown-field";
     public const string SportMismatch = "sport-mismatch";
+    public const string InvalidFormat = "invalid-format";
+
+    /// <summary>Campi che non si possono dare insieme (<c>templateId</c> con <c>sport</c> o <c>document</c>).</summary>
+    public const string ExclusiveFields = "exclusive-fields";
 
     /// <summary>Il documento non e' leggibile dal lettore stretto del Core (proprieta', discriminatori o enumerazioni sconosciuti, tipi errati).</summary>
     public const string InvalidDocument = "invalid-document";
@@ -125,4 +134,54 @@ internal static class ApiProblems
             title: "Dati salvati non utilizzabili",
             statusCode: StatusCodes.Status500InternalServerError,
             detail: "Il documento salvato non è utilizzabile.");
+
+    // ---------- calendario ----------
+
+    /// <summary>404 identico per una voce inesistente e per una di un altro utente (REQ-039).</summary>
+    public static IResult EntryNotFound() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.EntryNotFound),
+            title: "Voce non trovata",
+            statusCode: StatusCodes.Status404NotFound,
+            detail: "La voce di calendario richiesta non esiste.");
+
+    /// <summary>409: la voce e' cambiata dopo l'ultima lettura (stesso <c>type</c> dei template, testo della voce).</summary>
+    public static IResult EntryVersionConflict() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.VersionConflict),
+            title: "Versione superata",
+            statusCode: StatusCodes.Status409Conflict,
+            detail: "La voce è cambiata dopo l'ultima lettura: rileggila e riprova.");
+
+    /// <summary>409: l'utente ha raggiunto il tetto di voci di calendario (testo fisso: non dice quante ne ha).</summary>
+    public static IResult EntryLimitExceeded() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.LimitExceeded),
+            title: "Troppe voci di calendario",
+            statusCode: StatusCodes.Status409Conflict,
+            detail: "Hai già il numero massimo di voci di calendario: cancellane qualcuna prima di aggiungerne altre.");
+
+    /// <summary>400 per una data di query mancante, ripetuta o non <c>yyyy-MM-dd</c>: il <c>detail</c> nomina il parametro, mai il valore ricevuto (come analytics).</summary>
+    public static IResult InvalidDateQuery(string parameter) =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.InvalidQuery),
+            title: "Parametro non valido",
+            statusCode: StatusCodes.Status400BadRequest,
+            detail: $"Il parametro '{parameter}' deve essere una data nel formato yyyy-MM-dd, indicata una sola volta.");
+
+    /// <summary>400: <c>from</c> segue <c>to</c> (a differenza di analytics, <c>to</c> puo' stare nel futuro: il calendario pianifica).</summary>
+    public static IResult InvalidRange() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.InvalidRange),
+            title: "Intervallo non valido",
+            statusCode: StatusCodes.Status400BadRequest,
+            detail: "L'intervallo non è valido: 'from' non può seguire 'to'.");
+
+    /// <summary>400: oltre <see cref="CalendarService.MaxRangeDays"/> giorni con gli estremi.</summary>
+    public static IResult RangeTooLarge() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.RangeTooLarge),
+            title: "Intervallo troppo ampio",
+            statusCode: StatusCodes.Status400BadRequest,
+            detail: $"L'intervallo supera il massimo di {CalendarService.MaxRangeDays} giorni.");
 }

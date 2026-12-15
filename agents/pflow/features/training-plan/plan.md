@@ -477,7 +477,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T14: Host: API del calendario
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-009…REQ-012, REQ-039, REQ-042, REQ-043, AC-005 (pianificazione del multisport), AC-006, AC-007
 **Depends on:** T13
 **Tier:** strong — contratto API pubblico con concorrenza e limiti

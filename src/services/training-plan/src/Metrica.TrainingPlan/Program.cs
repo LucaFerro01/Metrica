@@ -38,6 +38,7 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddAnalyticsClient(builder.Configuration);
 
 builder.Services.AddScoped<TemplateService>();
+builder.Services.AddScoped<CalendarService>();   // punto unico delle modifiche alle voci del calendario (T16 vi aggiunge il matching)
 
 builder.Services.AddOpenApi(options => options.AddTrainingPlanApiDocument());
 
@@ -58,6 +59,7 @@ app.UseMiddleware<UnhandledErrorMiddleware>();
 app.MapServiceDefaults();
 
 app.MapTemplateEndpoints();
+app.MapCalendarEndpoints();
 
 // Il fallback autenticato rende il confine di sicurezza esplicito: senza token valido per l'audience metrica-training-plan ogni percorso
 // e' 401 (e non rivela quali esistano), con un token valido e' 404, anche per un metodo HTTP sbagliato su un percorso esistente (non 405).

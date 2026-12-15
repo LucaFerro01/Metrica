@@ -145,12 +145,15 @@ internal sealed class TemplateService(TrainingPlanDbContext db, TimeProvider clo
     /// Legge il documento salvato con il lettore STRETTO del Core. <c>null</c> se non e' leggibile o se non coincide con le colonne
     /// (sport, versione dello schema): il chiamante risponde 500 senza dati.
     /// </summary>
-    public static WorkoutDocument? ReadDocument(WorkoutTemplate template)
+    public static WorkoutDocument? ReadDocument(WorkoutTemplate template) => ReadDocument(template.Document, template.SchemaVersion, template.Sport);
+
+    /// <summary>Come <see cref="ReadDocument(WorkoutTemplate)"/> per un documento con le sue colonne (anche le voci del calendario, che sono copie).</summary>
+    public static WorkoutDocument? ReadDocument(string json, int schemaVersion, string sport)
     {
         try
         {
-            var document = WorkoutDocumentJson.Deserialize(template.Document);
-            return document.SchemaVersion == template.SchemaVersion && TemplateRequestParser.Name(document.Sport) == template.Sport ? document : null;
+            var document = WorkoutDocumentJson.Deserialize(json);
+            return document.SchemaVersion == schemaVersion && TemplateRequestParser.Name(document.Sport) == sport ? document : null;
         }
         catch (Exception ex) when (ex is WorkoutDocumentFormatException or FormatException or InvalidOperationException or OverflowException)
         {
