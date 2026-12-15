@@ -421,7 +421,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T12: Host: client di `analytics` con inoltro del token e fornitore di soglie
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-004, REQ-007, REQ-028, DEC-001
 **Depends on:** T02, T05, T11
 **Tier:** strong — chiamata tra servizi con inoltro del token dell'utente, degradazione e privacy

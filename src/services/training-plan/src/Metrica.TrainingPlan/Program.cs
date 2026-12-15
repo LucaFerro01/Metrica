@@ -34,6 +34,9 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
 });
 
+// Client di analytics (DEC-001): inoltra il token dell'utente della richiesta in corso, un solo tentativo, mai eccezioni.
+builder.Services.AddAnalyticsClient(builder.Configuration);
+
 builder.Services.AddOpenApi(options => options.AddTrainingPlanApiDocument());
 
 var app = builder.Build();
