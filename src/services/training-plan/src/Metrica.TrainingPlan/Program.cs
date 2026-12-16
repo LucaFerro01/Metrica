@@ -42,6 +42,7 @@ builder.Services.AddAnalyticsClient(builder.Configuration);
 
 builder.Services.AddScoped<TemplateService>();
 builder.Services.AddScoped<MatchingService>();   // punto unico del matching persistito (consumatori, calendario e piani, correzioni manuali)
+builder.Services.AddScoped<MatchApiService>();   // letture e correzioni manuali degli abbinamenti per le API (T28)
 builder.Services.AddScoped<CalendarService>();   // punto unico delle modifiche alle voci del calendario: ricalcola il matching nella stessa transazione
 builder.Services.AddScoped<PlanService>();
 
@@ -77,6 +78,7 @@ app.MapServiceDefaults();
 
 app.MapTemplateEndpoints();
 app.MapCalendarEndpoints();
+app.MapMatchEndpoints();
 app.MapPlanEndpoints();
 
 // Il fallback autenticato rende il confine di sicurezza esplicito: senza token valido per l'audience metrica-training-plan ogni percorso

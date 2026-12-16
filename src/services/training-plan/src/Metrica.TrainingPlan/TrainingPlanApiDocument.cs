@@ -21,6 +21,7 @@ public static class TrainingPlanApiDocument
         CalendarEndpoints.CreateOperation + ":201", CalendarEndpoints.GetOperation + ":200", CalendarEndpoints.ReplaceOperation + ":200",
         CalendarEndpoints.MoveOperation + ":200", CalendarEndpoints.CopyOperation + ":201",
         PlanEndpoints.CreateOperation + ":201", PlanEndpoints.GetOperation + ":200", PlanEndpoints.ReplaceOperation + ":200", PlanEndpoints.ApplyOperation + ":200",
+        MatchEndpoints.GetOperation + ":200", MatchEndpoints.PutOperation + ":200", MatchEndpoints.DeleteOperation + ":200",
     ];
 
     private static readonly string[] LocationResponses = [TemplateEndpoints.CreateOperation, CalendarEndpoints.CreateOperation, CalendarEndpoints.CopyOperation, PlanEndpoints.CreateOperation];
@@ -30,6 +31,7 @@ public static class TrainingPlanApiDocument
         TemplateEndpoints.ReplaceOperation, TemplateEndpoints.DeleteOperation,
         CalendarEndpoints.ReplaceOperation, CalendarEndpoints.DeleteOperation, CalendarEndpoints.MoveOperation, CalendarEndpoints.CopyOperation,
         PlanEndpoints.ReplaceOperation, PlanEndpoints.DeleteOperation, PlanEndpoints.ApplyOperation,
+        MatchEndpoints.PutOperation, MatchEndpoints.DeleteOperation,
     ];
 
     private static readonly string[] DateQueryParameters = ["from", "to"];

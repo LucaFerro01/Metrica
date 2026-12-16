@@ -418,6 +418,10 @@ internal sealed class MatchingService(TrainingPlanDbContext db, TimeProvider clo
     /// Fatti pianificati di una voce, SENZA soglie ne' zone (il consumatore non ha il token dell'utente, DEC-001): durata e distanza dei soli step a tempo o a
     /// distanza. Un multisport non si abbina mai (nessun calcolo); un documento non leggibile non da' valori (la voce resta abbinabile a mano).
     /// </summary>
+    internal static PlannedWorkoutFacts PlannedFactsOf(
+        CalendarEntry entry, Dictionary<(string Sport, int Schema, string Document), (double? Duration, double? Distance)>? memo = null) =>
+        ToWorkout(entry, memo ?? []);
+
     private static PlannedWorkoutFacts ToWorkout(
         CalendarEntry entry, Dictionary<(string Sport, int Schema, string Document), (double? Duration, double? Distance)> memo)
     {

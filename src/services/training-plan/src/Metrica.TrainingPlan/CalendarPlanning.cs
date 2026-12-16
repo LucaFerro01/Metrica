@@ -149,6 +149,13 @@ internal static class CalendarPlanning
             var totals = TemplateResolution.Totals(document, thresholds, zones, out var resolved);
             var match = MatchOf(row);
             var state = StateOf(entry, match is not null, today, out var reason);
+            var matchState = entry.Sport == "multisport" ? MatchStates.NotMatchable
+                : row.MatchState is not null && match is not null ? row.MatchState
+                : row.HasDissolved ? MatchStates.Dissolved
+                : MatchStates.None;
+            var adherence = match is null
+                ? null
+                : new AdherenceSummary(AdherenceCalculator.Volume(AdherenceCalculator.PlannedWithoutThresholds(document), row.MatchMovingSeconds, row.MatchDistanceMeters));
             items.Add(new CalendarEntryItem(
                 entry.Id,
                 entry.Day,
@@ -164,7 +171,10 @@ internal static class CalendarPlanning
                 ToLoad(totals),
                 Segments(resolved, thresholds),
                 entry.CreatedAt,
-                entry.UpdatedAt));
+                entry.UpdatedAt,
+                matchState,
+                matchState == MatchStates.Dissolved ? row.DissolvedReason : null,
+                adherence));
         }
 
         var days = items.GroupBy(i => i.Day).OrderBy(g => g.Key)

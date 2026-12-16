@@ -562,7 +562,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T28: Host: API di abbinamento (correzione manuale, spiegazione, aderenza)
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-011 (stato e aderenza per voce), REQ-025, REQ-028, REQ-029, REQ-039, REQ-043, AC-015, AC-018, AC-027 (parte backend)
 **Depends on:** T11, T12, T16
 **Tier:** strong — contratto API pubblico con concorrenza, calcolo dell'aderenza e dati di analytics

@@ -36,8 +36,19 @@ internal sealed record CalendarWriteResult(CalendarWriteStatus Status, CalendarE
     public static CalendarWriteResult Of(CalendarWriteStatus status) => new(status);
 }
 
-/// <summary>Voce letta con il suo abbinamento in vigore (<c>automatic</c> o <c>manual</c>), se c'e'.</summary>
-internal sealed record CalendarEntryRow(CalendarEntry Entry, string? MatchState, double? MatchScore, Guid? MatchActivityId);
+/// <summary>
+/// Voce letta con il suo abbinamento in vigore (<c>automatic</c> o <c>manual</c>), se c'e': stato, punteggio, attivita' e i suoi fatti di volume (per l'aderenza);
+/// se non c'e', se esiste un abbinamento sciolto su un'attivita' non rimossa (<see cref="HasDissolved"/>, con il motivo dell'ultimo).
+/// </summary>
+internal sealed record CalendarEntryRow(
+    CalendarEntry Entry,
+    string? MatchState,
+    double? MatchScore,
+    Guid? MatchActivityId,
+    double? MatchMovingSeconds = null,
+    double? MatchDistanceMeters = null,
+    bool HasDissolved = false,
+    string? DissolvedReason = null);
 
 /// <summary>
 /// Il PUNTO UNICO delle modifiche alle voci del calendario (REQ-009, REQ-010, REQ-039, REQ-042, REQ-043): creazione (da template o nuova),
@@ -104,8 +115,23 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
                  where m.CalendarEntryId == e.Id && (m.State == ActiveAutomatic || m.State == ActiveManual)
                  join f in db.ActivityFacts.AsNoTracking().ForUser(userId) on m.ActivityFactId equals f.Id
                  where f.DeletedAt == null   // un abbinamento su un'attivita' cancellata (lapide) non e' mai "abbinato"
-                 select new { m.State, m.Score, f.ActivityId }).FirstOrDefault()
-        select new CalendarEntryRow(e, a == null ? null : a.State, a == null ? null : a.Score, a == null ? (Guid?)null : a.ActivityId);
+                 select new { m.State, m.Score, f.ActivityId, f.MovingSeconds, f.DistanceMeters }).FirstOrDefault()
+        // Lo sciolto piu' recente (solo se non c'e' un abbinamento in vigore) per lo stato dell'abbinamento nell'elenco: nella stessa istruzione SQL.
+        let d = (from m in db.Matches.AsNoTracking().ForUser(userId)
+                 where m.CalendarEntryId == e.Id && m.State == "dissolved"
+                 join f in db.ActivityFacts.AsNoTracking().ForUser(userId) on m.ActivityFactId equals f.Id
+                 where f.DeletedAt == null
+                 orderby m.UpdatedAt descending, m.Id
+                 select new { m.DissolvedReason }).FirstOrDefault()
+        select new CalendarEntryRow(
+            e,
+            a == null ? null : a.State,
+            a == null ? null : a.Score,
+            a == null ? (Guid?)null : a.ActivityId,
+            a == null ? null : a.MovingSeconds,
+            a == null ? null : a.DistanceMeters,
+            a == null && d != null,
+            a == null && d != null ? d.DissolvedReason : null);
 
     /// <summary>Legge il documento di una voce con il lettore STRETTO del Core; <c>null</c> se non e' leggibile o non coincide con le colonne.</summary>
     public static WorkoutDocument? ReadDocument(CalendarEntry entry) => TemplateService.ReadDocument(entry.Document, entry.SchemaVersion, entry.Sport);

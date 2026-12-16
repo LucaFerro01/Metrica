@@ -67,6 +67,9 @@ public sealed record SegmentLoad(
 /// <summary>
 /// Una voce nella lettura del calendario. <see cref="State"/>: <c>planned</c>, <c>matched</c>, <c>missed</c> (giorno passato senza abbinamento) o
 /// <c>notMatchable</c> (multisport, con il motivo in <see cref="NotMatchableReason"/>). <see cref="Segments"/> e' vuoto fuori dal multisport.
+/// <para>T28, solo campi AGGIUNTI: <see cref="MatchState"/> (<c>none</c>, <c>automatic</c>, <c>manual</c>, <c>dissolved</c>, <c>notMatchable</c>: il vocabolario di
+/// <c>GET /calendar/entries/{id}/match</c>), <see cref="DissolvedReason"/> (solo con <c>dissolved</c>) e <see cref="Adherence"/> (solo con un abbinamento in vigore: il VOLUME;
+/// il carico richiede analytics e si legge con l'endpoint della voce, quindi l'elenco non chiama mai il batch del TSS svolto).</para>
 /// </summary>
 public sealed record CalendarEntryItem(
     Guid Id,
@@ -83,7 +86,10 @@ public sealed record CalendarEntryItem(
     PlannedLoad Planned,
     IReadOnlyList<SegmentLoad> Segments,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string MatchState,
+    string? DissolvedReason,
+    AdherenceSummary? Adherence);
 
 /// <summary>Carico pianificato di un giorno con almeno una voce.</summary>
 public sealed record CalendarDayTotals(DateOnly Day, int EntryCount, PlannedLoad Planned);

@@ -171,6 +171,26 @@ public sealed class PlanApplyTests(TimescaleFixture db)
     }
 
     [Fact]
+    public async Task ReapplyingWithACompatibleFact_KeepsTheAutomaticMatch_AndPreservesTheMatchedEntry()
+    {
+        await using var rig = await TemplateRig.StartAsync(db);
+        var s = await StartAsync(rig);
+        await rig.ApplyOkAsync(s.User, s.Plan.Id, Monday, s.Plan.ETag!);
+        var before = await PlanSql.EntryIdsByDayAsync(db, s.User);
+        var start = new DateTimeOffset(2026, 9, 21, 7, 0, 0, TimeSpan.Zero);
+        await Apply.StoredAsync(db, s.User, ActivityEvents.Snapshot("compatible", start: start), start.AddHours(2));   // 600 s e 1800 m: perfetta per "Facile"
+        Assert.Equal(["Facile:compatible:automatic"], await MatchData.ActiveAsync(db, s.User));
+
+        var reply = await rig.ApplyAsync(s.User, s.Plan.Id, "2026-09-21", "\"2\"");
+
+        Assert.Equal(200, reply.Code);
+        var reasons = reply.Json.GetProperty("preservedEntries").EnumerateArray().ToDictionary(p => p.GetProperty("entryId").GetGuid(), p => p.GetProperty("reason").GetString());
+        Assert.Equal("matched", reasons[before["2026-09-21"]]);
+        Assert.Equal(["Facile:compatible:automatic"], await MatchData.ActiveAsync(db, s.User));   // l'abbinamento automatico sopravvive alla riapplicazione
+        Assert.Equal(before["2026-09-21"], (await PlanSql.EntryIdsByDayAsync(db, s.User))["2026-09-21"]);
+    }
+
+    [Fact]
     public async Task ReapplyingAfterTheTemplateChanged_RefreshesTheFutureSnapshots_ButNotThePastOnes()
     {
         await using var rig = await TemplateRig.StartAsync(db);
