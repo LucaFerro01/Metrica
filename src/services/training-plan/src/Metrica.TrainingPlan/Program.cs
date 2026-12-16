@@ -80,6 +80,7 @@ app.MapTemplateEndpoints();
 app.MapCalendarEndpoints();
 app.MapMatchEndpoints();
 app.MapPlanEndpoints();
+app.MapFitExportEndpoints();
 
 // Il fallback autenticato rende il confine di sicurezza esplicito: senza token valido per l'audience metrica-training-plan ogni percorso
 // e' 401 (e non rivela quali esistano), con un token valido e' 404, anche per un metodo HTTP sbagliato su un percorso esistente (non 405).

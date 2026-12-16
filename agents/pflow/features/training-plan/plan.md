@@ -616,7 +616,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T17: Host: esportazione FIT workout
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-030, REQ-031, AC-019, AC-020, DEC-016
 **Depends on:** T13, T14
 **Tier:** strong — nuovo formato binario esterno (CRC, specifica FIT) senza dispositivo reale per la prova

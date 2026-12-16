@@ -137,6 +137,11 @@ public static class TrainingPlanApiDocument
                 }
             }
 
+            if (name is FitExportEndpoints.TemplateOperation or FitExportEndpoints.EntryOperation)
+            {
+                DescribeFitExport(operation);
+            }
+
             if (IfMatchOperations.Contains(name))
             {
                 operation.Parameters ??= [];
@@ -174,5 +179,48 @@ public static class TrainingPlanApiDocument
 
             return Task.CompletedTask;
         });
+    }
+
+    /// <summary>Esportazione FIT: corpo binario, intestazioni di risposta e il parametro <c>segment</c> (intero da zero, facoltativo).</summary>
+    private static void DescribeFitExport(OpenApiOperation operation)
+    {
+        foreach (var parameter in (operation.Parameters ?? []).OfType<OpenApiParameter>().Where(p => p.Name == "segment"))
+        {
+            parameter.Required = false;
+            parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.Integer, Minimum = "0" };
+            parameter.Description = "Indice da zero del segmento di sport (le transizioni non contano). Obbligatorio per un multisport, non ammesso per lo sport singolo; indicato una sola volta.";
+        }
+
+        if (operation.Responses is null || !operation.Responses.TryGetValue("200", out var response) || response is not OpenApiResponse ok)
+        {
+            return;
+        }
+
+        ok.Description = "File FIT workout.";
+        ok.Content = new Dictionary<string, OpenApiMediaType>
+        {
+            ["application/octet-stream"] = new() { Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" } },
+        };
+        ok.Headers ??= new Dictionary<string, IOpenApiHeader>();
+        ok.Headers["Content-Disposition"] = new OpenApiHeader
+        {
+            Description = "attachment con il nome del file ripulito (filename ASCII e filename* UTF-8); mai testo dell'utente grezzo.",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+        };
+        ok.Headers["X-Metrica-Export-Warnings"] = new OpenApiHeader
+        {
+            Description = "Presente solo se serve: codici separati da virgola (unresolved-target, thresholds-missing, analytics-unavailable), mai valori.",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+        };
+        ok.Headers["Cache-Control"] = new OpenApiHeader
+        {
+            Description = "no-store: il file dipende dalle soglie di oggi.",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+        };
+        ok.Headers["ETag"] = new OpenApiHeader
+        {
+            Description = "Versione della risorsa sorgente come ETag forte (un intero tra virgolette).",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+        };
     }
 }

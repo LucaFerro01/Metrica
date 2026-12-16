@@ -56,6 +56,17 @@ internal sealed record ApiReply(HttpStatusCode Status, string? ContentType, stri
     }
 }
 
+/// <summary>Risposta HTTP con corpo binario.</summary>
+internal sealed record BinaryReply(HttpStatusCode Status, string? ContentType, byte[] Body, IReadOnlyDictionary<string, string> Headers)
+{
+    public int Code => (int)Status;
+
+    /// <summary>Come <see cref="ApiReply"/> per le risposte di errore (JSON).</summary>
+    public ApiReply AsText() => new(Status, ContentType, Encoding.UTF8.GetString(Body), Headers);
+
+    public string? Header(string name) => Headers.TryGetValue(name, out var value) ? value : null;
+}
+
 /// <summary>Documenti e corpi sintetici dei template (JSON come lo legge <c>WorkoutDocumentJson</c>).</summary>
 internal static class TemplateSamples
 {
@@ -304,6 +315,22 @@ internal sealed class TemplateRig : IAsyncDisposable
         var responseHeaders = response.Headers.Concat(response.Content.Headers)
             .ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
         return new ApiReply(response.StatusCode, response.Content.Headers.ContentType?.MediaType, await response.Content.ReadAsStringAsync(), responseHeaders);
+    }
+
+    /// <summary>GET con il token di <paramref name="user"/> e corpo letto come BYTE (esportazioni binarie).</summary>
+    public async Task<BinaryReply> GetBytesAsync(Guid? user, string path, string audience = ApiAudiences.TrainingPlan)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (user is { } id)
+        {
+            LastToken = _issuer.Create(id, audience);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", LastToken);
+        }
+
+        using var response = await Http.SendAsync(request);
+        var headers = response.Headers.Concat(response.Content.Headers)
+            .ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
+        return new BinaryReply(response.StatusCode, response.Content.Headers.ContentType?.MediaType, await response.Content.ReadAsByteArrayAsync(), headers);
     }
 
     public Task<ApiReply> GetAsync(Guid? user, string path) => SendAsync(user, HttpMethod.Get, path);
