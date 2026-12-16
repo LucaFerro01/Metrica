@@ -127,9 +127,10 @@ public sealed class PlanApplyTests(TimescaleFixture db)
         await rig.ApplyOkAsync(s.User, s.Plan.Id, Monday, s.Plan.ETag!);
         var before = await PlanSql.EntryIdsByDayAsync(db, s.User);
 
-        // Una voce abbinata (abbinamento in vigore) e una modificata a mano (sostituzione con lo stesso documento).
+        // Una voce abbinata (abbinamento in vigore) e una modificata a mano (sostituzione con lo stesso documento). L'abbinamento e' MANUALE: gli automatici
+        // sono ricalcolati dal matching nella stessa transazione (T16) e un fatto seminato a caso non e' compatibile con la voce.
         var (fact, _) = await CalendarSql.SeedFactAsync(db, s.User, DateOnly.Parse("2026-09-21"));
-        await CalendarSql.SeedMatchAsync(db, s.User, before["2026-09-21"], fact, "automatic", 0.9);
+        await CalendarSql.SeedMatchAsync(db, s.User, before["2026-09-21"], fact, "manual", null);
         var edit = await rig.PutEntryAsync(s.User, before["2026-09-24"], CalendarSamples.Replace("Ripetute", "run", TemplateSamples.Ac001Document), "\"1\"");
         Assert.Equal(200, edit.Code);
 

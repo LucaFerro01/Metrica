@@ -66,6 +66,10 @@ internal sealed class TrainingPlanHost(
         {
             ["Auth:Issuer"] = issuer.Issuer,
             ["Auth:BackchannelAddress"] = jwks.BaseAddress,
+
+            // I consumatori degli eventi partono con ogni host (come in analytics): senza un NATS di prova puntano a una porta chiusa e riprovano in
+            // silenzio, cosi' un NATS locale dello sviluppatore non e' mai agganciato dai test. I test dei consumatori passano l'indirizzo vero.
+            ["Nats:Url"] = "nats://127.0.0.1:1",
         };
         foreach (var (key, value) in extraStartupSettings ?? new Dictionary<string, string?>())
         {

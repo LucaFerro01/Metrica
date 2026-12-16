@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Metrica.Contracts;
+using Metrica.Messaging;
 using Metrica.ServiceDefaults;
 using Metrica.TrainingPlan;
 
@@ -14,6 +15,8 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 
 builder.AddServiceDefaults();
 builder.AddServiceAuthentication(ApiAudiences.TrainingPlan);   // token firmati da identity con audience metrica-training-plan (DEC-009)
+
+builder.Services.AddNatsMessaging(builder.Configuration);
 
 // La stringa di connessione si legge alla prima risoluzione del contesto (non qui), cosi' un override aggiunto dopo
 // la registrazione (ad esempio dalle WebApplicationFactory) e' rispettato. Nessun logging dei dati sensibili.
@@ -38,8 +41,19 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 builder.Services.AddAnalyticsClient(builder.Configuration);
 
 builder.Services.AddScoped<TemplateService>();
-builder.Services.AddScoped<CalendarService>();   // punto unico delle modifiche alle voci del calendario (T16 vi aggiunge il matching)
+builder.Services.AddScoped<MatchingService>();   // punto unico del matching persistito (consumatori, calendario e piani, correzioni manuali)
+builder.Services.AddScoped<CalendarService>();   // punto unico delle modifiche alle voci del calendario: ricalcola il matching nella stessa transazione
 builder.Services.AddScoped<PlanService>();
+
+// Consumatori durevoli degli eventi di activities (REQ-022; DEC-010): opzioni lette ORA da builder.Configuration (sezioni
+// Consumers:ActivityStored, :ActivityUpdated, :ActivityRemoved; chiavi sconosciute rifiutate all'avvio). Un override aggiunto dopo la
+// costruzione dell'host (ConfigureAppConfiguration delle WebApplicationFactory) non arriva qui: nei test serve UseSetting.
+builder.Services.AddEventConsumer<TrainingPlanDbContext, ActivitySnapshot, ActivityStoredHandler>(
+    ActivityStoredConsumer.CreateOptions(builder.Configuration));
+builder.Services.AddEventConsumer<TrainingPlanDbContext, ActivitySnapshot, ActivityUpdatedHandler>(
+    ActivityUpdatedConsumer.CreateOptions(builder.Configuration));
+builder.Services.AddEventConsumer<TrainingPlanDbContext, ActivityRemoved, ActivityRemovedHandler>(
+    ActivityRemovedConsumer.CreateOptions(builder.Configuration));
 builder.Services.AddOptions<PlanComparisonOptions>().Bind(builder.Configuration.GetSection(PlanComparisonOptions.SectionName));
 builder.Services.AddScoped<PlanComparisonService>();
 

@@ -233,6 +233,9 @@ internal sealed class TemplateRig : IAsyncDisposable
 
     public HttpClient Http { get; }
 
+    /// <summary>I servizi dell'host (per le statistiche dei consumatori e per aprire contesti sul suo database).</summary>
+    public IServiceProvider Services => _host.Services;
+
     /// <summary>L'ultimo token inviato da <see cref="SendAsync"/> (serve a verificare l'inoltro verso analytics).</summary>
     public string? LastToken { get; private set; }
 

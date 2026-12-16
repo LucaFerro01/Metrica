@@ -117,6 +117,10 @@ internal sealed class PlanService(TrainingPlanDbContext db, CalendarService cale
     /// <summary>Cancella il piano se la versione e' quella attesa; le voci generate restano, senza piano (FK <c>SET NULL</c>).</summary>
     public async Task<WriteStatus> DeleteAsync(Guid userId, Guid id, int expectedVersion, CancellationToken ct)
     {
+        // Cancellare il piano mette a NULL plan_id delle sue voci (FK SET NULL): tocca righe di voci, quindi prende prima il blocco del calendario dell'utente come
+        // ogni altra scrittura di voci (ordine: calendario, poi riga del piano; vedi TrainingPlanLocks), senza intrecciarsi con il matching del consumatore.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await TrainingPlanLocks.CalendarAsync(db, userId, ct);
         var plan = await db.Plans.ForUser(userId).SingleOrDefaultAsync(p => p.Id == id, ct);
         if (plan is null)
         {
@@ -143,6 +147,7 @@ internal sealed class PlanService(TrainingPlanDbContext db, CalendarService cale
                 : WriteStatus.NotFound;
         }
 
+        await transaction.CommitAsync(ct);
         return WriteStatus.Done;
     }
 

@@ -48,16 +48,16 @@ internal sealed record CalendarEntryRow(CalendarEntry Entry, string? MatchState,
 /// <para><b>Concorrenza.</b> Come per i template: la versione attesa (<c>If-Match</c>) diventa il valore ORIGINALE del token di concorrenza e il
 /// <see cref="TrainingPlanDbContext"/> la incrementa. Ogni scrittura e' UNA transazione (<c>InTransactionAsync</c>): modifica, punto di estensione,
 /// commit. Il limite di voci si verifica sotto un blocco consultivo per utente.</para>
-/// <para><b>Punto di estensione per T16.</b> Dopo il primo <c>SaveChanges</c> e prima del commit, ogni scrittura chiama
-/// <c>OnEntriesChangedAsync</c> con l'elenco delle modifiche, nella STESSA transazione e con lo stesso contesto: li' T16 chiama
-/// <c>MatchingService</c> (creazione, spostamento, modifica, cancellazione) e T15 puo' passare piu' voci generate da un piano. Le modifiche
-/// che il punto di estensione fa alle entita' tracciate (per esempio la <c>version</c> della voce a ogni cambio di abbinamento, DEC-020) sono
-/// salvate dal <c>SaveChanges</c> successivo, e la risposta riporta la versione FINALE della voce.</para>
+/// <para><b>Matching (T16).</b> Dopo il primo <c>SaveChanges</c> e prima del commit, ogni scrittura chiama
+/// <c>OnEntriesChangedAsync</c> con l'elenco delle modifiche, nella STESSA transazione e con lo stesso contesto: li' <see cref="MatchingService"/> ricalcola gli
+/// abbinamenti (creazione, spostamento, modifica, cancellazione e voci generate da un piano) e scrive la <c>version</c> della voce a ogni cambio di abbinamento
+/// (DEC-020); la voce e' la stessa istanza tracciata, quindi la risposta riporta la versione FINALE. Ogni scrittura prende subito il blocco consultivo del
+/// calendario dell'utente (ordine dei blocchi in <see cref="TrainingPlanLocks"/>): serializza le scritture con il consumatore degli eventi, che ricalcola gli stessi abbinamenti.</para>
 /// <para><b>Regola di <c>edited_by_user</c>.</b> La creazione e la copia sono dell'atleta ma non sono una modifica: <c>false</c>. Ogni
 /// sostituzione e ogni spostamento (anche di una voce generata da un piano) lo pongono a <c>true</c>, cosi' "riapplica il piano" (T15) conserva le
 /// voci modificate a mano.</para>
 /// </remarks>
-internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clock)
+internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clock, MatchingService matching)
 {
     /// <summary>Voci di calendario per utente (REQ-042).</summary>
     public const int MaxEntriesPerUser = 5000;
@@ -103,6 +103,7 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
         let a = (from m in db.Matches.AsNoTracking().ForUser(userId)
                  where m.CalendarEntryId == e.Id && (m.State == ActiveAutomatic || m.State == ActiveManual)
                  join f in db.ActivityFacts.AsNoTracking().ForUser(userId) on m.ActivityFactId equals f.Id
+                 where f.DeletedAt == null   // un abbinamento su un'attivita' cancellata (lapide) non e' mai "abbinato"
                  select new { m.State, m.Score, f.ActivityId }).FirstOrDefault()
         select new CalendarEntryRow(e, a == null ? null : a.State, a == null ? null : a.Score, a == null ? (Guid?)null : a.ActivityId);
 
@@ -113,7 +114,7 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
 
     /// <summary>Crea una voce da un template (copia del documento) o da un documento nuovo; <see cref="CalendarWriteStatus.TemplateNotFound"/> o <see cref="CalendarWriteStatus.LimitExceeded"/> se non si puo'.</summary>
     public Task<CalendarWriteResult> CreateAsync(Guid userId, ParsedEntryCreate parsed, CancellationToken ct) =>
-        InTransactionAsync(async () =>
+        InTransactionAsync(userId, async () =>
         {
             string title, sport, documentJson;
             WorkoutDocument document;
@@ -146,7 +147,7 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
 
     /// <summary>Sostituzione di titolo, sport e documento se la versione e' quella attesa; pone <c>edited_by_user</c>.</summary>
     public Task<CalendarWriteResult> ReplaceAsync(Guid userId, Guid id, int expectedVersion, ParsedEntryReplace parsed, CancellationToken ct) =>
-        InTransactionAsync(async () =>
+        InTransactionAsync(userId, async () =>
         {
             var entry = await db.CalendarEntries.ForUser(userId).SingleOrDefaultAsync(e => e.Id == id, ct);
             if (entry is null)
@@ -175,7 +176,7 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
     /// cambia (la precondizione <c>If-Match</c> vale comunque).
     /// </summary>
     public Task<CalendarWriteResult> MoveAsync(Guid userId, Guid id, int expectedVersion, DateOnly day, CancellationToken ct) =>
-        InTransactionAsync(async () =>
+        InTransactionAsync(userId, async () =>
         {
             var entry = await db.CalendarEntries.ForUser(userId).SingleOrDefaultAsync(e => e.Id == id, ct);
             if (entry is null)
@@ -211,7 +212,7 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
     /// <c>edited_by_user</c> falso, nessun piano e nessun abbinamento; conta per il limite. La sorgente non cambia.
     /// </summary>
     public Task<CalendarWriteResult> CopyAsync(Guid userId, Guid id, int expectedVersion, DateOnly day, CancellationToken ct) =>
-        InTransactionAsync(async () =>
+        InTransactionAsync(userId, async () =>
         {
             var source = await db.CalendarEntries.AsNoTracking().ForUser(userId).SingleOrDefaultAsync(e => e.Id == id, ct);
             if (source is null)
@@ -232,9 +233,12 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
             return await AddEntryAsync(userId, day, source.Title, source.Sport, document, WorkoutDocumentJson.Serialize(document), ct);
         }, ct);
 
-    /// <summary>Cancella la voce se la versione e' quella attesa; gli abbinamenti seguono (FK a cascata), i fatti delle attivita' restano.</summary>
+    /// <summary>
+    /// Cancella la voce se la versione e' quella attesa; gli abbinamenti seguono (FK a cascata), i fatti delle attivita' restano e le attivita' liberate sono
+    /// rivalutate dal matching (un'altra voce dello stesso giorno puo' abbinarle).
+    /// </summary>
     public Task<CalendarWriteResult> DeleteAsync(Guid userId, Guid id, int expectedVersion, CancellationToken ct) =>
-        InTransactionAsync(async () =>
+        InTransactionAsync(userId, async () =>
         {
             var entry = await db.CalendarEntries.ForUser(userId).SingleOrDefaultAsync(e => e.Id == id, ct);
             if (entry is null)
@@ -276,7 +280,7 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
     internal async Task<T> InUserTransactionAsync<T>(Guid userId, Func<Task<(T Result, bool Commit)>> work, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockAsync(userId, ct);
+        await TrainingPlanLocks.CalendarAsync(db, userId, ct);
         var (result, commit) = await work();
         if (commit)
         {
@@ -286,7 +290,7 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
         return result;
     }
 
-    /// <summary>Le voci generate dal piano (<c>plan_id</c>), TRACCIATE dal contesto, con il fatto che abbiano un abbinamento in vigore (<c>automatic</c> o <c>manual</c>).</summary>
+    /// <summary>Le voci generate dal piano (<c>plan_id</c>), TRACCIATE dal contesto, con il fatto che abbiano un abbinamento in vigore (<c>automatic</c> o <c>manual</c>) su un'attivita' non cancellata.</summary>
     internal async Task<IReadOnlyList<(CalendarEntry Entry, bool Matched)>> PlanEntriesAsync(Guid userId, Guid planId, CancellationToken ct)
     {
         var rows = await db.CalendarEntries.ForUser(userId)
@@ -295,7 +299,8 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
             .Select(e => new
             {
                 Entry = e,
-                Matched = db.Matches.ForUser(userId).Any(m => m.CalendarEntryId == e.Id && (m.State == ActiveAutomatic || m.State == ActiveManual)),
+                Matched = db.Matches.ForUser(userId).Any(m => m.CalendarEntryId == e.Id && (m.State == ActiveAutomatic || m.State == ActiveManual)
+                    && db.ActivityFacts.Any(f => f.Id == m.ActivityFactId && f.DeletedAt == null)),
             })
             .ToListAsync(ct);
         return [.. rows.Select(r => (r.Entry, r.Matched))];
@@ -360,17 +365,14 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
 
     // ---------- meccanismo comune ----------
 
-    /// <summary>Blocco consultivo di transazione per utente sulle creazioni di voci (conteggio e inserimento non si separano).</summary>
-    private async Task LockAsync(Guid userId, CancellationToken ct)
-    {
-        var lockKey = "training_plan:calendar:" + userId.ToString("N");
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
-    }
-
-    /// <summary>Una scrittura = una transazione: confermata solo se l'esito e' <see cref="CalendarWriteStatus.Done"/>, altrimenti annullata.</summary>
-    private async Task<CalendarWriteResult> InTransactionAsync(Func<Task<CalendarWriteResult>> work, CancellationToken ct)
+    /// <summary>
+    /// Una scrittura = una transazione: confermata solo se l'esito e' <see cref="CalendarWriteStatus.Done"/>, altrimenti annullata. Il blocco consultivo per utente
+    /// si prende PRIMA di leggere la voce: conteggio e inserimento non si separano, e le scritture non si intrecciano con il ricalcolo del matching del consumatore.
+    /// </summary>
+    private async Task<CalendarWriteResult> InTransactionAsync(Guid userId, Func<Task<CalendarWriteResult>> work, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await TrainingPlanLocks.CalendarAsync(db, userId, ct);
         var result = await work();
         if (result.Status == CalendarWriteStatus.Done)
         {
@@ -381,14 +383,12 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
     }
 
     /// <summary>
-    /// Aggiunge una nuova voce (creazione e copia) sotto il blocco per utente: conteggio e inserimento non si separano, due richieste insieme
-    /// non superano il tetto. Chiamato DENTRO la transazione.
+    /// Aggiunge una nuova voce (creazione e copia) sotto il blocco per utente gia' preso da <see cref="InTransactionAsync"/>: conteggio e inserimento non si
+    /// separano, due richieste insieme non superano il tetto. Chiamato DENTRO la transazione.
     /// </summary>
     private async Task<CalendarWriteResult> AddEntryAsync(
         Guid userId, DateOnly day, string title, string sport, WorkoutDocument document, string documentJson, CancellationToken ct)
     {
-        await LockAsync(userId, ct);
-
         if (await db.CalendarEntries.ForUser(userId).CountAsync(ct) >= MaxEntriesPerUser)
         {
             return CalendarWriteResult.Of(CalendarWriteStatus.LimitExceeded);
@@ -437,7 +437,7 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
         return new CalendarWriteResult(CalendarWriteStatus.Done, entry, document);
     }
 
-    /// <summary>Salva le modifiche, chiama il punto di estensione e salva quelle che il punto di estensione ha fatto (nessuna scrittura se non ce ne sono).</summary>
+    /// <summary>Salva le modifiche, ricalcola il matching e salva quelle che il ricalcolo ha lasciato (nessuna scrittura se non ce ne sono).</summary>
     private async Task SaveAsync(IReadOnlyList<CalendarChange> changes, CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
@@ -446,9 +446,9 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
     }
 
     /// <summary>
-    /// PUNTO DI ESTENSIONE (T16): chiamato per ogni scrittura nella transazione in corso, DOPO che le modifiche sono scritte e PRIMA del commit.
-    /// Qui T16 ricalcola il matching (<c>MatchingService</c>) per i giorni e gli sport toccati (nuovi e, se cambiano, vecchi: <see cref="CalendarChange.PreviousDay"/>
-    /// e <see cref="CalendarChange.PreviousSport"/>). Per ora non fa nulla: la tabella <c>matches</c> la popola T16.
+    /// Chiamato per ogni scrittura nella transazione in corso, DOPO che le modifiche sono scritte e PRIMA del commit: <see cref="MatchingService"/> ricalcola gli
+    /// abbinamenti per i giorni toccati (nuovi e, se cambiano, vecchi: <see cref="CalendarChange.PreviousDay"/>; lo sport vecchio e' coperto perche' le coppie si
+    /// rivalutano per giorno e non per sport) con la semantica di <c>OnEntryChanged</c> del Core.
     /// </summary>
-    private Task OnEntriesChangedAsync(IReadOnlyList<CalendarChange> changes, CancellationToken ct) => Task.CompletedTask;
+    private Task OnEntriesChangedAsync(IReadOnlyList<CalendarChange> changes, CancellationToken ct) => matching.OnEntriesChangedAsync(changes, ct);
 }
