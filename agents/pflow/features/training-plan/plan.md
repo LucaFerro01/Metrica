@@ -506,7 +506,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T15: Host: API dei piani periodizzati
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-012, REQ-013…REQ-021, REQ-039, REQ-042, REQ-043, AC-008…AC-012
 **Depends on:** T08, T14
 **Tier:** strong — contratto API pubblico con generazione, applicazione al calendario e confronto con dati di analytics

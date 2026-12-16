@@ -78,8 +78,8 @@ public sealed partial class ApiOpenApiTests(TimescaleFixture db)
             Assert.Contains("bearer", operation.GetProperty("security").GetRawText(), StringComparison.OrdinalIgnoreCase);
         }
 
-        // Nessuna operazione oltre a quelle dei template e del calendario (le altre aree arrivano nei task successivi).
-        Assert.Equal(Operations.Length + CalendarOpenApiTests.Operations.Length, root.GetProperty("paths").EnumerateObject().Sum(p => p.Value.EnumerateObject().Count()));
+        // Nessuna operazione oltre a quelle dei template, del calendario e dei piani (le altre aree arrivano nei task successivi).
+        Assert.Equal(Operations.Length + CalendarOpenApiTests.Operations.Length + PlanOpenApiTests.Operations.Length, root.GetProperty("paths").EnumerateObject().Sum(p => p.Value.EnumerateObject().Count()));
         var scheme = root.GetProperty("components").GetProperty("securitySchemes").EnumerateObject().Single();
         Assert.Equal("http", scheme.Value.GetProperty("type").GetString());
         Assert.Equal("bearer", scheme.Value.GetProperty("scheme").GetString());

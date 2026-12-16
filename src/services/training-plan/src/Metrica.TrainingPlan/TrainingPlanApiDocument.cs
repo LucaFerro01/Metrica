@@ -8,7 +8,7 @@ namespace Metrica.TrainingPlan;
 
 /// <summary>
 /// Documento OpenAPI del servizio. Intestazione, schema di sicurezza Bearer (JWT con audience <c>metrica-training-plan</c>) su ogni operazione,
-/// e per template e calendario: il filtro <c>sport</c> come enumerazione, <c>If-Match</c> obbligatorio nelle modifiche, le intestazioni <c>ETag</c> e
+/// e per template, calendario e piani: il filtro <c>sport</c> come enumerazione, <c>If-Match</c> obbligatorio nelle modifiche, le intestazioni <c>ETag</c> e
 /// <c>Location</c> nelle risposte e il documento degli step come oggetto. Nessun esempio: il documento descrive la forma, mai dati del piano.
 /// </summary>
 public static class TrainingPlanApiDocument
@@ -20,14 +20,16 @@ public static class TrainingPlanApiDocument
         TemplateEndpoints.CreateOperation + ":201", TemplateEndpoints.GetOperation + ":200", TemplateEndpoints.ReplaceOperation + ":200",
         CalendarEndpoints.CreateOperation + ":201", CalendarEndpoints.GetOperation + ":200", CalendarEndpoints.ReplaceOperation + ":200",
         CalendarEndpoints.MoveOperation + ":200", CalendarEndpoints.CopyOperation + ":201",
+        PlanEndpoints.CreateOperation + ":201", PlanEndpoints.GetOperation + ":200", PlanEndpoints.ReplaceOperation + ":200", PlanEndpoints.ApplyOperation + ":200",
     ];
 
-    private static readonly string[] LocationResponses = [TemplateEndpoints.CreateOperation, CalendarEndpoints.CreateOperation, CalendarEndpoints.CopyOperation];
+    private static readonly string[] LocationResponses = [TemplateEndpoints.CreateOperation, CalendarEndpoints.CreateOperation, CalendarEndpoints.CopyOperation, PlanEndpoints.CreateOperation];
 
     private static readonly string[] IfMatchOperations =
     [
         TemplateEndpoints.ReplaceOperation, TemplateEndpoints.DeleteOperation,
         CalendarEndpoints.ReplaceOperation, CalendarEndpoints.DeleteOperation, CalendarEndpoints.MoveOperation, CalendarEndpoints.CopyOperation,
+        PlanEndpoints.ReplaceOperation, PlanEndpoints.DeleteOperation, PlanEndpoints.ApplyOperation,
     ];
 
     private static readonly string[] DateQueryParameters = ["from", "to"];
@@ -38,7 +40,12 @@ public static class TrainingPlanApiDocument
     public static OpenApiOptions AddTrainingPlanApiDocument(this OpenApiOptions options)
     {
         // Il documento degli step e' l'unico JsonElement delle API: nome stabile e leggibile nel client generato.
-        options.CreateSchemaReferenceId = type => IsDocumentType(type.Type) ? "WorkoutDocument" : OpenApiOptions.CreateDefaultSchemaReferenceId(type);
+        // Il documento del piano e il giorno disponibile della bozza hanno tipi propri (stesso motivo: nome stabile nel client generato).
+        options.CreateSchemaReferenceId = type =>
+            IsDocumentType(type.Type) ? "WorkoutDocument"
+            : type.Type == typeof(PlanDocumentPayload) ? "PlanDocument"
+            : type.Type == typeof(DraftDay) ? "DraftDay"
+            : OpenApiOptions.CreateDefaultSchemaReferenceId(type);
 
         options.AddDocumentTransformer((document, _, _) =>
         {
@@ -67,6 +74,31 @@ public static class TrainingPlanApiDocument
             {
                 schema.Type = JsonSchemaType.Object;
                 schema.Description = "Documento degli step: schemaVersion, sport e nodes (sport singolo) oppure segments (multisport).";
+            }
+
+            if (context.JsonTypeInfo.Type == typeof(PlanDocumentPayload))
+            {
+                schema.Type = JsonSchemaType.Object;
+                schema.Description = "Documento del piano: schemaVersion, sport, goal (name, date, raceType), startDate e mesocycles (phase, microcycles con targetTss, targetHours, isRecovery e workouts).";
+            }
+
+            if (context.JsonTypeInfo.Type == typeof(DraftDay))
+            {
+                schema.Type = JsonSchemaType.String | JsonSchemaType.Integer;
+                schema.Description = "Giorno della settimana: nome inglese (monday..sunday) oppure numero 0..6 con 0 = domenica (come DayOfWeek).";
+            }
+
+            // I giorni disponibili della bozza: l'elemento dell'array e' un testo o un intero (il tipo avvolgente non lo descrive da solo).
+            if (context.JsonTypeInfo.Type == typeof(PlanDraftRequest) && schema.Properties is not null && schema.Properties.TryGetValue("availableDays", out var days))
+            {
+                if (days is OpenApiSchema concrete)
+                {
+                    concrete.Items = new OpenApiSchema
+                    {
+                        Type = JsonSchemaType.String | JsonSchemaType.Integer,
+                        Description = "Giorno della settimana: nome inglese (monday..sunday) oppure numero 0..6 con 0 = domenica (come DayOfWeek).",
+                    };
+                }
             }
 
             return Task.CompletedTask;

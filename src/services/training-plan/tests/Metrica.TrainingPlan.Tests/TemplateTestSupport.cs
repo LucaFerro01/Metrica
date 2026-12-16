@@ -237,7 +237,8 @@ internal sealed class TemplateRig : IAsyncDisposable
     public string? LastToken { get; private set; }
 
     public static async Task<TemplateRig> StartAsync(
-        TimescaleFixture db, FakeAnalytics? analytics = null, ILoggerProvider? logs = null, bool traceLogs = false)
+        TimescaleFixture db, FakeAnalytics? analytics = null, ILoggerProvider? logs = null, bool traceLogs = false,
+        IReadOnlyDictionary<string, string?>? extraSettings = null)
     {
         await MigratedDatabase.EnsureAsync(db);
         var issuer = new TestTokenIssuer();
@@ -248,6 +249,11 @@ internal sealed class TemplateRig : IAsyncDisposable
         {
             settings["Logging:LogLevel:Default"] = "Trace";
             settings["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] = "Trace";
+        }
+
+        foreach (var (key, value) in extraSettings ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
         }
 
         var host = TrainingPlanHost.Development(

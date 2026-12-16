@@ -39,6 +39,10 @@ public static class ApiErrorCodes
     public const string InvalidRange = "invalid-range";
     public const string RangeTooLarge = "range-too-large";
 
+    // Piani.
+    public const string PlanNotFound = "plan-not-found";
+    public const string PlanNotApplied = "plan-not-applied";
+
     // Codici dei campi (come in analytics; i codici del documento vengono dal Core).
     public const string Required = "required";
     public const string InvalidType = "invalid-type";
@@ -176,6 +180,40 @@ internal static class ApiProblems
             title: "Intervallo non valido",
             statusCode: StatusCodes.Status400BadRequest,
             detail: "L'intervallo non √® valido: 'from' non pu√≤ seguire 'to'.");
+
+    // ---------- piani ----------
+
+    /// <summary>404 identico per un piano inesistente e per uno di un altro utente (REQ-039).</summary>
+    public static IResult PlanNotFound() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.PlanNotFound),
+            title: "Piano non trovato",
+            statusCode: StatusCodes.Status404NotFound,
+            detail: "Il piano richiesto non esiste.");
+
+    /// <summary>409: il piano e' cambiato dopo l'ultima lettura (stesso <c>type</c> di template e voci, testo del piano).</summary>
+    public static IResult PlanVersionConflict() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.VersionConflict),
+            title: "Versione superata",
+            statusCode: StatusCodes.Status409Conflict,
+            detail: "Il piano Ë cambiato dopo l'ultima lettura (o le sue voci di calendario sono cambiate durante l'operazione): rileggilo e riprova.");
+
+    /// <summary>409: l'utente ha raggiunto il tetto di piani (testo fisso: non dice quanti ne ha).</summary>
+    public static IResult PlanLimitExceeded() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.LimitExceeded),
+            title: "Troppi piani",
+            statusCode: StatusCodes.Status409Conflict,
+            detail: "Hai gi‡ il numero massimo di piani: cancellane qualcuno prima di crearne altri.");
+
+    /// <summary>400: il confronto richiede un piano con la data di inizio (applicato o con <c>startDate</c> nel documento).</summary>
+    public static IResult PlanNotApplied() =>
+        Results.Problem(
+            type: TypeOf(ApiErrorCodes.PlanNotApplied),
+            title: "Piano senza data di inizio",
+            statusCode: StatusCodes.Status400BadRequest,
+            detail: "Il piano non ha una data di inizio: applicalo al calendario (apply) prima di confrontarlo.");
 
     /// <summary>400: oltre <see cref="CalendarService.MaxRangeDays"/> giorni con gli estremi.</summary>
     public static IResult RangeTooLarge() =>

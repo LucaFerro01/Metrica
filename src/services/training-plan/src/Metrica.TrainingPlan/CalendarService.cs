@@ -267,7 +267,105 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
             return CalendarWriteResult.Of(CalendarWriteStatus.Done);
         }, ct);
 
+    // ---------- applicazione di un piano (T15) ----------
+
+    /// <summary>
+    /// Transazione di una modifica del calendario guidata da un piano (<c>apply</c>): apre la transazione, prende il blocco consultivo per utente (come la
+    /// creazione di una voce: nessun'altra creazione si intrufola tra il conteggio e la scrittura) ed esegue <paramref name="work"/>, che decide se confermare.
+    /// </summary>
+    internal async Task<T> InUserTransactionAsync<T>(Guid userId, Func<Task<(T Result, bool Commit)>> work, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockAsync(userId, ct);
+        var (result, commit) = await work();
+        if (commit)
+        {
+            await transaction.CommitAsync(ct);
+        }
+
+        return result;
+    }
+
+    /// <summary>Le voci generate dal piano (<c>plan_id</c>), TRACCIATE dal contesto, con il fatto che abbiano un abbinamento in vigore (<c>automatic</c> o <c>manual</c>).</summary>
+    internal async Task<IReadOnlyList<(CalendarEntry Entry, bool Matched)>> PlanEntriesAsync(Guid userId, Guid planId, CancellationToken ct)
+    {
+        var rows = await db.CalendarEntries.ForUser(userId)
+            .Where(e => e.PlanId == planId)
+            .OrderBy(e => e.Day).ThenBy(e => e.CreatedAt).ThenBy(e => e.Id)
+            .Select(e => new
+            {
+                Entry = e,
+                Matched = db.Matches.ForUser(userId).Any(m => m.CalendarEntryId == e.Id && (m.State == ActiveAutomatic || m.State == ActiveManual)),
+            })
+            .ToListAsync(ct);
+        return [.. rows.Select(r => (r.Entry, r.Matched))];
+    }
+
+    /// <summary>Una nuova voce generata da un piano: snapshot del documento, versione 1, non modificata a mano.</summary>
+    internal CalendarEntry NewPlanEntry(Guid userId, Guid planId, string phase, DateOnly day, string title, string sport, string documentJson, int schemaVersion)
+    {
+        var now = Now();
+        return new CalendarEntry
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            Day = day,
+            Sport = sport,
+            Title = title,
+            Document = documentJson,
+            SchemaVersion = schemaVersion,
+            PlanId = planId,
+            Phase = phase,
+            EditedByUser = false,
+            Version = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+    }
+
+    /// <summary>
+    /// Scrive le voci di un piano: rimuove <paramref name="remove"/> (tracciate, con la versione letta come token di concorrenza), aggiunge <paramref name="add"/> e
+    /// chiama il punto di estensione con TUTTE le modifiche (<see cref="CalendarChangeKind.Deleted"/> e <see cref="CalendarChangeKind.Created"/>), nella stessa transazione e
+    /// nello stesso <c>SaveChanges</c> delle altre modifiche tracciate (il piano). Tutto o niente: oltre il limite di voci o con una voce cambiata nel frattempo non si scrive nulla.
+    /// Va chiamata dentro <see cref="InUserTransactionAsync{T}"/>.
+    /// </summary>
+    internal async Task<CalendarWriteStatus> WritePlanEntriesAsync(
+        Guid userId, IReadOnlyList<CalendarEntry> remove, IReadOnlyList<CalendarEntry> add, CancellationToken ct)
+    {
+        if (add.Count > 0)
+        {
+            var current = await db.CalendarEntries.ForUser(userId).CountAsync(ct);
+            if (current - remove.Count + add.Count > MaxEntriesPerUser)
+            {
+                return CalendarWriteStatus.LimitExceeded;
+            }
+        }
+
+        var changes = new List<CalendarChange>(remove.Count + add.Count);
+        changes.AddRange(remove.Select(e => new CalendarChange(CalendarChangeKind.Deleted, e, e.Day, e.Sport)));
+        changes.AddRange(add.Select(e => new CalendarChange(CalendarChangeKind.Created, e, null, null)));
+        db.CalendarEntries.RemoveRange(remove);
+        db.CalendarEntries.AddRange(add);
+        try
+        {
+            await SaveAsync(changes, ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return CalendarWriteStatus.Conflict;   // una voce (o il piano) e' cambiata dopo la lettura: nulla e' stato scritto
+        }
+
+        return CalendarWriteStatus.Done;
+    }
+
     // ---------- meccanismo comune ----------
+
+    /// <summary>Blocco consultivo di transazione per utente sulle creazioni di voci (conteggio e inserimento non si separano).</summary>
+    private async Task LockAsync(Guid userId, CancellationToken ct)
+    {
+        var lockKey = "training_plan:calendar:" + userId.ToString("N");
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
+    }
 
     /// <summary>Una scrittura = una transazione: confermata solo se l'esito e' <see cref="CalendarWriteStatus.Done"/>, altrimenti annullata.</summary>
     private async Task<CalendarWriteResult> InTransactionAsync(Func<Task<CalendarWriteResult>> work, CancellationToken ct)
@@ -289,8 +387,7 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
     private async Task<CalendarWriteResult> AddEntryAsync(
         Guid userId, DateOnly day, string title, string sport, WorkoutDocument document, string documentJson, CancellationToken ct)
     {
-        var lockKey = "training_plan:calendar:" + userId.ToString("N");
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))", ct);
+        await LockAsync(userId, ct);
 
         if (await db.CalendarEntries.ForUser(userId).CountAsync(ct) >= MaxEntriesPerUser)
         {
