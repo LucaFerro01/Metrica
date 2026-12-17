@@ -135,7 +135,8 @@ internal static class CalendarPlanning
         DateOnly today,
         AthleteThresholds thresholds,
         AthleteZones zones,
-        AnalyticsStatus analytics)
+        AnalyticsStatus analytics,
+        Action<PlannedTotals>? onTotals = null)
     {
         var items = new List<CalendarEntryItem>(rows.Count);
         foreach (var row in rows)
@@ -147,6 +148,7 @@ internal static class CalendarPlanning
             }
 
             var totals = TemplateResolution.Totals(document, thresholds, zones, out var resolved);
+            onTotals?.Invoke(totals);
             var match = MatchOf(row);
             var state = StateOf(entry, match is not null, today, out var reason);
             var matchState = entry.Sport == "multisport" ? MatchStates.NotMatchable

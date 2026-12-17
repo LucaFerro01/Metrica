@@ -30,6 +30,11 @@ internal static class AdherenceCalculator
         Ratio(movingSeconds, planned.DurationSeconds, planned.DurationPartial),
         Ratio(distanceMeters, planned.DistanceMeters, planned.DistancePartial));
 
+    /// <summary>Come <see cref="Volume(PlannedTotals, double?, double?)"/> per totali gia' sommati (Dashboard): stesse regole, stesso <c>Ratio</c>.</summary>
+    public static VolumeAdherence Volume(double? plannedSeconds, bool secondsPartial, double? plannedMeters, bool metersPartial, double? movingSeconds, double? distanceMeters) => new(
+        Ratio(movingSeconds, plannedSeconds, secondsPartial),
+        Ratio(distanceMeters, plannedMeters, metersPartial));
+
     private static double? Ratio(double? performed, double? planned, bool plannedPartial)
     {
         if (plannedPartial || planned is not { } p || !double.IsFinite(p) || p <= 0 || performed is not { } a || !double.IsFinite(a) || a < 0)
@@ -77,6 +82,6 @@ internal static class AdherenceCalculator
         return (new LoadAdherence(performed.Tss, planned, ratio is { } r && double.IsFinite(r) ? r : null), null);
     }
 
-    private static bool IsThresholdReason(PlannedTotals totals) =>
+    internal static bool IsThresholdReason(PlannedTotals totals) =>
         totals.StepLoads.Any(l => l.OmissionReason is StepReasons.MissingThreshold or StepReasons.InvalidThreshold or StepReasons.MissingZone or StepReasons.InvalidZone);
 }

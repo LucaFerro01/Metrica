@@ -590,7 +590,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T29: Host: endpoint Dashboard
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-021 (parte), REQ-036 (backend), REQ-039, AC-026 (parte backend)
 **Depends on:** T15, T16, T28
 **Tier:** strong — contratto API pubblico aggregato con dati di analytics (DEC-021)

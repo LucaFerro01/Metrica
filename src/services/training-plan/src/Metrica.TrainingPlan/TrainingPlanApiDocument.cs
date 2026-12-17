@@ -137,6 +137,16 @@ public static class TrainingPlanApiDocument
                 }
             }
 
+            if (name == DashboardEndpoints.GetOperation && operation.Responses is not null && operation.Responses.TryGetValue("200", out var dashboardOk) && dashboardOk is OpenApiResponse dashboardResponse)
+            {
+                dashboardResponse.Headers ??= new Dictionary<string, IOpenApiHeader>();
+                dashboardResponse.Headers["Cache-Control"] = new OpenApiHeader
+                {
+                    Description = "no-store: dati personali, mai in una cache.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+                };
+            }
+
             if (name is FitExportEndpoints.TemplateOperation or FitExportEndpoints.EntryOperation)
             {
                 DescribeFitExport(operation);

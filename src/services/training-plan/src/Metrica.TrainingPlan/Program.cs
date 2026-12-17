@@ -57,6 +57,7 @@ builder.Services.AddEventConsumer<TrainingPlanDbContext, ActivityRemoved, Activi
     ActivityRemovedConsumer.CreateOptions(builder.Configuration));
 builder.Services.AddOptions<PlanComparisonOptions>().Bind(builder.Configuration.GetSection(PlanComparisonOptions.SectionName));
 builder.Services.AddScoped<PlanComparisonService>();
+builder.Services.AddScoped<DashboardService>();   // lettura aggregata della Dashboard (T29, DEC-021)
 
 builder.Services.AddOpenApi(options => options.AddTrainingPlanApiDocument());
 
@@ -81,6 +82,7 @@ app.MapCalendarEndpoints();
 app.MapMatchEndpoints();
 app.MapPlanEndpoints();
 app.MapFitExportEndpoints();
+app.MapDashboardEndpoints();
 
 // Il fallback autenticato rende il confine di sicurezza esplicito: senza token valido per l'audience metrica-training-plan ogni percorso
 // e' 401 (e non rivela quali esistano), con un token valido e' 404, anche per un metodo HTTP sbagliato su un percorso esistente (non 405).
