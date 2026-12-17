@@ -103,6 +103,17 @@ internal sealed class CalendarService(TrainingPlanDbContext db, TimeProvider clo
     public async Task<IReadOnlyList<CalendarEntryRow>> ListAsync(Guid userId, DateOnly from, DateOnly to, CancellationToken ct) =>
         await Rows(userId, e => e.Day >= from && e.Day <= to).ToListAsync(ct);
 
+    /// <summary>
+    /// Le voci dell'intervallo (estremi inclusi) lette IN FLUSSO, una alla volta (giorno, creazione, id), senza abbinamenti e senza tracciamento: per l'esportazione (ICS), che di
+    /// ogni voce tiene solo poche cifre e scarta il documento. La memoria resta quella di una voce (non di fino a 5000 documenti) e la lettura e' una sola istruzione
+    /// (un'unica istantanea). Il chiamante non deve usare il contesto per altro finche' non ha finito di leggere.
+    /// </summary>
+    public IAsyncEnumerable<CalendarEntry> StreamAsync(Guid userId, DateOnly from, DateOnly to) =>
+        db.CalendarEntries.AsNoTracking().ForUser(userId)
+            .Where(e => e.Day >= from && e.Day <= to)
+            .OrderBy(e => e.Day).ThenBy(e => e.CreatedAt).ThenBy(e => e.Id)
+            .AsAsyncEnumerable();
+
     public Task<CalendarEntryRow?> FindAsync(Guid userId, Guid id, CancellationToken ct) =>
         Rows(userId, e => e.Id == id).SingleOrDefaultAsync(ct);
 

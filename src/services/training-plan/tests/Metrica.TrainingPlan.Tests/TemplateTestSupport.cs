@@ -250,9 +250,16 @@ internal sealed class TemplateRig : IAsyncDisposable
     /// <summary>L'ultimo token inviato da <see cref="SendAsync"/> (serve a verificare l'inoltro verso analytics).</summary>
     public string? LastToken { get; private set; }
 
+    /// <summary>Un token valido di <paramref name="user"/> (e' anche l'ultimo token inviato, <see cref="LastToken"/>).</summary>
+    public string TokenFor(Guid user, string audience = ApiAudiences.TrainingPlan)
+    {
+        LastToken = _issuer.Create(user, audience);
+        return LastToken;
+    }
+
     public static async Task<TemplateRig> StartAsync(
         TimescaleFixture db, FakeAnalytics? analytics = null, ILoggerProvider? logs = null, bool traceLogs = false,
-        IReadOnlyDictionary<string, string?>? extraSettings = null)
+        IReadOnlyDictionary<string, string?>? extraSettings = null, Action<IServiceCollection>? configureServices = null, string? connectionString = null)
     {
         await MigratedDatabase.EnsureAsync(db);
         var issuer = new TestTokenIssuer();
@@ -280,7 +287,9 @@ internal sealed class TemplateRig : IAsyncDisposable
             {
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(clock);
-            });
+                configureServices?.Invoke(services);
+            },
+            connectionString);
         return new TemplateRig(issuer, jwks, host, clock, analytics);
     }
 

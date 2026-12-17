@@ -645,7 +645,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T18: Host: esportazione ICS, privacy, errori e prestazioni
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-032, REQ-039, REQ-041, REQ-042, REQ-043, REQ-044, REQ-045, AC-021, AC-022, AC-023, AC-024, AC-028
 **Depends on:** T09, T14, T15, T16, T17, T28, T29
 **Tier:** strong — nuovo endpoint di esportazione, gestore globale degli errori e verifiche trasversali di privacy, isolamento e concorrenza

@@ -13,23 +13,18 @@ internal static class AnalyticsClientRegistration
     /// </summary>
     public static IServiceCollection AddAnalyticsClient(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddOptions<AnalyticsOptions>().Bind(configuration.GetSection(AnalyticsOptions.SectionName));
+        // Chiavi sconosciute e valori non validi fanno fallire l'avvio (messaggio con il nome della chiave); lettura alla prima risoluzione.
+        services.AddSingleton<IValidateOptions<AnalyticsOptions>, AnalyticsOptionsValidator>();
+        services.AddOptions<AnalyticsOptions>()
+            .Bind(configuration.GetSection(AnalyticsOptions.SectionName), binder => binder.ErrorOnUnknownConfiguration = true)
+            .ValidateOnStart();
         services.AddHttpContextAccessor();
         services.TryAddSingleton(TimeProvider.System);
 
         services.AddHttpClient<IAnalyticsGateway, AnalyticsClient>((provider, client) =>
             {
                 var options = provider.GetRequiredService<IOptions<AnalyticsOptions>>().Value;
-                if (!Uri.TryCreate(options.InternalAddress, UriKind.Absolute, out var address)
-                    || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps))
-                {
-                    throw new InvalidOperationException("La configurazione 'Analytics:InternalAddress' non e' un indirizzo HTTP assoluto.");
-                }
-
-                if (!double.IsFinite(options.TimeoutSeconds) || options.TimeoutSeconds <= 0)
-                {
-                    throw new InvalidOperationException("La configurazione 'Analytics:TimeoutSeconds' deve essere positiva.");
-                }
+                var address = new Uri(options.InternalAddress, UriKind.Absolute);   // gia' validato da AnalyticsOptionsValidator
 
                 client.BaseAddress = address;
                 client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);

@@ -201,24 +201,9 @@ public static class CalendarEndpoints
             return Results.Unauthorized();
         }
 
-        if (!CalendarRequestParser.TryQueryDate(request, "from", out var from))
+        if (!CalendarRangeQuery.TryRead(request, out var from, out var to, out var problem))
         {
-            return ApiProblems.InvalidDateQuery("from");
-        }
-
-        if (!CalendarRequestParser.TryQueryDate(request, "to", out var to))
-        {
-            return ApiProblems.InvalidDateQuery("to");
-        }
-
-        if (from > to)
-        {
-            return ApiProblems.InvalidRange();
-        }
-
-        if (to.DayNumber - from.DayNumber + 1 > CalendarService.MaxRangeDays)
-        {
-            return ApiProblems.RangeTooLarge();
+            return problem!;
         }
 
         var rows = await service.ListAsync(userId, from, to, ct);

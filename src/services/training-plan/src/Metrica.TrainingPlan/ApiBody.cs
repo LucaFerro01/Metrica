@@ -20,8 +20,15 @@ internal static class ApiBody
     private const int MaxDepth = 32;
 
     /// <summary>L'oggetto JSON del corpo, o <c>null</c> se manca, e' troppo grande, non e' JSON valido o non e' un oggetto.</summary>
+    /// <exception cref="BadHttpRequestException">415 se un corpo e' presente ma il tipo di contenuto non e' <c>application/json</c> (o <c>+json</c>): il gestore globale
+    /// (<see cref="UnhandledErrorMiddleware"/>) risponde <c>urn:metrica:problem:unsupported-media-type</c>. Un corpo assente o vuoto resta <c>null</c> (<c>invalid-body</c>).</exception>
     public static async Task<JsonElement?> ReadObjectAsync(HttpRequest request, CancellationToken ct)
     {
+        if (!request.HasJsonContentType() && (request.ContentLength is > 0 || request.Headers.ContainsKey(Microsoft.Net.Http.Headers.HeaderNames.TransferEncoding)))
+        {
+            throw new BadHttpRequestException("Tipo di contenuto non supportato.", StatusCodes.Status415UnsupportedMediaType);
+        }
+
         var buffer = ArrayPool<byte>.Shared.Rent(MaxBytes + 1);
         try
         {

@@ -14,7 +14,7 @@ namespace Metrica.TrainingPlan;
 /// servizio e' l'unico a decidere cosa si scrive. In Development sostituisce anche la pagina di errore dello sviluppatore, che mostrerebbe
 /// lo stack: e' registrato dentro di essa, quindi la intercetta per prima.</para>
 /// <para>Una richiesta interrotta dal client (<see cref="OperationCanceledException"/> con <c>RequestAborted</c>) non e' un errore: nessuna
-/// risposta e nessun log. Una <see cref="BadHttpRequestException"/> di Kestrel (400, 408, 413) e' un errore del client: stato proprio, nessun log di errore. Se la risposta e' gia' iniziata non si puo' piu' cambiarla: si registra il tipo e si chiude la connessione.</para>
+/// risposta e nessun log. Una <see cref="BadHttpRequestException"/> (400, 408, 413, 415) e' un errore del client: problema stabile con lo stato proprio (<see cref="GlobalProblems"/>), nessun log di errore. Se la risposta e' gia' iniziata non si puo' piu' cambiarla: si registra il tipo e si chiude la connessione.</para>
 /// </remarks>
 internal sealed class UnhandledErrorMiddleware(RequestDelegate next, ILogger<UnhandledErrorMiddleware> logger)
 {
@@ -33,15 +33,16 @@ internal sealed class UnhandledErrorMiddleware(RequestDelegate next, ILogger<Unh
         }
         catch (BadHttpRequestException bad)
         {
-            // Una richiesta malformata del client (corpo troncato, troppo grande, tempo scaduto: 400, 408, 413) non e' un errore del servizio:
-            // si risponde con il suo stato, senza corpo e senza log di errore.
+            // Una richiesta malformata del client (corpo troncato o troppo grande, tempo scaduto, tipo di contenuto non supportato: 400, 408, 413, 415)
+            // non e' un errore del servizio: problema stabile con lo stato proprio, nessun log di errore, nessun testo dell'eccezione.
             if (context.Response.HasStarted)
             {
                 context.Abort();
                 return;
             }
 
-            context.Response.StatusCode = bad.StatusCode;
+            ResetResponse(context);
+            await GlobalProblems.ClientError(context, bad.StatusCode).ExecuteAsync(context);
         }
         catch (Exception exception)
         {
@@ -56,16 +57,21 @@ internal sealed class UnhandledErrorMiddleware(RequestDelegate next, ILogger<Unh
                 return;
             }
 
-            // Nulla del corpo parziale resta: il tipo di contenuto e la lunghezza si ridefiniscono con la risposta fissa.
-            context.Response.ContentType = null;
-            context.Response.ContentLength = null;
+            // Nulla del corpo parziale resta: il tipo di contenuto, la lunghezza e le intestazioni di un download si ridefiniscono con la risposta fissa.
+            ResetResponse(context);
             context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-            await Results.Problem(
-                    type: ProblemType,
-                    title: "Errore interno",
-                    statusCode: StatusCodes.Status500InternalServerError,
-                    detail: "Il servizio non è riuscito a completare la richiesta.")
-                .ExecuteAsync(context);
+            await GlobalProblems.InternalError(context).ExecuteAsync(context);
         }
+    }
+
+    /// <summary>Toglie dalla risposta (non ancora iniziata) tutto cio' che un endpoint puo' aver gia' impostato per un esito di successo.</summary>
+    private static void ResetResponse(HttpContext context)
+    {
+        var headers = context.Response.Headers;
+        context.Response.ContentType = null;
+        context.Response.ContentLength = null;
+        headers.Remove(Microsoft.Net.Http.Headers.HeaderNames.ContentDisposition);
+        headers.Remove(Microsoft.Net.Http.Headers.HeaderNames.ETag);
+        headers.Remove("X-Metrica-Export-Warnings");
     }
 }

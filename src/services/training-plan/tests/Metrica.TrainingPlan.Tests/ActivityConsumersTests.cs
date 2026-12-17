@@ -376,7 +376,7 @@ public sealed class ActivityConsumersHostTests(TimescaleFixture db, NatsFixture 
     /// Isolamento: i durevoli sono sullo stesso NATS di ogni host avviato dai test. Si cancellano all'inizio e alla fine e si svuotano i
     /// subject di <c>activities</c> (i messaggi restano per sempre in <c>EVENTS</c>: un durevole ricreato rileggerebbe quelli di prima).
     /// </summary>
-    private sealed class Scenario : IAsyncDisposable
+    internal sealed class Scenario : IAsyncDisposable
     {
         private readonly NatsConnection _connection;
 

@@ -398,6 +398,37 @@ public sealed class PlanApplyTests(TimescaleFixture db)
         Assert.Single(entries, e => e.Day == "2026-09-24");
     }
 
+    /// <summary>
+    /// Due voci conservate sullo STESSO giorno (T29 / rinforzo di T18): una modificata a mano e una abbinata (abbinamento manuale), entrambe del piano e dello slot del 24 settembre.
+    /// La riapplicazione le conserva tutte e due (motivi <c>modified</c> e <c>matched</c>), non ne aggiunge una terza per quello slot e non tocca le altre voci.
+    /// </summary>
+    [Fact]
+    public async Task TwoPreservedEntriesOnTheSameDay_AreBothKept_WithTheirReasons_AndNoThirdOneIsAdded()
+    {
+        await using var rig = await TemplateRig.StartAsync(db);
+        var (user, _, _, plan) = await SameContentAsync(rig);
+        await rig.ApplyOkAsync(user, plan.Id, "2026-09-21", plan.ETag!);
+        var ids = await PlanSql.EntryIdsByDayAsync(db, user);
+        Assert.Equal(200, (await rig.PutEntryAsync(user, ids["2026-09-24"], CalendarSamples.Replace("Modificata a mano", "run", TemplateSamples.Ac001Document), "\"1\"")).Code);
+        var twin = Guid.NewGuid();
+        await CalendarSql.SeedEntryAsync(db, user, DateOnly.Parse("2026-09-24"), "Gemella abbinata", "run", TemplateSamples.MinimalDocument, twin, plan.Id, "base");
+        var (fact, _) = await CalendarSql.SeedFactAsync(db, user, DateOnly.Parse("2026-09-24"));
+        await CalendarSql.SeedMatchAsync(db, user, twin, fact, "manual", null);
+
+        var reply = await rig.ApplyAsync(user, plan.Id, "2026-09-21", "\"2\"");
+
+        Assert.Equal(200, reply.Code);
+        var json = reply.Json;
+        Assert.Equal((0, 2, 0, 7), (json.GetProperty("replaced").GetInt32(), json.GetProperty("preserved").GetInt32(), json.GetProperty("added").GetInt32(), json.GetProperty("unchanged").GetInt32()));
+        var reasons = json.GetProperty("preservedEntries").EnumerateArray().ToDictionary(p => p.GetProperty("entryId").GetGuid(), p => p.GetProperty("reason").GetString());
+        Assert.Equal("modified", reasons[ids["2026-09-24"]]);
+        Assert.Equal("matched", reasons[twin]);
+        var entries = await PlanSql.EntriesAsync(db, user);
+        Assert.Equal(9, entries.Count);   // le 8 del piano piu' la gemella
+        Assert.Equal(2, entries.Count(e => e.Day == "2026-09-24"));
+        Assert.Equal(1L, await CalendarSql.CountMatchesAsync(db, twin));
+    }
+
     // ---------- input, precondizioni e coerenza ----------
 
     [Fact]

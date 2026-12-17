@@ -67,6 +67,9 @@ internal sealed class MatchingService(TrainingPlanDbContext db, TimeProvider clo
     /// <summary>Tentativi di allargamento della finestra per le coppie liberate fuori da essa (le reali ne richiedono al piu' uno).</summary>
     private const int MaxWindowExpansions = 4;
 
+    /// <summary>Giri massimi della chiusura degli abbinamenti in <c>LoadAsync</c> (ogni giro aggiunge solo i capi nuovi delle righe lette).</summary>
+    private const int MaxClosureRounds = 16;
+
     private DateTimeOffset Now()
     {
         var now = clock.GetUtcNow();
@@ -372,33 +375,57 @@ internal sealed class MatchingService(TrainingPlanDbContext db, TimeProvider clo
             .Where(f => dayList.Contains(f.Day) || wantedFacts.Contains(f.Id))
             .ToListAsync(ct)).ToDictionary(f => f.Id);
 
-        var entryKeys = entries.Keys.ToArray();
-        var factKeys = facts.Keys.ToArray();
-        var matches = await db.Matches.ForUser(userId)
-            .Where(m => entryKeys.Contains(m.CalendarEntryId) || factKeys.Contains(m.ActivityFactId))
-            .ToListAsync(ct);
-
-        var missingEntries = matches.Select(m => m.CalendarEntryId).Where(id => !entries.ContainsKey(id)).Distinct().ToArray();
-        if (missingEntries.Length > 0)
+        // Chiusura: ogni voce e ogni attivita' dell'universo porta TUTTE le sue righe di abbinamento (anche quelle verso capi lontani), e i capi
+        // di queste righe entrano a loro volta, finche' l'insieme non cresce piu'. Senza, una voce (o un'attivita') caricata solo perche' capo di una
+        // riga lontana non mostrerebbe la sua coppia in vigore verso un capo NON caricato: il ricalcolo potrebbe proporgliene un'altra e violare gli
+        // indici unici parziali (23505). Ogni giro interroga solo le chiavi nuove; i giri sono limitati (le catene reali ne richiedono 1 o 2).
+        var matches = new Dictionary<Guid, Match>();
+        var queriedEntries = new HashSet<Guid>();
+        var queriedFacts = new HashSet<Guid>();
+        for (var round = 0; ; round++)
         {
-            foreach (var entry in await db.CalendarEntries.ForUser(userId).Where(e => missingEntries.Contains(e.Id)).ToListAsync(ct))
+            var newEntryKeys = entries.Keys.Where(queriedEntries.Add).ToArray();
+            var newFactKeys = facts.Keys.Where(queriedFacts.Add).ToArray();
+            if (newEntryKeys.Length == 0 && newFactKeys.Length == 0)
             {
-                entries[entry.Id] = entry;
+                break;
             }
-        }
 
-        var missingFacts = matches.Select(m => m.ActivityFactId).Where(id => !facts.ContainsKey(id)).Distinct().ToArray();
-        if (missingFacts.Length > 0)
-        {
-            foreach (var fact in await db.ActivityFacts.AsNoTracking().ForUser(userId).Where(f => missingFacts.Contains(f.Id)).ToListAsync(ct))
+            if (round >= MaxClosureRounds)
             {
-                facts[fact.Id] = fact;
+                throw new InvalidOperationException("La chiusura degli abbinamenti non si e' stabilizzata entro il numero massimo di giri.");
+            }
+
+            var found = await db.Matches.ForUser(userId)
+                .Where(m => newEntryKeys.Contains(m.CalendarEntryId) || newFactKeys.Contains(m.ActivityFactId))
+                .ToListAsync(ct);
+            foreach (var match in found)
+            {
+                matches[match.Id] = match;
+            }
+
+            var missingEntries = found.Select(m => m.CalendarEntryId).Where(id => !entries.ContainsKey(id)).Distinct().ToArray();
+            if (missingEntries.Length > 0)
+            {
+                foreach (var entry in await db.CalendarEntries.ForUser(userId).Where(e => missingEntries.Contains(e.Id)).ToListAsync(ct))
+                {
+                    entries[entry.Id] = entry;
+                }
+            }
+
+            var missingFacts = found.Select(m => m.ActivityFactId).Where(id => !facts.ContainsKey(id)).Distinct().ToArray();
+            if (missingFacts.Length > 0)
+            {
+                foreach (var fact in await db.ActivityFacts.AsNoTracking().ForUser(userId).Where(f => missingFacts.Contains(f.Id)).ToListAsync(ct))
+                {
+                    facts[fact.Id] = fact;
+                }
             }
         }
 
         // Un abbinamento con un capo che non e' dell'utente non si vede mai (la FK lo rende impossibile, ma l'isolamento non dipende da questo).
-        matches.RemoveAll(m => !entries.ContainsKey(m.CalendarEntryId) || !facts.ContainsKey(m.ActivityFactId) || m.UserId != userId);
-        return new Universe { Days = days, Entries = entries, Facts = facts, Matches = matches };
+        var usable = matches.Values.Where(m => entries.ContainsKey(m.CalendarEntryId) && facts.ContainsKey(m.ActivityFactId) && m.UserId == userId).ToList();
+        return new Universe { Days = days, Entries = entries, Facts = facts, Matches = usable };
     }
 
     private static Inputs BuildInputs(Universe universe)
@@ -414,14 +441,15 @@ internal sealed class MatchingService(TrainingPlanDbContext db, TimeProvider clo
         return new Inputs(workouts, activities, tombstoned);
     }
 
-    /// <summary>
-    /// Fatti pianificati di una voce, SENZA soglie ne' zone (il consumatore non ha il token dell'utente, DEC-001): durata e distanza dei soli step a tempo o a
-    /// distanza. Un multisport non si abbina mai (nessun calcolo); un documento non leggibile non da' valori (la voce resta abbinabile a mano).
-    /// </summary>
+    /// <summary>Fatti pianificati di una voce per chi sta fuori dal servizio (stesso calcolo di <see cref="ToWorkout"/>; <paramref name="memo"/> evita di risolvere piu' volte lo stesso documento).</summary>
     internal static PlannedWorkoutFacts PlannedFactsOf(
         CalendarEntry entry, Dictionary<(string Sport, int Schema, string Document), (double? Duration, double? Distance)>? memo = null) =>
         ToWorkout(entry, memo ?? []);
 
+    /// <summary>
+    /// Fatti pianificati di una voce, SENZA soglie ne' zone (il consumatore non ha il token dell'utente, DEC-001): durata e distanza dei soli step a tempo o a
+    /// distanza. Un multisport non si abbina mai (nessun calcolo); un documento non leggibile non da' valori (la voce resta abbinabile a mano).
+    /// </summary>
     private static PlannedWorkoutFacts ToWorkout(
         CalendarEntry entry, Dictionary<(string Sport, int Schema, string Document), (double? Duration, double? Distance)> memo)
     {

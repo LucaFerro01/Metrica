@@ -22,6 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Lettore ICS di prova gia' usato dai test del Core: lo stesso controllo strutturale vale per il file dell'endpoint. -->
+    <Compile Include="..\Metrica.TrainingPlan.Core.Tests\IcsTestReader.cs" Link="IcsTestReader.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Metrica.TrainingPlan\Metrica.TrainingPlan.csproj" />
     <ProjectReference Include="..\..\src\Metrica.TrainingPlan.Core\Metrica.TrainingPlan.Core.csproj" />
     <ProjectReference Include="..\..\..\..\shared\contracts\Metrica.Contracts\Metrica.Contracts.csproj" />

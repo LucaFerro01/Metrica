@@ -4,6 +4,7 @@ using Metrica.Contracts;
 using Metrica.Messaging;
 using Metrica.ServiceDefaults;
 using Metrica.TrainingPlan;
+using Microsoft.Extensions.Options;
 
 // Content root = cartella dell'assembly: appsettings*.json (Kestrel solo su 127.0.0.1:5085) si leggono anche se il
 // processo parte da un'altra cartella (`dotnet <dll>`); altrimenti Kestrel ricadrebbe su localhost:5000 o su ASPNETCORE_URLS.
@@ -55,7 +56,11 @@ builder.Services.AddEventConsumer<TrainingPlanDbContext, ActivitySnapshot, Activ
     ActivityUpdatedConsumer.CreateOptions(builder.Configuration));
 builder.Services.AddEventConsumer<TrainingPlanDbContext, ActivityRemoved, ActivityRemovedHandler>(
     ActivityRemovedConsumer.CreateOptions(builder.Configuration));
-builder.Services.AddOptions<PlanComparisonOptions>().Bind(builder.Configuration.GetSection(PlanComparisonOptions.SectionName));
+// Opzioni del confronto dei piani: chiavi sconosciute e valori non validi (secondi <= 0 o > 300) fanno fallire l'avvio, con il nome della chiave.
+builder.Services.AddSingleton<IValidateOptions<PlanComparisonOptions>, PlanComparisonOptionsValidator>();
+builder.Services.AddOptions<PlanComparisonOptions>()
+    .BindConfiguration(PlanComparisonOptions.SectionName, binder => binder.ErrorOnUnknownConfiguration = true)
+    .ValidateOnStart();
 builder.Services.AddScoped<PlanComparisonService>();
 builder.Services.AddScoped<DashboardService>();   // lettura aggregata della Dashboard (T29, DEC-021)
 
@@ -82,12 +87,13 @@ app.MapCalendarEndpoints();
 app.MapMatchEndpoints();
 app.MapPlanEndpoints();
 app.MapFitExportEndpoints();
+app.MapIcsExportEndpoints();
 app.MapDashboardEndpoints();
 
 // Il fallback autenticato rende il confine di sicurezza esplicito: senza token valido per l'audience metrica-training-plan ogni percorso
 // e' 401 (e non rivela quali esistano), con un token valido e' 404, anche per un metodo HTTP sbagliato su un percorso esistente (non 405).
 // Gli endpoint veri avranno comunque RequireAuthorization().
-app.MapFallback(() => Results.NotFound()).RequireAuthorization().ExcludeFromDescription();
+app.MapTrainingPlanFallback();   // vedi FallbackEndpoint: 404 autenticato, 415 per un corpo non JSON su un endpoint con corpo
 
 app.Run();
 

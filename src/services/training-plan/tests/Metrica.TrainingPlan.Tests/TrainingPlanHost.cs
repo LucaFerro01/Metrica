@@ -60,7 +60,8 @@ internal sealed class TrainingPlanHost(
         TestJwksServer jwks,
         IReadOnlyDictionary<string, string?>? extraStartupSettings = null,
         ILoggerProvider? logs = null,
-        Action<IServiceCollection>? configureServices = null)
+        Action<IServiceCollection>? configureServices = null,
+        string? connectionString = null)
     {
         var settings = new Dictionary<string, string?>
         {
@@ -76,7 +77,11 @@ internal sealed class TrainingPlanHost(
             settings[key] = value;
         }
 
-        return new TrainingPlanHost("Development", db.ConnectionStringFor("training_plan"), settings, logs, configureServices);
+        // Un'altra stringa di connessione (database irraggiungibile) serve ai test degli errori: lo stato 'Development' migrerebbe all'avvio, quindi in quel caso
+        // l'ambiente e' 'Staging' (nessuna migrazione, nessun OpenAPI); tutto il resto della configurazione e' identico.
+        return connectionString is null
+            ? new TrainingPlanHost("Development", db.ConnectionStringFor("training_plan"), settings, logs, configureServices)
+            : new TrainingPlanHost("Staging", connectionString, settings, logs, configureServices);
     }
 
     /// <summary>Avvia l'host (i servizi si risolvono alla prima richiesta o a <c>Services</c>) e restituisce un client.</summary>

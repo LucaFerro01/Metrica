@@ -562,7 +562,7 @@ public sealed class CalendarReadTests(TimescaleFixture db)
     // ---------- prestazioni (REQ-044 si misura in T18): niente N+1 ----------
 
     [Fact]
-    public async Task AMonthWith100Entries_IsReadWithAFewSqlCommands_NotOnePerEntry()
+    public async Task AMonthWith100Entries_IsReadWithExactlyOneSqlCommand_NotOnePerEntry()
     {
         var logs = new CapturingLogs();
         await using var analytics = SyntheticAnalytics.Full();
@@ -590,7 +590,7 @@ public sealed class CalendarReadTests(TimescaleFixture db)
         Assert.Equal(200, reply.Code);
         Assert.Equal(100, reply.Json.GetProperty("entries").GetArrayLength());
         Assert.Equal(20, reply.Json.GetProperty("entries").EnumerateArray().Count(e => e.GetProperty("state").GetString() == "matched"));
-        Assert.InRange(executed, 1, 3);   // una query per le voci con l'abbinamento, non una per voce
+        Assert.Equal(1, executed);   // UNA sola query (voci con l'abbinamento attivo): ne' una per voce ne' una per le soglie (analytics e' HTTP)
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(10), $"lettura troppo lenta: {stopwatch.Elapsed}");
     }
 

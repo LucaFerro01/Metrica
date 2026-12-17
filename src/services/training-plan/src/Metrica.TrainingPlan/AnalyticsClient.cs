@@ -21,6 +21,30 @@ internal sealed class AnalyticsOptions
 }
 
 /// <summary>
+/// Validazione di <see cref="AnalyticsOptions"/> all'avvio (<c>ValidateOnStart</c>): <c>Analytics:InternalAddress</c> deve essere un indirizzo HTTP o HTTPS assoluto,
+/// <c>Analytics:TimeoutSeconds</c> un numero finito maggiore di 0. I messaggi nominano la chiave e mai il valore.
+/// </summary>
+internal sealed class AnalyticsOptionsValidator : Microsoft.Extensions.Options.IValidateOptions<AnalyticsOptions>
+{
+    public Microsoft.Extensions.Options.ValidateOptionsResult Validate(string? name, AnalyticsOptions options)
+    {
+        var failures = new List<string>();
+        if (!Uri.TryCreate(options.InternalAddress, UriKind.Absolute, out var address)
+            || (address.Scheme != Uri.UriSchemeHttp && address.Scheme != Uri.UriSchemeHttps))
+        {
+            failures.Add($"{AnalyticsOptions.SectionName}:{nameof(AnalyticsOptions.InternalAddress)} deve essere un indirizzo HTTP o HTTPS assoluto.");
+        }
+
+        if (!double.IsFinite(options.TimeoutSeconds) || options.TimeoutSeconds <= 0)
+        {
+            failures.Add($"{AnalyticsOptions.SectionName}:{nameof(AnalyticsOptions.TimeoutSeconds)} deve essere un numero maggiore di 0.");
+        }
+
+        return failures.Count == 0 ? Microsoft.Extensions.Options.ValidateOptionsResult.Success : Microsoft.Extensions.Options.ValidateOptionsResult.Fail(failures);
+    }
+}
+
+/// <summary>
 /// Client tipizzato di <c>analytics</c> (DEC-001): inoltra l'<c>Authorization</c> della richiesta in corso e nessun'altra intestazione,
 /// un solo tentativo con timeout breve, mai eccezioni per problemi di HTTP/rete/JSON (<see cref="IAnalyticsGateway"/>).
 /// </summary>

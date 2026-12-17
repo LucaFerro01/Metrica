@@ -129,7 +129,7 @@ public static class TrainingPlanApiDocument
                     parameter.Required = false;
                 }
 
-                if (name == CalendarEndpoints.ListOperation && DateQueryParameters.Contains(parameter.Name))
+                if (name is CalendarEndpoints.ListOperation or IcsExportEndpoints.Operation && DateQueryParameters.Contains(parameter.Name))
                 {
                     parameter.Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "date" };
                     parameter.Required = true;
@@ -150,6 +150,11 @@ public static class TrainingPlanApiDocument
             if (name is FitExportEndpoints.TemplateOperation or FitExportEndpoints.EntryOperation)
             {
                 DescribeFitExport(operation);
+            }
+
+            if (name == IcsExportEndpoints.Operation)
+            {
+                DescribeIcsExport(operation);
             }
 
             if (IfMatchOperations.Contains(name))
@@ -189,6 +194,37 @@ public static class TrainingPlanApiDocument
 
             return Task.CompletedTask;
         });
+    }
+
+    /// <summary>Esportazione ICS: corpo <c>text/calendar</c> e intestazioni di risposta (nome del file fisso, mai testo dell'utente).</summary>
+    private static void DescribeIcsExport(OpenApiOperation operation)
+    {
+        if (operation.Responses is null || !operation.Responses.TryGetValue("200", out var response) || response is not OpenApiResponse ok)
+        {
+            return;
+        }
+
+        ok.Description = "File ICS del calendario dell'intervallo.";
+        ok.Content = new Dictionary<string, OpenApiMediaType>
+        {
+            ["text/calendar"] = new() { Schema = new OpenApiSchema { Type = JsonSchemaType.String } },
+        };
+        ok.Headers ??= new Dictionary<string, IOpenApiHeader>();
+        ok.Headers["Content-Disposition"] = new OpenApiHeader
+        {
+            Description = "attachment; filename=\"metrica-calendario.ics\" (nome fisso: nessun testo dell'utente).",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+        };
+        ok.Headers["Cache-Control"] = new OpenApiHeader
+        {
+            Description = "no-store: dati personali, mai in una cache.",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+        };
+        ok.Headers["X-Content-Type-Options"] = new OpenApiHeader
+        {
+            Description = "nosniff.",
+            Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+        };
     }
 
     /// <summary>Esportazione FIT: corpo binario, intestazioni di risposta e il parametro <c>segment</c> (intero da zero, facoltativo).</summary>
