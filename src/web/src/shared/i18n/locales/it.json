@@ -12,7 +12,13 @@
     "activities": "Attività",
     "upload": "Carica",
     "analysis": "Analisi",
-    "profile": "Profilo"
+    "profile": "Profilo",
+    "short": {
+      "dashboard": "Home",
+      "calendar": "Agenda",
+      "activities": "Attività"
+    },
+    "shortName": "{{short}}, {{full}}"
   },
   "settings": {
     "label": "Impostazioni",
@@ -1111,7 +1117,272 @@
     },
     "library": {
       "title": "Libreria allenamenti",
-      "description": "I tuoi modelli di allenamento, con gli step e l'esportazione."
+      "description": "I tuoi modelli di allenamento, con gli step e l'esportazione.",
+      "backToList": "Torna all'elenco",
+      "moveUp": "Sposta su: {{name}}",
+      "moveDown": "Sposta giù: {{name}}",
+      "remove": "Rimuovi: {{name}}",
+      "up": "Su",
+      "down": "Giù",
+      "removeShort": "Rimuovi",
+      "moved": "{{name}} spostato in posizione {{position}} di {{total}}.",
+      "removed": "{{name}} rimosso.",
+      "sports": {
+        "run": "Corsa",
+        "ride": "Bici",
+        "swim": "Nuoto",
+        "multisport": "Multisport"
+      },
+      "kinds": {
+        "warmup": "Riscaldamento",
+        "work": "Lavoro",
+        "recovery": "Recupero",
+        "cooldown": "Defaticamento",
+        "other": "Altro"
+      },
+      "units": {
+        "watt": "Watt (W)",
+        "bpm": "Battiti al minuto (bpm)",
+        "s/km": "Secondi per km (s/km)",
+        "s/100m": "Secondi per 100 m (s/100m)",
+        "m/s": "Metri al secondo (m/s)"
+      },
+      "unitShort": {
+        "watt": "W",
+        "bpm": "bpm",
+        "s/km": "s/km",
+        "s/100m": "s/100m",
+        "m/s": "m/s"
+      },
+      "metrics": {
+        "hr": "Frequenza cardiaca",
+        "power": "Potenza",
+        "run_pace": "Ritmo di corsa",
+        "swim_pace": "Ritmo di nuoto"
+      },
+      "step": {
+        "name": "Step {{number}}",
+        "add": "Aggiungi step",
+        "addTo": "Aggiungi step a: {{owner}}",
+        "addShort": "Aggiungi step",
+        "added": "Step aggiunto.",
+        "none": "Nessuno step.",
+        "kind": "Tipo di step",
+        "note": "Nota (facoltativa)"
+      },
+      "repeat": {
+        "name": "Ripetizione {{number}}",
+        "add": "Aggiungi ripetizione",
+        "addTo": "Aggiungi ripetizione a: {{owner}}",
+        "addShort": "Aggiungi ripetizione",
+        "added": "Ripetizione aggiunta.",
+        "tooDeep": "Le ripetizioni si annidano al massimo su due livelli.",
+        "repetitions": "Numero di ripetizioni",
+        "hint": "Da {{min}} a {{max}}."
+      },
+      "segment": {
+        "name": "Segmento {{number}}",
+        "scoped": "Segmento {{segment}}, {{name}}",
+        "sportName": "Segmento {{number}}: {{sport}}",
+        "transitionName": "Segmento {{number}}: transizione",
+        "moveUp": "Sposta su: {{name}}",
+        "moveDown": "Sposta giù: {{name}}",
+        "remove": "Rimuovi: {{name}}",
+        "removed": "{{name}} rimosso.",
+        "moved": "Segmento spostato in posizione {{position}} di {{total}}.",
+        "added": "Segmento aggiunto.",
+        "sport": "Sport del segmento",
+        "transitionSeconds": "Durata della transizione (secondi)",
+        "addSport": "Aggiungi segmento di sport",
+        "addTransition": "Aggiungi transizione"
+      },
+      "duration": {
+        "kind": "Durata dello step",
+        "kinds": {
+          "time": "A tempo",
+          "distance": "A distanza",
+          "open": "Aperta"
+        },
+        "seconds": "Tempo (secondi)",
+        "meters": "Distanza (metri)"
+      },
+      "target": {
+        "legend": "Target di intensità",
+        "relative": "Target relativo",
+        "absolute": "Target assoluto",
+        "none": "Nessuno",
+        "zone": "Zona",
+        "percent": "Percentuale della soglia",
+        "range": "Intervallo",
+        "metric": "Grandezza",
+        "zoneNumber": "Zona",
+        "zoneOption": "Zona {{zone}}",
+        "percentMin": "Percentuale minima",
+        "percentMax": "Percentuale massima",
+        "percentHint": "Per un valore singolo ripeti lo stesso numero. Massimo {{max}}.",
+        "unit": "Unità",
+        "min": "Minimo",
+        "max": "Massimo",
+        "rangeHint": "Per un valore singolo ripeti lo stesso numero. Per i ritmi sono solo limiti numerici."
+      },
+      "fieldErrors": {
+        "required": "Questo campo è obbligatorio.",
+        "invalid-type": "Il valore non è del tipo giusto.",
+        "invalid-format": "Il formato non è valido.",
+        "out-of-range": "Il valore è fuori dai limiti ammessi.",
+        "incompatible-unit": "L'unità o la grandezza non è ammessa per questo sport.",
+        "nesting-too-deep": "Le ripetizioni si annidano al massimo su due livelli.",
+        "too-many-steps": "Ci sono troppi step: il massimo è 200 (le ripetizioni non si contano due volte).",
+        "min-greater-than-max": "Il minimo supera il massimo.",
+        "not-finite": "Il valore non è un numero valido.",
+        "sport-mismatch": "Lo sport non corrisponde a quello degli step.",
+        "unknown-value": "Il valore non è tra quelli ammessi.",
+        "unknown-field": "Campo non riconosciuto.",
+        "exclusive-fields": "Questi campi non si possono usare insieme.",
+        "other": "Il valore non è valido."
+      },
+      "errors": {
+        "network": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
+        "server": "Il servizio non risponde in questo momento. Riprova tra poco.",
+        "unexpected": "Operazione non riuscita. Riprova.",
+        "templateNotFound": "Questo template non esiste più.",
+        "templateLimit": "Hai raggiunto il numero massimo di template: eliminane qualcuno prima di crearne altri.",
+        "entryLimit": "Hai raggiunto il numero massimo di voci di calendario: cancellane qualcuna prima di aggiungerne altre.",
+        "tooManySteps": "L'allenamento ha troppi passi, ripetizioni comprese, per un file FIT: riduci gli step o le ripetizioni.",
+        "retry": "Riprova",
+        "load": "Non è stato possibile caricare i dati. Riprova.",
+        "notNumber": "Inserisci un numero."
+      },
+      "conflict": {
+        "message": "Il template è stato modificato altrove dopo che lo hai aperto, quindi non è stato salvato. Ricarica la versione salvata: le modifiche non salvate di questa pagina andranno perse.",
+        "reload": "Ricarica la versione salvata",
+        "reloaded": "Versione salvata ricaricata."
+      },
+      "editor": {
+        "titleNew": "Nuovo template",
+        "titleEdit": "Modifica template",
+        "loading": "Caricamento del template…",
+        "created": "Template creato.",
+        "saved": "Template salvato.",
+        "name": "Nome",
+        "sport": "Sport",
+        "description": "Descrizione (facoltativa)",
+        "steps": "Step",
+        "segments": "Segmenti",
+        "stepCount": "Step: {{current}} su {{max}} (le ripetizioni non si contano due volte).",
+        "invalid_one": "Il template non è stato salvato: correggi il campo evidenziato.",
+        "invalid_other": "Il template non è stato salvato: correggi i {{count}} campi evidenziati.",
+        "invalidOther": "Alcuni errori non riguardano un campo che puoi modificare qui.",
+        "save": "Salva",
+        "unsaved": "Modifiche non salvate",
+        "savedVersion": "Versione salvata",
+        "savedVersionHint": "Anteprima, totali, esportazione e pianificazione si riferiscono all'ultima versione salvata, non alle modifiche non salvate.",
+        "saveFirst": "Salva il template per vedere l'anteprima, i totali e usare esportazione e «Pianifica»."
+      },
+      "list": {
+        "filter": "Filtra per sport",
+        "allSports": "Tutti gli sport",
+        "new": "Nuovo template",
+        "empty": "Non hai ancora nessun template: creane uno per iniziare.",
+        "emptyFiltered": "Nessun template per questo sport.",
+        "label": "Elenco dei template",
+        "loading": "Caricamento dei template…",
+        "duration": "Durata",
+        "distance": "Distanza",
+        "partial": "almeno {{value}} (parziale)",
+        "open": "Apri il template: {{name}}",
+        "openShort": "Apri"
+      },
+      "preview": {
+        "title": "Anteprima del profilo di intensità",
+        "chartLabel": "Profilo di intensità del template: intensità di ogni step nel tempo, relativa alla soglia.",
+        "series": "Intensità (1 = soglia)",
+        "axisX": "Tempo (minuti)",
+        "axisY": "Intensità (1 = soglia)",
+        "noIntensity": "L'intensità non è disponibile: servono target e soglie risolvibili. I dati di ogni step sono nella tabella.",
+        "gaps_one": "{{count}} step non ha un'intensità disponibile: nel grafico è un vuoto.",
+        "gaps_other": "{{count}} step non hanno un'intensità disponibile: nel grafico sono vuoti.",
+        "hidden_one": "{{count}} step senza durata nota non è disegnato.",
+        "hidden_other": "{{count}} step senza durata nota non sono disegnati.",
+        "collapsed": "Le ripetizioni non sono espanse nel grafico (troppi step): ogni blocco compare una volta sola. La tabella riporta il numero di ripetizioni.",
+        "tableLabel": "Step del template con durata, target e intensità",
+        "columns": {
+          "step": "Step",
+          "kind": "Tipo",
+          "duration": "Durata",
+          "distance": "Distanza",
+          "repetitions": "Ripetizioni",
+          "target": "Target risolto",
+          "intensity": "Intensità",
+          "status": "Stato"
+        },
+        "transition": "Transizione",
+        "resolved": "Risolto",
+        "openValue": "libera"
+      },
+      "totals": {
+        "title": "Totali",
+        "duration": "Durata",
+        "distance": "Distanza",
+        "load": "Carico (TSS)",
+        "notComputable": "non calcolabile",
+        "atLeast": "almeno {{value}}",
+        "partial": "Totale parziale: alcuni step non hanno un valore noto.",
+        "why_one": "Perché è parziale ({{count}} step)",
+        "why_other": "Perché è parziale ({{count}} step)",
+        "analyticsDown": "Le soglie e le zone non sono disponibili in questo momento: i target relativi non sono risolti e il carico può essere parziale o assente.",
+        "method": "Metodo del carico:",
+        "noMethod": "nessun metodo applicabile."
+      },
+      "reasons": {
+        "missing-threshold": "manca una soglia dell'atleta",
+        "invalid-threshold": "la soglia non è utilizzabile",
+        "missing-zone": "manca una zona dell'atleta",
+        "invalid-zone": "la zona non è utilizzabile",
+        "no-target": "lo step non ha un target",
+        "invalid-target": "il target non è valido",
+        "open-step": "durata libera",
+        "invalid-duration": "durata non valida",
+        "duration-unknown": "durata non nota",
+        "distance-unknown": "distanza non nota",
+        "open-ended-target": "target con un limite aperto",
+        "no-power-target": "manca un target di potenza",
+        "no-speed-target": "manca un target di ritmo o velocità",
+        "unsupported-sport": "sport senza metodo di carico",
+        "other": "motivo non descritto"
+      },
+      "methods": {
+        "power-np-coggan": "potenza (potenza normalizzata, Coggan)",
+        "pace-run-rtss": "ritmo di corsa (rTSS)",
+        "pace-swim-stss": "ritmo di nuoto (sTSS)",
+        "hr-banister-trimp": "frequenza cardiaca (TRIMP di Banister)",
+        "hr-banister-trimp-male": "frequenza cardiaca (TRIMP di Banister, uomo)",
+        "hr-banister-trimp-female": "frequenza cardiaca (TRIMP di Banister, donna)",
+        "other": "metodo non descritto"
+      },
+      "export": {
+        "title": "Esporta in FIT",
+        "help": "Scarica un file FIT workout dell'ultima versione salvata. I target relativi sono convertiti con le soglie e le zone di oggi.",
+        "helpMultisport": "Un file FIT contiene un solo sport: scarica un file per ogni segmento di sport. Le transizioni non hanno un file. I target relativi sono convertiti con le soglie e le zone di oggi.",
+        "download": "Scarica FIT",
+        "segment": "Scarica FIT: segmento {{number}} ({{sport}})",
+        "done": "File scaricato: {{filename}}.",
+        "warningsTitle": "Il file è stato scaricato, ma con queste avvertenze:",
+        "warnings": {
+          "unresolved-target": "Alcuni step hanno un target che non è stato possibile convertire: nel file sono senza target (aperti).",
+          "thresholds-missing": "Manca una soglia o una zona dell'atleta, necessaria a convertire i target relativi.",
+          "analytics-unavailable": "Soglie e zone non erano disponibili in questo momento, quindi i target relativi non sono stati convertiti.",
+          "unknown": "Il servizio ha segnalato un'avvertenza non descritta."
+        }
+      },
+      "plan": {
+        "title": "Pianifica",
+        "day": "Giorno",
+        "utcHint": "Il giorno è in UTC.",
+        "action": "Pianifica",
+        "done": "Allenamento pianificato per il {{day}}.",
+        "goToCalendar": "Vai al calendario"
+      }
     },
     "calendar": {
       "title": "Calendario",

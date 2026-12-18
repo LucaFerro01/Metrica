@@ -22,15 +22,20 @@ export interface NavItem {
     | 'nav.analysis'
     | 'nav.profile';
   icon: LucideIcon;
+  /**
+   * Etichetta più corta per la barra in basso, dove a 375 px otto voci lasciano circa 43 px a ciascuna: le etichette di più di otto
+   * caratteri (o larghe, come «Calendar») verrebbero troncate. La barra laterale usa sempre quella intera.
+   */
+  shortLabelKey?: 'nav.short.dashboard' | 'nav.short.calendar' | 'nav.short.activities';
 }
 
 /** Voci della navigazione principale, condivise dalla barra in basso (telefono) e da quella laterale (desktop). */
 export const navItems: readonly NavItem[] = [
-  { to: DASHBOARD_ROUTE, labelKey: 'nav.dashboard', icon: LayoutDashboard },
+  { to: DASHBOARD_ROUTE, labelKey: 'nav.dashboard', shortLabelKey: 'nav.short.dashboard', icon: LayoutDashboard },
   { to: LIBRARY_ROUTE, labelKey: 'nav.library', icon: Library },
-  { to: CALENDAR_ROUTE, labelKey: 'nav.calendar', icon: CalendarDays },
+  { to: CALENDAR_ROUTE, labelKey: 'nav.calendar', shortLabelKey: 'nav.short.calendar', icon: CalendarDays },
   { to: PLANS_ROUTE, labelKey: 'nav.plans', icon: ListChecks },
-  { to: '/activities', labelKey: 'nav.activities', icon: Activity },
+  { to: '/activities', labelKey: 'nav.activities', shortLabelKey: 'nav.short.activities', icon: Activity },
   { to: '/upload', labelKey: 'nav.upload', icon: Upload },
   { to: ANALYSIS_ROUTE, labelKey: 'nav.analysis', icon: ChartLine },
   { to: '/profilo', labelKey: 'nav.profile', icon: User },

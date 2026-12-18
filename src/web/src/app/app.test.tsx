@@ -193,7 +193,7 @@ describe('cambio lingua', () => {
     await user.click(within(group).getByRole('button', { name: 'English' }));
 
     const nav = await screen.findByRole('navigation', { name: 'Bottom navigation' });
-    expect(within(nav).getByRole('link', { name: 'Activities' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Activity, Activities' })).toBeInTheDocument();
     expect(within(nav).getByRole('link', { name: 'Upload' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Activities' })).toBeInTheDocument();

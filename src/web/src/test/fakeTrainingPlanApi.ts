@@ -18,6 +18,8 @@ export type DashboardResponse = components['schemas']['DashboardResponse'];
 export type PlanSummary = components['schemas']['PlanSummary'];
 export type PlanListResponse = components['schemas']['PlanListResponse'];
 export type PlannedLoad = components['schemas']['PlannedLoad'];
+export type ResolvedTemplate = components['schemas']['ResolvedTemplate'];
+export type ResolvedStepEntry = components['schemas']['ResolvedStepEntry'];
 
 export const SERVER_TITLE = 'TITOLO-DEL-SERVER';
 export const SERVER_DETAIL = 'DETTAGLIO-DEL-SERVER';
@@ -62,6 +64,50 @@ export function templateSummary(n: number, overrides: Partial<TemplateSummary> =
 export function templateResponse(n: number, overrides: Partial<TemplateResponse> = {}): TemplateResponse {
   const { id, name, sport, description, schemaVersion, version, createdAt, updatedAt } = templateSummary(n);
   return { id, name, sport, description, schemaVersion, version, createdAt, updatedAt, document: {}, ...overrides };
+}
+
+/** Totali risolti sintetici: tutto noto e completo, salvo quanto si sovrascrive. */
+export function resolvedTotals(overrides: Partial<ResolvedTemplate['totals']> = {}): ResolvedTemplate['totals'] {
+  return {
+    durationSeconds: 3600,
+    durationPartial: false,
+    durationPartialReasons: [],
+    distanceMeters: 10000,
+    distancePartial: false,
+    distancePartialReasons: [],
+    loadTss: 55,
+    loadPartial: false,
+    loadPartialReasons: [],
+    loadMethods: ['pace-run-rtss'],
+    loadMethodNote: 'NOTA-DEL-SERVER',
+    ...overrides,
+  };
+}
+
+/** Step risolto sintetico (una corsa a tempo con intensità nota), sovrascrivibile. */
+export function resolvedStep(path: string, overrides: Partial<ResolvedStepEntry> = {}): ResolvedStepEntry {
+  return {
+    path,
+    kind: 'work',
+    durationKind: 'time',
+    durationSeconds: 600,
+    distanceMeters: 2000,
+    durationUnknownReason: null,
+    distanceUnknownReason: null,
+    repetitions: 1,
+    status: 'resolved',
+    unresolvedReason: null,
+    origin: 'relative',
+    basis: 'zone',
+    relativeUnresolvedReason: null,
+    target: { unit: 's/km', min: 290, max: 310 },
+    load: { tss: 10, totalTss: 10, intensityFactor: 0.9, method: 'pace-run-rtss', omissionReason: null, primaryOmittedReason: null },
+    ...overrides,
+  };
+}
+
+export function resolvedTemplate(steps: ResolvedStepEntry[] = [resolvedStep('nodes[0]')], totals: Partial<ResolvedTemplate['totals']> = {}): ResolvedTemplate {
+  return { segments: [{ path: 'nodes', sport: 'run', transitionSeconds: null, steps }], totals: resolvedTotals(totals) };
 }
 
 export function calendarEntryItem(n: number, overrides: Partial<CalendarEntryItem> = {}): CalendarEntryItem {
@@ -178,6 +224,14 @@ export interface Call {
 
 export interface StubOptions {
   templates?: TemplateResponse[];
+  /** Dati risolti per template (`GET /templates/{id}`); di predefinito nessuno step e totali completi. */
+  resolved?: Record<string, ResolvedTemplate>;
+  /** Cifre dell'elenco per template (durata, distanza, parzialità). */
+  summaries?: Record<string, Partial<TemplateSummary>>;
+  /** Stato di analytics nella lettura di un template. */
+  analytics?: { available: boolean; reason: string | null };
+  /** Corpo e intestazioni del FIT (`GET /templates/{id}/export.fit`). */
+  fit?: { warnings?: string; disposition?: string };
   entries?: CalendarEntryItem[];
   plans?: PlanSummary[];
   dashboard?: DashboardResponse;
@@ -224,7 +278,13 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
     if (overridden) return overridden;
     const key = `${request.method} ${path}`;
 
-    if (key === 'GET /templates') return json({ items: [...templates.values()].map((t) => templateSummary(0, { ...t })), limit: 500 });
+    if (key === 'GET /templates') {
+      const sport = url.searchParams.get('sport');
+      const items = [...templates.values()]
+        .filter((t) => !sport || t.sport === sport)
+        .map((t) => ({ ...templateSummary(0, { ...t, ...options.summaries?.[t.id] }) }));
+      return json({ items, limit: 500 });
+    }
     if (key === 'POST /templates') {
       const created = templateResponse(0, { ...(body as TemplateRequest), id: uuid(++nextId), version: 1 });
       templates.set(created.id, created);
@@ -233,8 +293,25 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
     if (path.startsWith('/templates/')) {
       const current = templates.get(idOf(path, '/templates') ?? '');
       if (!current) return problem('template-not-found', 404);
+      if (path.endsWith('/export.fit')) {
+        const document = current.document as { segments?: unknown[] } | undefined;
+        const multisport = Array.isArray(document?.segments);
+        const segment = url.searchParams.get('segment');
+        if (!multisport && segment !== null) return problem('segment-not-applicable', 400);
+        if (multisport && segment === null) return problem('segment-required', 400);
+        const headers: Record<string, string> = {
+          'content-type': 'application/octet-stream',
+          'content-disposition': options.fit?.disposition ?? `attachment; filename="workout${segment === null ? '' : `-${Number(segment) + 1}`}.fit"`,
+        };
+        if (options.fit?.warnings) headers['x-metrica-export-warnings'] = options.fit.warnings;
+        return new Response(new Uint8Array([0x0e, 0x10, 0x00, 0x00]), { status: 200, headers });
+      }
       if (request.method === 'GET') {
-        return json({ ...current, analytics: { available: true, reason: null }, resolved: {} }, 200, { ETag: `"${current.version}"` });
+        return json(
+          { ...current, analytics: options.analytics ?? { available: true, reason: null }, resolved: options.resolved?.[current.id] ?? resolvedTemplate([], {}) },
+          200,
+          { ETag: `"${current.version}"` },
+        );
       }
       const failed = checkIfMatch(call.ifMatch, current.version);
       if (failed) return failed;
@@ -247,6 +324,17 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
         templates.delete(current.id);
         return noContent();
       }
+    }
+
+    if (key === 'POST /calendar/entries') {
+      const request_ = body as { day?: string; templateId?: string | null } | undefined;
+      if (!request_?.day) return validationProblem(['day', 'required']);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(request_.day)) return validationProblem(['day', 'invalid-format']);
+      const source = request_.templateId ? templates.get(request_.templateId) : undefined;
+      if (!source) return problem('template-not-found', 404);
+      const created = calendarEntryItem(0, { id: uuid(++nextId), day: request_.day, sport: source.sport, title: source.name });
+      entries.set(created.id, created);
+      return json({ ...created, schemaVersion: 1, document: source.document }, 201, { ETag: '"1"', Location: `/calendar/entries/${created.id}` });
     }
 
     if (key === 'GET /calendar') {

@@ -47,6 +47,10 @@ async function mount(path: string) {
   return view;
 }
 
+/** Nella barra in basso «Dashboard» e «Calendario» hanno un'etichetta corta (a 375 px otto voci non lasciano spazio): il nome accessibile la contiene e aggiunge quello intero. */
+const SHORT_NAMES: Record<string, string> = { Dashboard: 'Home, Dashboard', Calendario: 'Agenda, Calendario' };
+const linkName = (nav: string, link: string) => (nav === 'Navigazione in basso' ? (SHORT_NAMES[link] ?? link) : link);
+
 const PAGES = [
   { to: '/dashboard', link: 'Dashboard', heading: 'Dashboard' },
   { to: '/libreria', link: 'Libreria', heading: 'Libreria allenamenti' },
@@ -76,7 +80,7 @@ describe('navigazione', () => {
     await mount('/activities');
     const nav = await screen.findByRole('navigation', { name });
     for (const { to, link } of PAGES) {
-      expect(within(nav).getByRole('link', { name: link })).toHaveAttribute('href', to);
+      expect(within(nav).getByRole('link', { name: linkName(name, link) })).toHaveAttribute('href', to);
     }
     // Le voci esistenti restano.
     expect(within(nav).getByRole('link', { name: 'Attività' })).toHaveAttribute('href', '/activities');
@@ -104,6 +108,22 @@ describe('navigazione', () => {
     for (const link of within(bottom).getAllByRole('link')) expect(link).toHaveClass('min-h-11');
   });
 
+  it('nella barra in basso le etichette lunghe sono corte per non essere troncate a 375 px; la barra laterale le tiene intere', async () => {
+    stubTrainingPlanApi();
+    await mount('/dashboard');
+    const bottom = await screen.findByRole('navigation', { name: 'Navigazione in basso' });
+    const side = screen.getByRole('navigation', { name: 'Barra laterale' });
+    const dashboard = within(bottom).getByRole('link', { name: 'Home, Dashboard' });
+    expect(dashboard).toHaveTextContent(/^Home$/);
+    expect(dashboard).toHaveAttribute('title', 'Dashboard');
+    expect(within(bottom).getByRole('link', { name: 'Agenda, Calendario' })).toHaveTextContent(/^Agenda$/);
+    expect(within(side).getByRole('link', { name: 'Calendario' })).toHaveTextContent('Calendario');
+    // Le altre voci non cambiano: nessun nome speciale.
+    expect(within(bottom).getByRole('link', { name: 'Libreria' })).not.toHaveAttribute('title');
+    // Nessuna etichetta della barra in basso supera i 8 caratteri (oltre, a 375 px, si tronca).
+    for (const link of within(bottom).getAllByRole('link')) expect((link.textContent ?? '').length).toBeLessThanOrEqual(8);
+  });
+
   it('in inglese le voci e i titoli cambiano lingua', async () => {
     stubTrainingPlanApi();
     await mount('/libreria');
@@ -117,11 +137,19 @@ describe('navigazione', () => {
 });
 
 describe('rotte caricate a richiesta', () => {
-  it.each(PAGES)('$to mostra la pagina segnaposto e non fa richieste al servizio', async ({ to, heading }) => {
+  it.each(PAGES.filter((page) => page.to !== '/libreria'))('$to mostra la pagina segnaposto e non fa richieste al servizio', async ({ to, heading }) => {
     const api = stubTrainingPlanApi();
     await mount(to);
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
     expect(api.calls).toEqual([]);
+  });
+
+  it('/libreria è la Libreria vera (T21): chiede solo l\'elenco dei template', async () => {
+    const api = stubTrainingPlanApi();
+    await mount('/libreria');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Libreria allenamenti' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Nuovo template' })).toBeInTheDocument();
+    expect(api.calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /templates']);
   });
 
   it('mentre il chunk si carica la pagina mostra uno stato accessibile dentro il guscio, con la navigazione', async () => {

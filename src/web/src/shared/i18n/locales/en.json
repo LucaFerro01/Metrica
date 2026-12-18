@@ -12,7 +12,13 @@
     "activities": "Activities",
     "upload": "Upload",
     "analysis": "Analysis",
-    "profile": "Profile"
+    "profile": "Profile",
+    "short": {
+      "dashboard": "Home",
+      "calendar": "Agenda",
+      "activities": "Activity"
+    },
+    "shortName": "{{short}}, {{full}}"
   },
   "settings": {
     "label": "Settings",
@@ -1111,7 +1117,272 @@
     },
     "library": {
       "title": "Workout library",
-      "description": "Your workout templates, with their steps and export."
+      "description": "Your workout templates, with their steps and export.",
+      "backToList": "Back to the list",
+      "moveUp": "Move up: {{name}}",
+      "moveDown": "Move down: {{name}}",
+      "remove": "Remove: {{name}}",
+      "up": "Up",
+      "down": "Down",
+      "removeShort": "Remove",
+      "moved": "{{name}} moved to position {{position}} of {{total}}.",
+      "removed": "{{name}} removed.",
+      "sports": {
+        "run": "Run",
+        "ride": "Ride",
+        "swim": "Swim",
+        "multisport": "Multisport"
+      },
+      "kinds": {
+        "warmup": "Warm-up",
+        "work": "Work",
+        "recovery": "Recovery",
+        "cooldown": "Cool-down",
+        "other": "Other"
+      },
+      "units": {
+        "watt": "Watts (W)",
+        "bpm": "Beats per minute (bpm)",
+        "s/km": "Seconds per km (s/km)",
+        "s/100m": "Seconds per 100 m (s/100m)",
+        "m/s": "Metres per second (m/s)"
+      },
+      "unitShort": {
+        "watt": "W",
+        "bpm": "bpm",
+        "s/km": "s/km",
+        "s/100m": "s/100m",
+        "m/s": "m/s"
+      },
+      "metrics": {
+        "hr": "Heart rate",
+        "power": "Power",
+        "run_pace": "Run pace",
+        "swim_pace": "Swim pace"
+      },
+      "step": {
+        "name": "Step {{number}}",
+        "add": "Add step",
+        "addTo": "Add step to: {{owner}}",
+        "addShort": "Add step",
+        "added": "Step added.",
+        "none": "No steps.",
+        "kind": "Step type",
+        "note": "Note (optional)"
+      },
+      "repeat": {
+        "name": "Repeat {{number}}",
+        "add": "Add repeat",
+        "addTo": "Add repeat to: {{owner}}",
+        "addShort": "Add repeat",
+        "added": "Repeat added.",
+        "tooDeep": "Repeats can be nested two levels deep at most.",
+        "repetitions": "Number of repetitions",
+        "hint": "From {{min}} to {{max}}."
+      },
+      "segment": {
+        "name": "Segment {{number}}",
+        "scoped": "Segment {{segment}}, {{name}}",
+        "sportName": "Segment {{number}}: {{sport}}",
+        "transitionName": "Segment {{number}}: transition",
+        "moveUp": "Move up: {{name}}",
+        "moveDown": "Move down: {{name}}",
+        "remove": "Remove: {{name}}",
+        "removed": "{{name}} removed.",
+        "moved": "Segment moved to position {{position}} of {{total}}.",
+        "added": "Segment added.",
+        "sport": "Segment sport",
+        "transitionSeconds": "Transition duration (seconds)",
+        "addSport": "Add sport segment",
+        "addTransition": "Add transition"
+      },
+      "duration": {
+        "kind": "Step duration",
+        "kinds": {
+          "time": "By time",
+          "distance": "By distance",
+          "open": "Open"
+        },
+        "seconds": "Time (seconds)",
+        "meters": "Distance (metres)"
+      },
+      "target": {
+        "legend": "Intensity target",
+        "relative": "Relative target",
+        "absolute": "Absolute target",
+        "none": "None",
+        "zone": "Zone",
+        "percent": "Percentage of threshold",
+        "range": "Range",
+        "metric": "Measure",
+        "zoneNumber": "Zone",
+        "zoneOption": "Zone {{zone}}",
+        "percentMin": "Minimum percentage",
+        "percentMax": "Maximum percentage",
+        "percentHint": "For a single value, repeat the same number. Maximum {{max}}.",
+        "unit": "Unit",
+        "min": "Minimum",
+        "max": "Maximum",
+        "rangeHint": "For a single value, repeat the same number. For paces these are just numeric limits."
+      },
+      "fieldErrors": {
+        "required": "This field is required.",
+        "invalid-type": "The value is not of the right type.",
+        "invalid-format": "The format is not valid.",
+        "out-of-range": "The value is outside the allowed limits.",
+        "incompatible-unit": "This unit or measure is not allowed for this sport.",
+        "nesting-too-deep": "Repeats can be nested two levels deep at most.",
+        "too-many-steps": "There are too many steps: the maximum is 200 (repetitions are not counted twice).",
+        "min-greater-than-max": "The minimum is above the maximum.",
+        "not-finite": "The value is not a valid number.",
+        "sport-mismatch": "The sport does not match the sport of the steps.",
+        "unknown-value": "The value is not one of the allowed ones.",
+        "unknown-field": "Unrecognised field.",
+        "exclusive-fields": "These fields cannot be used together.",
+        "other": "The value is not valid."
+      },
+      "errors": {
+        "network": "Cannot reach the server. Check your connection and try again.",
+        "server": "The service is not responding right now. Try again shortly.",
+        "unexpected": "The operation failed. Try again.",
+        "templateNotFound": "This template no longer exists.",
+        "templateLimit": "You have reached the maximum number of templates: delete some before creating more.",
+        "entryLimit": "You have reached the maximum number of calendar entries: delete some before adding more.",
+        "tooManySteps": "The workout has too many steps, repetitions included, for a FIT file: reduce the steps or repetitions.",
+        "retry": "Try again",
+        "load": "The data could not be loaded. Try again.",
+        "notNumber": "Enter a number."
+      },
+      "conflict": {
+        "message": "The template was changed elsewhere after you opened it, so it was not saved. Reload the saved version: unsaved changes on this page will be lost.",
+        "reload": "Reload the saved version",
+        "reloaded": "Saved version reloaded."
+      },
+      "editor": {
+        "titleNew": "New template",
+        "titleEdit": "Edit template",
+        "loading": "Loading the template…",
+        "created": "Template created.",
+        "saved": "Template saved.",
+        "name": "Name",
+        "sport": "Sport",
+        "description": "Description (optional)",
+        "steps": "Steps",
+        "segments": "Segments",
+        "stepCount": "Steps: {{current}} of {{max}} (repetitions are not counted twice).",
+        "invalid_one": "The template was not saved: fix the highlighted field.",
+        "invalid_other": "The template was not saved: fix the {{count}} highlighted fields.",
+        "invalidOther": "Some errors are not about a field you can edit here.",
+        "save": "Save",
+        "unsaved": "Unsaved changes",
+        "savedVersion": "Saved version",
+        "savedVersionHint": "Preview, totals, export and planning refer to the last saved version, not to unsaved changes.",
+        "saveFirst": "Save the template to see the preview and totals and to use export and “Plan”."
+      },
+      "list": {
+        "filter": "Filter by sport",
+        "allSports": "All sports",
+        "new": "New template",
+        "empty": "You have no templates yet: create one to get started.",
+        "emptyFiltered": "No templates for this sport.",
+        "label": "Template list",
+        "loading": "Loading templates…",
+        "duration": "Duration",
+        "distance": "Distance",
+        "partial": "at least {{value}} (partial)",
+        "open": "Open the template: {{name}}",
+        "openShort": "Open"
+      },
+      "preview": {
+        "title": "Intensity profile preview",
+        "chartLabel": "Template intensity profile: the intensity of each step over time, relative to threshold.",
+        "series": "Intensity (1 = threshold)",
+        "axisX": "Time (minutes)",
+        "axisY": "Intensity (1 = threshold)",
+        "noIntensity": "Intensity is not available: targets and thresholds that can be resolved are needed. Each step's data is in the table.",
+        "gaps_one": "{{count}} step has no intensity available: it is a gap in the chart.",
+        "gaps_other": "{{count}} steps have no intensity available: they are gaps in the chart.",
+        "hidden_one": "{{count}} step with no known duration is not drawn.",
+        "hidden_other": "{{count}} steps with no known duration are not drawn.",
+        "collapsed": "Repetitions are not expanded in the chart (too many steps): each block appears once. The table lists the number of repetitions.",
+        "tableLabel": "Template steps with duration, target and intensity",
+        "columns": {
+          "step": "Step",
+          "kind": "Type",
+          "duration": "Duration",
+          "distance": "Distance",
+          "repetitions": "Repetitions",
+          "target": "Resolved target",
+          "intensity": "Intensity",
+          "status": "Status"
+        },
+        "transition": "Transition",
+        "resolved": "Resolved",
+        "openValue": "open"
+      },
+      "totals": {
+        "title": "Totals",
+        "duration": "Duration",
+        "distance": "Distance",
+        "load": "Load (TSS)",
+        "notComputable": "not computable",
+        "atLeast": "at least {{value}}",
+        "partial": "Partial total: some steps have no known value.",
+        "why_one": "Why it is partial ({{count}} step)",
+        "why_other": "Why it is partial ({{count}} steps)",
+        "analyticsDown": "Thresholds and zones are not available right now: relative targets are not resolved and the load may be partial or missing.",
+        "method": "Load method:",
+        "noMethod": "no applicable method."
+      },
+      "reasons": {
+        "missing-threshold": "an athlete threshold is missing",
+        "invalid-threshold": "the threshold cannot be used",
+        "missing-zone": "an athlete zone is missing",
+        "invalid-zone": "the zone cannot be used",
+        "no-target": "the step has no target",
+        "invalid-target": "the target is not valid",
+        "open-step": "open duration",
+        "invalid-duration": "invalid duration",
+        "duration-unknown": "unknown duration",
+        "distance-unknown": "unknown distance",
+        "open-ended-target": "target with an open limit",
+        "no-power-target": "no power target",
+        "no-speed-target": "no pace or speed target",
+        "unsupported-sport": "sport without a load method",
+        "other": "reason not described"
+      },
+      "methods": {
+        "power-np-coggan": "power (normalised power, Coggan)",
+        "pace-run-rtss": "run pace (rTSS)",
+        "pace-swim-stss": "swim pace (sTSS)",
+        "hr-banister-trimp": "heart rate (Banister TRIMP)",
+        "hr-banister-trimp-male": "heart rate (Banister TRIMP, male)",
+        "hr-banister-trimp-female": "heart rate (Banister TRIMP, female)",
+        "other": "method not described"
+      },
+      "export": {
+        "title": "Export to FIT",
+        "help": "Download a FIT workout file of the last saved version. Relative targets are converted using today's thresholds and zones.",
+        "helpMultisport": "A FIT file holds a single sport: download one file for each sport segment. Transitions have no file. Relative targets are converted using today's thresholds and zones.",
+        "download": "Download FIT",
+        "segment": "Download FIT: segment {{number}} ({{sport}})",
+        "done": "File downloaded: {{filename}}.",
+        "warningsTitle": "The file was downloaded, with these warnings:",
+        "warnings": {
+          "unresolved-target": "Some steps have a target that could not be converted: in the file they have no target (open).",
+          "thresholds-missing": "An athlete threshold or zone needed to convert relative targets is missing.",
+          "analytics-unavailable": "Thresholds and zones were not available right now, so relative targets were not converted.",
+          "unknown": "The service reported a warning that is not described."
+        }
+      },
+      "plan": {
+        "title": "Plan",
+        "day": "Day",
+        "utcHint": "The day is in UTC.",
+        "action": "Plan",
+        "done": "Workout planned for {{day}}.",
+        "goToCalendar": "Go to the calendar"
+      }
     },
     "calendar": {
       "title": "Calendar",
