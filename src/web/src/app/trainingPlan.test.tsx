@@ -137,11 +137,19 @@ describe('navigazione', () => {
 });
 
 describe('rotte caricate a richiesta', () => {
-  it.each(PAGES.filter((page) => page.to !== '/libreria'))('$to mostra la pagina segnaposto e non fa richieste al servizio', async ({ to, heading }) => {
+  it.each(PAGES.filter((page) => page.to !== '/libreria' && page.to !== '/calendario'))('$to mostra la pagina segnaposto e non fa richieste al servizio', async ({ to, heading }) => {
     const api = stubTrainingPlanApi();
     await mount(to);
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
     expect(api.calls).toEqual([]);
+  });
+
+  it('/calendario è il Calendario vero (T22): all\'apertura legge solo le voci della settimana visibile', async () => {
+    const api = stubTrainingPlanApi();
+    await mount('/calendario');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Calendario' })).toBeInTheDocument();
+    expect(await screen.findByText('Nessun allenamento pianificato in questo periodo.')).toBeInTheDocument();
+    expect(api.calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /calendar']);
   });
 
   it('/libreria è la Libreria vera (T21): chiede solo l\'elenco dei template', async () => {

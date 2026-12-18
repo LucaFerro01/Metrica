@@ -1,4 +1,5 @@
 import { trainingPlanClient } from '@/shared/api/client';
+import { downloadBlob } from './download';
 import { fieldProblems, problemCode } from './problems';
 import type { Failure } from './trainingPlanApi';
 
@@ -69,16 +70,7 @@ export async function exportTemplateFit(id: string, segment?: number): Promise<F
   }
 }
 
-/** Fa scaricare il file dal browser (collegamento temporaneo a un URL locale dell'oggetto). */
+/** Fa scaricare il file dal browser (l'URL locale si libera dopo qualche secondo, vedi `downloadBlob`). */
 export function saveFile(file: FitFile): void {
-  const url = URL.createObjectURL(file.blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = file.filename;
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // Il download è già partito: l'URL locale si libera subito dopo.
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  downloadBlob(file.blob, file.filename);
 }

@@ -171,15 +171,54 @@ export function dashboardResponse(overrides: Partial<DashboardResponse> = {}): D
   };
 }
 
-export function calendarList(range: { from: string; to: string }, entries: CalendarEntryItem[] = []): CalendarListResponse {
+const MS_PER_DAY = 86_400_000;
+const dayMs = (day: string) => Date.parse(`${day}T00:00:00Z`);
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const isRealDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) && !Number.isNaN(dayMs(day)) && dayOf(dayMs(day)) === day;
+/** Lunedì della settimana ISO del giorno (aritmetica UTC, senza fuso). */
+const mondayOf = (day: string) => dayOf(dayMs(day) - ((new Date(dayMs(day)).getUTCDay() + 6) % 7) * MS_PER_DAY);
+
+/** Somma di un campo pianificato come il servizio: i valori noti si sommano; `null` e `partial` rendono il totale parziale; nessun valore noto = `null`. */
+function sumPlanned(items: PlannedLoad[], value: 'durationSeconds' | 'distanceMeters' | 'loadTss', partial: 'durationPartial' | 'distancePartial' | 'loadPartial') {
+  const known = items.map((item) => item[value]).filter((x): x is number => x !== null);
+  return {
+    [value]: known.length === 0 ? null : known.reduce((a, b) => a + b, 0),
+    [partial]: items.some((item) => item[partial] || item[value] === null),
+  };
+}
+
+export function sumPlannedLoad(items: PlannedLoad[]): PlannedLoad {
+  return {
+    ...sumPlanned(items, 'durationSeconds', 'durationPartial'),
+    ...sumPlanned(items, 'distanceMeters', 'distancePartial'),
+    ...sumPlanned(items, 'loadTss', 'loadPartial'),
+  } as PlannedLoad;
+}
+
+/**
+ * Risposta di `GET /calendar`: le sole voci dell'intervallo (estremi inclusi, per giorno e poi per id), i totali dei giorni con voci e
+ * quelli delle settimane lunedì-domenica che le contengono (sommano solo le voci dell'intervallo).
+ */
+export function calendarList(range: { from: string; to: string }, entries: CalendarEntryItem[] = [], today = '2026-12-16'): CalendarListResponse {
+  const inRange = entries.filter((entry) => entry.day >= range.from && entry.day <= range.to).sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
+  const byKey = (key: (entry: CalendarEntryItem) => string) => {
+    const groups = new Map<string, CalendarEntryItem[]>();
+    for (const entry of inRange) groups.set(key(entry), [...(groups.get(key(entry)) ?? []), entry]);
+    return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b));
+  };
   return {
     from: range.from,
     to: range.to,
-    today: '2026-12-16',
+    today,
     analytics: { available: true, reason: null },
-    entries,
-    days: [],
-    weeks: [],
+    entries: inRange,
+    days: byKey((entry) => entry.day).map(([day, items]) => ({ day, entryCount: items.length, planned: sumPlannedLoad(items.map((item) => item.planned)) })),
+    weeks: byKey((entry) => mondayOf(entry.day)).map(([start, items]) => ({
+      start,
+      end: dayOf(dayMs(start) + 6 * MS_PER_DAY),
+      entryCount: items.length,
+      planned: sumPlannedLoad(items.map((item) => item.planned)),
+    })),
   };
 }
 
@@ -212,6 +251,16 @@ export function validationProblem(...errors: [field: string, code: string][]): R
   );
 }
 
+/** Controlli di `from`/`to` come il servizio: date reali (invalid-query), `from` non dopo `to` (invalid-range), al massimo 366 giorni (range-too-large). */
+function readRange(url: URL): { from: string; to: string } | Response {
+  const from = url.searchParams.get('from') ?? '';
+  const to = url.searchParams.get('to') ?? '';
+  if (!isRealDay(from) || !isRealDay(to)) return problem('invalid-query', 400);
+  if (from > to) return problem('invalid-range', 400);
+  if ((dayMs(to) - dayMs(from)) / MS_PER_DAY + 1 > 366) return problem('range-too-large', 400);
+  return { from, to };
+}
+
 export interface Call {
   method: string;
   /** Percorso senza il prefisso `/api/training-plan`. */
@@ -232,6 +281,8 @@ export interface StubOptions {
   analytics?: { available: boolean; reason: string | null };
   /** Corpo e intestazioni del FIT (`GET /templates/{id}/export.fit`). */
   fit?: { warnings?: string; disposition?: string };
+  /** Intestazione dell'ICS (`GET /calendar/export.ics`). */
+  ics?: { disposition?: string };
   entries?: CalendarEntryItem[];
   plans?: PlanSummary[];
   dashboard?: DashboardResponse;
@@ -241,11 +292,11 @@ export interface StubOptions {
 
 /**
  * Esito del controllo di `If-Match` come lo fa il servizio sulla versione corrente della risorsa: assente → 428,
- * non un solo ETag forte tra virgolette (compreso `*`) → 400, diverso dalla versione → 409; `undefined` se va bene.
+ * non un solo ETag forte con un intero positivo tra virgolette (compresi `*`, `"0"` e gli zeri iniziali) → 400, diverso dalla versione → 409; `undefined` se va bene.
  */
 export function checkIfMatch(header: string | null, version: number): Response | undefined {
   if (header === null) return problem('precondition-required', 428);
-  if (!/^"\d+"$/.test(header)) return problem('invalid-if-match', 400);
+  if (!/^"[1-9]\d*"$/.test(header)) return problem('invalid-if-match', 400);
   if (header !== `"${version}"`) return problem('version-conflict', 409);
   return undefined;
 }
@@ -258,6 +309,8 @@ function idOf(path: string, prefix: string): string | undefined {
 export function stubTrainingPlanApi(options: StubOptions = {}) {
   const templates = new Map((options.templates ?? []).map((t) => [t.id, t]));
   const entries = new Map((options.entries ?? []).map((e) => [e.id, e]));
+  /** Documento di ogni voce creata dal finto servizio (copia di quello del template, snapshot). */
+  const documents = new Map<string, unknown>();
   const calls: Call[] = [];
   let nextId = 5000;
 
@@ -334,30 +387,77 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
       if (!source) return problem('template-not-found', 404);
       const created = calendarEntryItem(0, { id: uuid(++nextId), day: request_.day, sport: source.sport, title: source.name });
       entries.set(created.id, created);
+      documents.set(created.id, source.document);
       return json({ ...created, schemaVersion: 1, document: source.document }, 201, { ETag: '"1"', Location: `/calendar/entries/${created.id}` });
     }
 
     if (key === 'GET /calendar') {
-      const query = Object.fromEntries(url.searchParams);
-      return json(calendarList({ from: query.from ?? '', to: query.to ?? '' }, [...entries.values()]));
+      const range = readRange(url);
+      if (range instanceof Response) return range;
+      return json(calendarList(range, [...entries.values()]));
+    }
+    if (key === 'GET /calendar/export.ics') {
+      const range = readRange(url);
+      if (range instanceof Response) return range;
+      return new Response('BEGIN:VCALENDAR\r\nVERSION:2.0\r\nEND:VCALENDAR\r\n', {
+        status: 200,
+        headers: {
+          'content-type': 'text/calendar; charset=utf-8',
+          'content-disposition': options.ics?.disposition ?? 'attachment; filename="metrica-calendario.ics"',
+        },
+      });
     }
     if (path.startsWith('/calendar/entries/')) {
       const current = entries.get(idOf(path, '/calendar/entries') ?? '');
       if (!current) return problem('entry-not-found', 404);
-      const failed = request.method === 'GET' ? undefined : checkIfMatch(call.ifMatch, current.version);
+      if (request.method === 'GET') {
+        return json(
+          { ...current, schemaVersion: 1, document: documents.get(current.id) ?? {}, analytics: { available: true, reason: null }, resolved: resolvedTemplate([], {}) },
+          200,
+          { ETag: `"${current.version}"` },
+        );
+      }
+      const failed = checkIfMatch(call.ifMatch, current.version);
       if (failed) return failed;
       if (request.method === 'DELETE') {
         entries.delete(current.id);
         return noContent();
       }
-      if (request.method === 'POST' && path.endsWith('/move')) {
-        const moved = { ...current, day: (body as { day: string }).day, version: current.version + 1 };
-        entries.set(current.id, moved);
-        return json(moved, 200, { ETag: `"${moved.version}"` });
+      if (request.method === 'PUT') {
+        const replacement = body as { title?: string; sport?: string; document?: unknown } | undefined;
+        if (!replacement?.title?.trim()) return validationProblem(['title', 'required']);
+        const replaced = { ...current, title: replacement.title, sport: replacement.sport ?? current.sport, version: current.version + 1, editedByUser: true };
+        entries.set(current.id, replaced);
+        documents.set(current.id, replacement.document);
+        return json({ ...replaced, schemaVersion: 1, document: replacement.document }, 200, { ETag: `"${replaced.version}"` });
       }
-      if (request.method === 'POST' && path.endsWith('/copy')) {
-        const copy = { ...current, id: uuid(++nextId), day: (body as { day: string }).day, version: 1 };
+      if (request.method === 'POST' && (path.endsWith('/move') || path.endsWith('/copy'))) {
+        const day = (body as { day?: string } | undefined)?.day;
+        if (day === undefined || day === '') return validationProblem(['day', 'required']);
+        if (!isRealDay(day)) return validationProblem(['day', 'invalid-format']);
+        if (path.endsWith('/move')) {
+          // Lo stesso giorno è un successo senza scrittura: stessa versione, stesso ETag.
+          if (day === current.day) return json(current, 200, { ETag: `"${current.version}"` });
+          const moved = { ...current, day, version: current.version + 1, editedByUser: true };
+          entries.set(current.id, moved);
+          return json(moved, 200, { ETag: `"${moved.version}"` });
+        }
+        const copy = {
+          ...current,
+          id: uuid(++nextId),
+          day,
+          version: 1,
+          editedByUser: false,
+          planId: null,
+          phase: null,
+          state: 'planned',
+          match: null,
+          matchState: 'none',
+          dissolvedReason: null,
+          adherence: null,
+        };
         entries.set(copy.id, copy);
+        documents.set(copy.id, documents.get(current.id) ?? {});
         return json(copy, 201, { ETag: '"1"', Location: `/calendar/entries/${copy.id}` });
       }
     }

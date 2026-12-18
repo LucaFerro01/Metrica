@@ -1386,7 +1386,161 @@
     },
     "calendar": {
       "title": "Calendar",
-      "description": "Planned and completed workouts, by week and by month. Days are in UTC."
+      "description": "Planned and completed workouts, by week and by month. Days are in UTC.",
+      "view": {
+        "label": "View",
+        "week": "Week",
+        "month": "Month"
+      },
+      "nav": {
+        "label": "Calendar navigation",
+        "previous": "Previous period",
+        "next": "Next period",
+        "today": "Today"
+      },
+      "range": {
+        "week": "Week {{week}}: {{from}} – {{to}}"
+      },
+      "utc": {
+        "note": "All calendar days are UTC days (Coordinated Universal Time), not days in your own time zone: a workout close to midnight may fall on the day before or after your local clock. Today (UTC): {{day}}."
+      },
+      "loading": "Loading the calendar…",
+      "empty": "No workouts planned in this period.",
+      "emptyDay": "No workouts.",
+      "count_one": "{{count}} workout",
+      "count_other": "{{count}} workouts",
+      "today": "today",
+      "close": "Cancel",
+      "addToDay": "Add workout",
+      "addToDayNamed": "Add workout: {{day}}",
+      "selectedDay": "Selected day: {{day}}",
+      "month": {
+        "group": "Days of the month",
+        "cell_one": "{{day}}: {{count}} workout",
+        "cell_other": "{{day}}: {{count}} workouts",
+        "cellNone": "{{day}}: no workouts"
+      },
+      "value": {
+        "atLeast": "at least {{value}} (partial)",
+        "unknownPartial": "cannot be computed",
+        "tss": "{{value}} TSS"
+      },
+      "plannedLine": "Planned: duration {{duration}}, distance {{distance}}, load {{load}}",
+      "totalLine": "Total: duration {{duration}}, distance {{distance}}, load {{load}}",
+      "state": {
+        "planned": "Planned",
+        "missed": "Not done",
+        "notMatchable": "Cannot be matched (multisport)",
+        "matchedAutomatic": "Completed, matched automatically",
+        "matchedManual": "Completed, matched manually",
+        "dissolved": "Match dissolved: {{reason}}"
+      },
+      "dissolvedReasons": {
+        "athlete-dissolved": "you dissolved it",
+        "manual-replaced": "it was replaced by a manual match",
+        "activity-reassigned": "the activity was matched to another workout",
+        "entry-moved": "the workout was moved more than 3 days from the activity",
+        "sport-changed": "the sport of the workout changed",
+        "activity-removed": "the activity was removed",
+        "reevaluated": "after recalculation it was no longer proposed",
+        "other": "reason not described"
+      },
+      "adherence": {
+        "line": "Volume adherence: {{value}}",
+        "values": "duration {{duration}}, distance {{distance}}",
+        "unavailable": "Volume adherence not available."
+      },
+      "actions": {
+        "move": "Move",
+        "moveNamed": "Move: {{title}}",
+        "copy": "Copy",
+        "copyNamed": "Copy: {{title}}",
+        "edit": "Edit",
+        "editNamed": "Edit: {{title}}",
+        "delete": "Delete",
+        "deleteNamed": "Delete: {{title}}"
+      },
+      "move": {
+        "day": "New day",
+        "hint": "UTC day (not the day in your time zone).",
+        "confirm": "Confirm the move",
+        "done": "“{{title}}” moved to {{day}}."
+      },
+      "copy": {
+        "day": "Day of the copy",
+        "hint": "UTC day (not the day in your time zone). The copy is a new workout, with no match.",
+        "confirm": "Confirm the copy",
+        "done": "“{{title}}” copied to {{day}}."
+      },
+      "edit": {
+        "title": "Title",
+        "hint": "Change the title: the steps stay those of the workout.",
+        "loading": "Reading the workout…",
+        "save": "Save",
+        "done": "Workout saved."
+      },
+      "delete": {
+        "question": "Delete “{{title}}” on {{day}}? This cannot be undone.",
+        "confirm": "Confirm the deletion",
+        "done": "“{{title}}” deleted."
+      },
+      "add": {
+        "open": "Plan a workout",
+        "template": "Template",
+        "choose": "Choose a template",
+        "chooseError": "Choose a template.",
+        "day": "Day",
+        "utcHint": "UTC day (not the day in your time zone).",
+        "submit": "Plan",
+        "loadingTemplates": "Loading the templates…",
+        "none": "You do not have any template yet: create one in the Library.",
+        "goToLibrary": "Go to the Library",
+        "done": "“{{title}}” planned for {{day}}."
+      },
+      "export": {
+        "title": "Export to ICS",
+        "help": "Download an ICS file with the workouts of the chosen range (at most 366 days), to import into another calendar. Dates are in UTC.",
+        "from": "From",
+        "to": "To",
+        "action": "Download ICS",
+        "done": "File downloaded: {{filename}}.",
+        "errors": {
+          "invalid-query": "Enter the start and end dates.",
+          "invalid-range": "The start date cannot be after the end date.",
+          "range-too-large": "The range can last at most 366 days."
+        }
+      },
+      "totals": {
+        "title": "Planned load by week",
+        "week": "Week {{week}}: {{from}} – {{to}}",
+        "none": "no workouts"
+      },
+      "table": {
+        "title": "Table equivalent to the grid",
+        "entriesLabel": "Workouts of the period, with day, state, adherence and planned load",
+        "day": "Day (UTC)",
+        "entry": "Workout",
+        "sport": "Sport",
+        "state": "State",
+        "adherence": "Adherence",
+        "duration": "Duration",
+        "distance": "Distance",
+        "load": "Load (TSS)",
+        "week": "Week",
+        "entries": "Workouts"
+      },
+      "errors": {
+        "network": "Cannot reach the server. Check your connection and try again.",
+        "server": "The service is not responding right now. Try again shortly.",
+        "unexpected": "Unexpected response from the server. Try again.",
+        "conflict": "The entry was changed elsewhere. Reload the calendar: unsaved changes are discarded.",
+        "notFound": "This workout no longer exists: reload the calendar.",
+        "templateNotFound": "This template no longer exists: choose another one.",
+        "entryLimit": "You have reached the limit of 5000 workouts in the calendar: delete some.",
+        "retry": "Try again",
+        "reload": "Reload the calendar",
+        "reloaded": "Calendar reloaded."
+      }
     },
     "plans": {
       "title": "Training plans",

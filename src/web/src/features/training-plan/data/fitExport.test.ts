@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { filenameFrom, parseWarnings } from './fitExport';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { filenameFrom, parseWarnings, saveFile } from './fitExport';
 
 describe('intestazioni dell\'esportazione FIT', () => {
   it('legge gli avvisi come codici noti, senza doppioni; un codice nuovo diventa generico', () => {
@@ -22,5 +22,24 @@ describe('intestazioni dell\'esportazione FIT', () => {
     expect(filenameFrom('attachment; filename="../../x.fit"')).not.toMatch(/[\\/]/);
     expect(filenameFrom("attachment; filename*=UTF-8''%2E%2E%2Fx.fit")).not.toMatch(/[\\/]/);
     expect(filenameFrom("attachment; filename*=UTF-8''%E0%A4%A")).toBe('workout.fit');
+  });
+});
+
+describe('saveFile', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('non libera l\'URL locale subito (0 ms) ma dopo qualche secondo', () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:finto'), revokeObjectURL: vi.fn() }));
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    saveFile({ blob: new Blob(['x']), filename: 'a.fit', warnings: [] });
+    vi.advanceTimersByTime(0);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(10_000);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:finto');
   });
 });

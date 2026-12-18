@@ -1386,7 +1386,161 @@
     },
     "calendar": {
       "title": "Calendario",
-      "description": "Gli allenamenti pianificati e svolti, per settimana e per mese. I giorni sono in UTC."
+      "description": "Gli allenamenti pianificati e svolti, per settimana e per mese. I giorni sono in UTC.",
+      "view": {
+        "label": "Vista",
+        "week": "Settimana",
+        "month": "Mese"
+      },
+      "nav": {
+        "label": "Navigazione del calendario",
+        "previous": "Periodo precedente",
+        "next": "Periodo successivo",
+        "today": "Oggi"
+      },
+      "range": {
+        "week": "Settimana {{week}}: {{from}} – {{to}}"
+      },
+      "utc": {
+        "note": "Tutti i giorni del calendario sono giorni UTC (tempo coordinato universale), non quelli del tuo fuso orario: un allenamento vicino alla mezzanotte può cadere nel giorno prima o dopo rispetto al tuo orologio. Oggi (UTC): {{day}}."
+      },
+      "loading": "Caricamento del calendario…",
+      "empty": "Nessun allenamento pianificato in questo periodo.",
+      "emptyDay": "Nessun allenamento.",
+      "count_one": "{{count}} allenamento",
+      "count_other": "{{count}} allenamenti",
+      "today": "oggi",
+      "close": "Annulla",
+      "addToDay": "Aggiungi allenamento",
+      "addToDayNamed": "Aggiungi allenamento: {{day}}",
+      "selectedDay": "Giorno selezionato: {{day}}",
+      "month": {
+        "group": "Giorni del mese",
+        "cell_one": "{{day}}: {{count}} allenamento",
+        "cell_other": "{{day}}: {{count}} allenamenti",
+        "cellNone": "{{day}}: nessun allenamento"
+      },
+      "value": {
+        "atLeast": "almeno {{value}} (parziale)",
+        "unknownPartial": "non calcolabile",
+        "tss": "{{value}} TSS"
+      },
+      "plannedLine": "Previsto: durata {{duration}}, distanza {{distance}}, carico {{load}}",
+      "totalLine": "Totale: durata {{duration}}, distanza {{distance}}, carico {{load}}",
+      "state": {
+        "planned": "Pianificato",
+        "missed": "Non svolto",
+        "notMatchable": "Non abbinabile (multisport)",
+        "matchedAutomatic": "Svolto, abbinato automaticamente",
+        "matchedManual": "Svolto, abbinato a mano",
+        "dissolved": "Abbinamento sciolto: {{reason}}"
+      },
+      "dissolvedReasons": {
+        "athlete-dissolved": "lo hai sciolto tu",
+        "manual-replaced": "è stato sostituito da un abbinamento manuale",
+        "activity-reassigned": "l'attività è stata abbinata a un altro allenamento",
+        "entry-moved": "l'allenamento è stato spostato oltre 3 giorni dall'attività",
+        "sport-changed": "lo sport dell'allenamento è cambiato",
+        "activity-removed": "l'attività è stata rimossa",
+        "reevaluated": "dopo il ricalcolo non era più proposto",
+        "other": "motivo non descritto"
+      },
+      "adherence": {
+        "line": "Aderenza di volume: {{value}}",
+        "values": "durata {{duration}}, distanza {{distance}}",
+        "unavailable": "Aderenza di volume non disponibile."
+      },
+      "actions": {
+        "move": "Sposta",
+        "moveNamed": "Sposta: {{title}}",
+        "copy": "Copia",
+        "copyNamed": "Copia: {{title}}",
+        "edit": "Modifica",
+        "editNamed": "Modifica: {{title}}",
+        "delete": "Elimina",
+        "deleteNamed": "Elimina: {{title}}"
+      },
+      "move": {
+        "day": "Nuovo giorno",
+        "hint": "Giorno UTC (non quello del tuo fuso orario).",
+        "confirm": "Conferma lo spostamento",
+        "done": "«{{title}}» spostato al {{day}}."
+      },
+      "copy": {
+        "day": "Giorno della copia",
+        "hint": "Giorno UTC (non quello del tuo fuso orario). La copia è un allenamento nuovo, senza abbinamento.",
+        "confirm": "Conferma la copia",
+        "done": "«{{title}}» copiato al {{day}}."
+      },
+      "edit": {
+        "title": "Titolo",
+        "hint": "Cambia il titolo: gli step restano quelli dell'allenamento.",
+        "loading": "Lettura dell'allenamento…",
+        "save": "Salva",
+        "done": "Allenamento salvato."
+      },
+      "delete": {
+        "question": "Eliminare «{{title}}» del {{day}}? L'operazione non si può annullare.",
+        "confirm": "Conferma l'eliminazione",
+        "done": "«{{title}}» eliminato."
+      },
+      "add": {
+        "open": "Pianifica un allenamento",
+        "template": "Template",
+        "choose": "Scegli un template",
+        "chooseError": "Scegli un template.",
+        "day": "Giorno",
+        "utcHint": "Giorno UTC (non quello del tuo fuso orario).",
+        "submit": "Pianifica",
+        "loadingTemplates": "Caricamento dei template…",
+        "none": "Non hai ancora nessun template: creane uno nella Libreria.",
+        "goToLibrary": "Vai alla Libreria",
+        "done": "«{{title}}» pianificato per il {{day}}."
+      },
+      "export": {
+        "title": "Esporta in ICS",
+        "help": "Scarica un file ICS con gli allenamenti dell'intervallo scelto (al massimo 366 giorni), da importare in un altro calendario. Le date sono in UTC.",
+        "from": "Dal",
+        "to": "Al",
+        "action": "Scarica ICS",
+        "done": "File scaricato: {{filename}}.",
+        "errors": {
+          "invalid-query": "Indica la data iniziale e quella finale.",
+          "invalid-range": "La data iniziale non può essere dopo quella finale.",
+          "range-too-large": "L'intervallo può durare al massimo 366 giorni."
+        }
+      },
+      "totals": {
+        "title": "Carico pianificato per settimana",
+        "week": "Settimana {{week}}: {{from}} – {{to}}",
+        "none": "nessun allenamento"
+      },
+      "table": {
+        "title": "Tabella equivalente alla griglia",
+        "entriesLabel": "Allenamenti del periodo, con giorno, stato, aderenza e carico pianificato",
+        "day": "Giorno (UTC)",
+        "entry": "Allenamento",
+        "sport": "Sport",
+        "state": "Stato",
+        "adherence": "Aderenza",
+        "duration": "Durata",
+        "distance": "Distanza",
+        "load": "Carico (TSS)",
+        "week": "Settimana",
+        "entries": "Allenamenti"
+      },
+      "errors": {
+        "network": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
+        "server": "Il servizio non risponde in questo momento. Riprova tra poco.",
+        "unexpected": "Risposta inattesa dal server. Riprova.",
+        "conflict": "La voce è stata modificata altrove. Ricarica il calendario: le modifiche non salvate vengono scartate.",
+        "notFound": "Questo allenamento non esiste più: ricarica il calendario.",
+        "templateNotFound": "Questo template non esiste più: scegline un altro.",
+        "entryLimit": "Hai raggiunto il limite di 5000 allenamenti nel calendario: eliminane qualcuno.",
+        "retry": "Riprova",
+        "reload": "Ricarica il calendario",
+        "reloaded": "Calendario ricaricato."
+      }
     },
     "plans": {
       "title": "Piani di allenamento",
