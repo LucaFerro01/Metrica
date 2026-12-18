@@ -134,10 +134,13 @@ internal sealed class NatsProbe(INatsJSContext js)
     /// <summary>Consumatori durevoli di analytics: <c>ActivityStored</c>, <c>ActivityUpdated</c>, <c>ActivityRemoved</c> (subject <c>activities.activity.stored|updated|deleted</c>).</summary>
     public static readonly string[] AnalyticsDurables = ["analytics-activity-stored", "analytics-activity-updated", "analytics-activity-deleted"];
 
+    /// <summary>Consumatori durevoli di training-plan: <c>ActivityStored</c>, <c>ActivityUpdated</c>, <c>ActivityRemoved</c> (stessi subject di analytics).</summary>
+    public static readonly string[] TrainingPlanDurables = ["training-plan-activity-stored", "training-plan-activity-updated", "training-plan-activity-deleted"];
+
     /// <summary>Tutti i consumatori durevoli dei servizi sullo stream <c>EVENTS</c>: si cancellano tra gli scenari (ogni host li ricrea all'avvio).</summary>
     private static readonly string[] AllDurables =
     [
-        ActivitiesDurable, "activities-activity-deleted", "activities-activity-source-revoked", .. IngestionDurables, .. AnalyticsDurables,
+        ActivitiesDurable, "activities-activity-deleted", "activities-activity-source-revoked", .. IngestionDurables, .. AnalyticsDurables, .. TrainingPlanDurables,
     ];
 
     /// <summary>Subject su cui <c>activities</c> pubblica gli eventi per analytics (e che analytics consuma).</summary>
@@ -165,6 +168,27 @@ internal sealed class NatsProbe(INatsJSContext js)
     public async Task<bool> AnalyticsDrainedAsync()
     {
         foreach (var durable in AnalyticsDurables)
+        {
+            try
+            {
+                if ((await Js.GetConsumerAsync(EventNames.EventsStream, durable)).Info is not { NumPending: 0, NumAckPending: 0 })
+                {
+                    return false;
+                }
+            }
+            catch (NatsJSApiException)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>I tre consumatori di training-plan hanno elaborato (o confermato) tutto.</summary>
+    public async Task<bool> TrainingPlanDrainedAsync()
+    {
+        foreach (var durable in TrainingPlanDurables)
         {
             try
             {

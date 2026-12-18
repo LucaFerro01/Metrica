@@ -675,7 +675,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T19: Test d'integrazione e inventari di sistema
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-022, REQ-040, REQ-046, AC-013, AC-022 (percorso completo)
 **Depends on:** T03, T16, T17, T18, T28, T29
 **Tier:** strong — scenario multi-servizio (gateway, identity, activities, analytics, training-plan) e inventario delle migrazioni e degli schemi

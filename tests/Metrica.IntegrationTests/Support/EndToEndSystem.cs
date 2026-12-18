@@ -65,12 +65,23 @@ internal sealed record SystemOptions
 
     /// <summary>Impostazioni aggiuntive di analytics (ad esempio <c>Recompute:BatchSize</c>, <c>Consumers:ActivityStored:MaxDeliver</c>).</summary>
     public IReadOnlyDictionary<string, string> AnalyticsSettings { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Se vero il sistema comprende anche il servizio VERO <c>training-plan</c> (ruolo <c>training_plan_svc</c>, schema <c>training_plan</c>, tre consumatori
+    /// durevoli) e il cluster <c>training-plan</c> del gateway punta ad esso; se falso il cluster punta a 127.0.0.1:1 (il gateway di prova non instrada
+    /// mai verso la porta di sviluppo 5085). Il servizio chiama analytics (<c>Analytics:InternalAddress</c>) per soglie, zone e carico: con
+    /// <see cref="Analytics"/> e' quello vero, senza e' un indirizzo dove non ascolta nessuno (le letture degradano).
+    /// </summary>
+    public bool TrainingPlan { get; init; }
+
+    /// <summary>Impostazioni aggiuntive di training-plan (ad esempio <c>Analytics:TimeoutSeconds</c>).</summary>
+    public IReadOnlyDictionary<string, string> TrainingPlanSettings { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>
 /// Lo scenario di un test: contenitori reali (TimescaleDB, NATS della fixture) e i servizi reali in processo su Kestrel: QUATTRO di
 /// norma (identity, ingestion, activities con porta effimera; il gateway su una porta preallocata, perche' l'issuer dei token e l'origine
-/// pubblica la contengono) e CINQUE con <see cref="SystemOptions.Analytics"/> (analytics, porta effimera). Il gateway ha le destinazioni YARP
+/// pubblica la contengono), CINQUE con <see cref="SystemOptions.Analytics"/> (analytics, porta effimera) e SEI aggiungendo <see cref="SystemOptions.TrainingPlan"/> (training-plan, porta effimera). Il gateway ha le destinazioni YARP
 /// sovrascritte con gli indirizzi reali degli altri.
 /// </summary>
 /// <remarks>
@@ -115,8 +126,10 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         IdentityService identity, IngestionService ingestion, ActivitiesService activities, GatewayService gateway,
         TestStravaServer? strava, PrivacyProbes secrets, string scenario,
         Dictionary<string, string> ingestionSettings, StravaWebhookSettings? webhook, string ingestionClientSecret,
-        Dictionary<string, string> activitiesSettings, AnalyticsService? analytics, Dictionary<string, string>? analyticsSettings, int analyticsPort)
+        Dictionary<string, string> activitiesSettings, AnalyticsService? analytics, Dictionary<string, string>? analyticsSettings, int analyticsPort,
+        TrainingPlanService? trainingPlan)
     {
+        TrainingPlan = trainingPlan;
         _ingestionSettings = ingestionSettings;
         _activitiesSettings = activitiesSettings;
         _analyticsSettings = analyticsSettings;
@@ -184,6 +197,9 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     /// <summary>Il servizio analytics (<see cref="SystemOptions.Analytics"/>); <c>null</c> se lo scenario non lo ha chiesto o non e' ancora partito (<see cref="SystemOptions.AnalyticsDeferred"/>).</summary>
     public AnalyticsService? Analytics { get; private set; }
 
+    /// <summary>Il servizio training-plan (<see cref="SystemOptions.TrainingPlan"/>); <c>null</c> se lo scenario non lo ha chiesto.</summary>
+    public TrainingPlanService? TrainingPlan { get; }
+
     public GatewayService Gateway { get; }
 
     /// <summary>Il finto Strava collegato a identity (<see cref="SystemOptions.Strava"/>); <c>null</c> se lo scenario non lo ha chiesto.</summary>
@@ -192,7 +208,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     /// <summary>
     /// Registro dei valori sensibili generati o letti dal test (password anche dei tentativi falliti, token, codici, <c>state</c>,
     /// secret): <see cref="AssertLogsContainNoPersonalData"/> e il controllo finale di <see cref="LogLeakLedger"/> li cercano in
-    /// TUTTI i log dei quattro servizi. Lo alimentano da sole le classi di supporto (<see cref="BrowserSession"/>, <see cref="ManualOidc"/>,
+    /// TUTTI i log dei servizi dello scenario. Lo alimentano da sole le classi di supporto (<see cref="BrowserSession"/>, <see cref="ManualOidc"/>,
     /// <see cref="NewStravaAthlete"/>); un test che crea un valore sensibile in altro modo lo registra qui.
     /// </summary>
     public PrivacyProbes Secrets { get; }
@@ -273,6 +289,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         IngestionService? ingestion = null;
         ActivitiesService? activities = null;
         AnalyticsService? analytics = null;
+        TrainingPlanService? trainingPlan = null;
         Dictionary<string, string>? analyticsSettings = null;
         var analyticsPort = 0;
         GatewayService? gateway = null;
@@ -306,7 +323,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 secrets.AddSecret("segreto del client di servizio di ingestion", ingestionClientSecret);
             }
 
-            // 2. I quattro servizi, uno alla volta (l'avvio concorrente di piu' WebApplicationFactory nello stesso processo non e'
+            // 2. I servizi (quattro di base), uno alla volta (l'avvio concorrente di piu' WebApplicationFactory nello stesso processo non e'
             //    provato): identity per primo (gli altri leggono le sue chiavi), il gateway per ultimo.
             var identitySettings = ServiceConfiguration.Load("identity", "Metrica.Identity");
             RemoveKeysUnder(identitySettings, "Identity:Gateway:RedirectUris");
@@ -452,6 +469,26 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 }
             }
 
+            if (options.TrainingPlan)
+            {
+                // training-plan: appsettings REALI del servizio, ruolo vero (training_plan_svc), il NATS e l'identity della fixture; analytics e' il
+                // servizio vero se lo scenario lo ha chiesto, altrimenti un indirizzo dove non ascolta nessuno (nessuna chiamata verso la porta 5084).
+                var trainingPlanSettings = ServiceConfiguration.Load("training-plan", "Metrica.TrainingPlan");
+                Apply(trainingPlanSettings, new Dictionary<string, string>
+                {
+                    ["Kestrel:Endpoints:Http:Url"] = "http://127.0.0.1:0",
+                    ["ConnectionStrings:TrainingPlan"] = PooledConnectionString(db.ConnectionStringFor("training_plan")),
+                    ["Nats:Url"] = nats.Url,
+                    ["Auth:Issuer"] = issuer,
+                    ["Auth:BackchannelAddress"] = identity.Address,
+                    ["Auth:ClockSkewSeconds"] = "0",
+                    ["Analytics:InternalAddress"] = analytics?.Address ?? "http://127.0.0.1:1",
+                });
+                Apply(trainingPlanSettings, options.TrainingPlanSettings);
+                trainingPlan = new TrainingPlanService(trainingPlanSettings, logs.ProviderFor("training-plan"));
+                trainingPlan.Launch();
+            }
+
             var gatewaySettings = ServiceConfiguration.Load("gateway", "Metrica.Gateway");
             // L'override sostituisce la destinazione "primary" del file reale: se non esistesse (o ce ne fossero altre) ne verrebbe
             // aggiunta una seconda e il gateway bilancerebbe anche verso l'indirizzo di sviluppo.
@@ -459,6 +496,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "ingestion");
             ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "activities");
             ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "analytics");
+            ServiceConfiguration.AssertSinglePrimaryDestination(gatewaySettings, "training-plan");
             Apply(gatewaySettings, new Dictionary<string, string>
             {
                 ["Kestrel:Endpoints:Http:Url"] = $"http://127.0.0.1:{gatewayPort}",
@@ -469,6 +507,8 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 // indirizzo locale dove non ascolta nessuno, cosi' il gateway di prova non instrada mai verso la porta di sviluppo 5084.
                 ["ReverseProxy:Clusters:analytics:Destinations:primary:Address"] =
                     analytics?.Address ?? (analyticsPort != 0 ? $"http://127.0.0.1:{analyticsPort}" : "http://127.0.0.1:1"),
+                // training-plan: il servizio vero se lo scenario lo ha chiesto, altrimenti un indirizzo locale dove non ascolta nessuno.
+                ["ReverseProxy:Clusters:training-plan:Destinations:primary:Address"] = trainingPlan?.Address ?? "http://127.0.0.1:1",
                 ["Auth:Issuer"] = issuer,
                 ["Auth:BackchannelAddress"] = identity.Address,
                 ["Auth:ClockSkewSeconds"] = "0",
@@ -481,7 +521,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
 
             system = new EndToEndSystem(
                 db, nats, logs, connection, tokens, gatewayPort, identity, ingestion, activities, gateway, strava, secrets, scenario,
-                ingestionSettings, webhook, ingestionClientSecret, activitiesSettings, analytics, analyticsSettings, analyticsPort);
+                ingestionSettings, webhook, ingestionClientSecret, activitiesSettings, analytics, analyticsSettings, analyticsPort, trainingPlan);
             await system.WaitUntilReadyAsync();
             if (options.StravaSync)
             {
@@ -510,6 +550,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                     await DisposeAllAsync(
                         [
                             () => gateway?.DisposeAsync() ?? ValueTask.CompletedTask,
+                            () => trainingPlan?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => analytics?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => activities?.DisposeAsync() ?? ValueTask.CompletedTask,
                             () => ingestion?.DisposeAsync() ?? ValueTask.CompletedTask,
@@ -539,7 +580,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
 
     /// <summary>
     /// Gli host devono essere gia' connessi a NATS (alcuni scenari fermano il server): stream creati dai due servizi, consumatore
-    /// durevole presente, relay dell'outbox in funzione, e le rotte di salute dei quattro servizi rispondono (identity e' pronta
+    /// durevole presente, relay dell'outbox in funzione, e le rotte di salute dei servizi rispondono (identity e' pronta
     /// quando il client del gateway e' nel database).
     /// </summary>
     private async Task WaitUntilReadyAsync()
@@ -574,6 +615,11 @@ internal sealed class EndToEndSystem : IAsyncDisposable
             await WaitUntilAnalyticsReadyAsync();
         }
 
+        if (TrainingPlan is not null)
+        {
+            await WaitUntilTrainingPlanReadyAsync();
+        }
+
         foreach (var address in new[] { Identity.Address, Ingestion.Address, Activities.Address, Gateway.Address })
         {
             await WaitUntilHealthyAsync(address);
@@ -604,6 +650,21 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         }
 
         await WaitUntilHealthyAsync(Analytics.Address);
+    }
+
+    /// <summary>training-plan e' connesso a NATS (stream pronti), i suoi tre consumatori durevoli esistono e risponde pronto (le migrazioni sono applicate).</summary>
+    private async Task WaitUntilTrainingPlanReadyAsync()
+    {
+        await TrainingPlan!.Services.GetRequiredService<INatsStreamsReadiness>().WhenReadyAsync(new CancellationTokenSource(Eventually.Normal).Token);
+        foreach (var durable in NatsProbe.TrainingPlanDurables)
+        {
+            await Eventually.AssertAsync(
+                () => NatsProbe.ConsumerExistsAsync(durable),
+                Eventually.Normal,
+                $"il consumatore durevole {durable} di training-plan esiste");
+        }
+
+        await WaitUntilHealthyAsync(TrainingPlan.Address);
     }
 
     /// <summary>
@@ -708,12 +769,12 @@ internal sealed class EndToEndSystem : IAsyncDisposable
     /// <summary>Registra cio che i log non devono contenere (file o eventi costruiti dal test).</summary>
     public void Protect(PrivacyProbes probes) => _probes.Add(probes);
 
-    /// <summary>I servizi che hanno scritto log in questo scenario (quattro, o cinque con analytics partito).</summary>
+    /// <summary>I servizi che hanno scritto log in questo scenario (quattro, piu' analytics e training-plan se partiti).</summary>
     public IReadOnlyList<string> RunningServices =>
-        Analytics is null ? LogLeakLedger.FourServices : [.. LogLeakLedger.FourServices, "analytics"];
+        [.. LogLeakLedger.FourServices, .. (Analytics is null ? [] : new[] { "analytics" }), .. (TrainingPlan is null ? [] : new[] { "training-plan" })];
 
     /// <summary>
-    /// REQ-034: nessun log dei quattro servizi (messaggi, valori di stato, scope, eccezioni) contiene i dati dei file e degli eventi
+    /// REQ-034: nessun log dei servizi dello scenario (messaggi, valori di stato, scope, eccezioni) contiene i dati dei file e degli eventi
     /// usati nello scenario, ne' email e password degli utenti. Verifica anche che i log non siano vuoti (altrimenti il controllo
     /// passerebbe a vuoto).
     /// </summary>
@@ -785,7 +846,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
         return all;
     }
 
-    /// <summary>Nessuna voce di livello Error o superiore nei log dei quattro servizi dopo <paramref name="mark"/> (vedi <see cref="LogSink.Count"/>).</summary>
+    /// <summary>Nessuna voce di livello Error o superiore nei log dei servizi dello scenario dopo <paramref name="mark"/> (vedi <see cref="LogSink.Count"/>).</summary>
     public void AssertNoErrorsSince(int mark)
     {
         var errors = Logs.Since(mark).Where(e => e.Level >= Microsoft.Extensions.Logging.LogLevel.Error).ToList();
@@ -803,6 +864,7 @@ internal sealed class EndToEndSystem : IAsyncDisposable
                 () => { ActivitiesClient.Dispose(); return ValueTask.CompletedTask; },
                 // Prima gli host (nessun consumatore vivo alla pulizia), ognuno comunque: un errore non ferma gli altri...
                 () => Gateway.DisposeAsync(),
+                () => TrainingPlan?.DisposeAsync() ?? ValueTask.CompletedTask,
                 () => Analytics?.DisposeAsync() ?? ValueTask.CompletedTask,
                 () => Activities.DisposeAsync(),
                 () => Ingestion.DisposeAsync(),
