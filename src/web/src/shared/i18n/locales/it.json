@@ -5,6 +5,10 @@
   "nav": {
     "bottomLabel": "Navigazione in basso",
     "sideLabel": "Barra laterale",
+    "dashboard": "Dashboard",
+    "library": "Libreria",
+    "calendar": "Calendario",
+    "plans": "Piani",
     "activities": "Attività",
     "upload": "Carica",
     "analysis": "Analisi",
@@ -30,7 +34,15 @@
     }
   },
   "common": {
-    "unavailable": "non disponibile"
+    "unavailable": "non disponibile",
+    "chart": {
+      "loading": "Caricamento del grafico…",
+      "showTable": "Mostra la tabella dei valori",
+      "hideTable": "Nascondi la tabella dei valori",
+      "legend": "Legenda",
+      "tableHint": "I valori sono anche nella tabella: usa «Mostra la tabella dei valori».",
+      "day": "Giorno (UTC)"
+    }
   },
   "notFound": {
     "title": "Pagina non trovata",
@@ -617,14 +629,6 @@
         "tooLarge": "L'intervallo è troppo ampio: al massimo {{max}} giorni."
       }
     },
-    "chart": {
-      "loading": "Caricamento del grafico…",
-      "showTable": "Mostra la tabella dei valori",
-      "hideTable": "Nascondi la tabella dei valori",
-      "legend": "Legenda",
-      "tableHint": "I valori sono anche nella tabella: usa «Mostra la tabella dei valori».",
-      "day": "Giorno (UTC)"
-    },
     "fitness": {
       "description": "CTL (forma), ATL (fatica) e TSB (freschezza) giorno per giorno, calcolati dal carico delle tue attività. Le date sono in UTC.",
       "loading": "Caricamento della curva di forma…",
@@ -1096,6 +1100,26 @@
           "unknown": "Anomalia non descritta."
         }
       }
+    }
+  },
+  "trainingPlan": {
+    "pageLoading": "Caricamento della pagina…",
+    "placeholder": "Questa sezione è in preparazione.",
+    "dashboard": {
+      "title": "Dashboard",
+      "description": "La tua settimana di allenamento, l'aderenza al piano e la curva di forma."
+    },
+    "library": {
+      "title": "Libreria allenamenti",
+      "description": "I tuoi modelli di allenamento, con gli step e l'esportazione."
+    },
+    "calendar": {
+      "title": "Calendario",
+      "description": "Gli allenamenti pianificati e svolti, per settimana e per mese. I giorni sono in UTC."
+    },
+    "plans": {
+      "title": "Piani di allenamento",
+      "description": "Piani periodizzati con macrociclo, mesocicli e microcicli."
     }
   }
 }

@@ -5,3 +5,6 @@ export { SelectField } from './SelectField';
 export { TextField } from './TextField';
 export { SegmentedControl, type SegmentedOption } from './SegmentedControl';
 export { cn } from './cn';
+export { ChartFigure, type LegendItem } from './ChartFigure';
+export { LoadingStatus } from './LoadingStatus';
+export { TableDisclosure } from './TableDisclosure';

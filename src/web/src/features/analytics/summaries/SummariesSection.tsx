@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { lazy, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { SelectField } from '@/shared/ui';
+import { SelectField, ChartFigure } from '@/shared/ui';
 import {
   analyticsKeys,
   fetchSummaries,
@@ -12,7 +12,6 @@ import {
 } from '../data/analyticsApi';
 import { todayIso } from '../data/dates';
 import { lastDays, type DateRangeValue } from '../data/ranges';
-import { ChartFigure } from '../display/ChartFigure';
 import { Explanation } from '../display/Explanation';
 import { QueryBody } from '../display/QueryBody';
 import { RangePicker } from '../display/RangePicker';
@@ -147,7 +146,7 @@ function SummariesResult({ data, sport, chart }: { data: SummariesResponse; spor
         >
           <BarsChart
             data={chartData}
-            labels={{ x: t('analytics.chart.day'), y: t(`analytics.summaries.axisY.${chart}`), series: t(`analytics.summaries.chartOptions.${chart}`) }}
+            labels={{ x: t('common.chart.day'), y: t(`analytics.summaries.axisY.${chart}`), series: t(`analytics.summaries.chartOptions.${chart}`) }}
             tick={(iso) => format.tickDate(iso, withYear)}
             title={(iso) => format.date(iso)}
             value={(n) => format.number(n, chart === 'distance' ? 1 : 0)}

@@ -5,6 +5,10 @@
   "nav": {
     "bottomLabel": "Bottom navigation",
     "sideLabel": "Sidebar",
+    "dashboard": "Dashboard",
+    "library": "Library",
+    "calendar": "Calendar",
+    "plans": "Plans",
     "activities": "Activities",
     "upload": "Upload",
     "analysis": "Analysis",
@@ -30,7 +34,15 @@
     }
   },
   "common": {
-    "unavailable": "not available"
+    "unavailable": "not available",
+    "chart": {
+      "loading": "Loading the chart…",
+      "showTable": "Show the table of values",
+      "hideTable": "Hide the table of values",
+      "legend": "Legend",
+      "tableHint": "The values are also in the table: use “Show the table of values”.",
+      "day": "Day (UTC)"
+    }
   },
   "notFound": {
     "title": "Page not found",
@@ -617,14 +629,6 @@
         "tooLarge": "The range is too large: {{max}} days at most."
       }
     },
-    "chart": {
-      "loading": "Loading the chart…",
-      "showTable": "Show the table of values",
-      "hideTable": "Hide the table of values",
-      "legend": "Legend",
-      "tableHint": "The values are also in the table: use “Show the table of values”.",
-      "day": "Day (UTC)"
-    },
     "fitness": {
       "description": "CTL (fitness), ATL (fatigue) and TSB (freshness) day by day, calculated from the load of your activities. Dates are in UTC.",
       "loading": "Loading the fitness curve…",
@@ -1096,6 +1100,26 @@
           "unknown": "Anomaly not described."
         }
       }
+    }
+  },
+  "trainingPlan": {
+    "pageLoading": "Loading the page…",
+    "placeholder": "This section is being built.",
+    "dashboard": {
+      "title": "Dashboard",
+      "description": "Your training week, plan adherence and fitness curve."
+    },
+    "library": {
+      "title": "Workout library",
+      "description": "Your workout templates, with their steps and export."
+    },
+    "calendar": {
+      "title": "Calendar",
+      "description": "Planned and completed workouts, by week and by month. Days are in UTC."
+    },
+    "plans": {
+      "title": "Training plans",
+      "description": "Periodized plans with macrocycle, mesocycles and microcycles."
     }
   }
 }

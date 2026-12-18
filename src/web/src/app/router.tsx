@@ -13,9 +13,11 @@ import { LoginPage, parseLoginSearch, parseProfileSearch, ProfilePage, RegisterP
 import { AppShell } from './layout/AppShell';
 import { analisiPageExport, loadAnalytics } from './analyticsLoader';
 import { ActivityMetricsSectionLazy, AnalisiPageFallback } from './lazyAnalytics';
+import { TrainingPlanPageFallback } from './lazyTrainingPlan';
 import { PublicShell } from './layout/PublicShell';
 import { NotFoundPage } from './NotFoundPage';
 import { RootRouteError, RouteError } from './RouteError';
+import { loadTrainingPlan, trainingPlanPageExports } from './trainingPlanLoader';
 
 // Instradamento a codice, servito dalla radice (nessun basepath: serve anche al guscio nativo, DEC-015).
 //
@@ -116,6 +118,21 @@ const analisiRoute = createRoute({
   pendingComponent: AnalisiPageFallback,
 });
 
+// Dashboard, Libreria, Calendario e Piani (feature `training-plan`, DEC-018): caricate a richiesta come Analisi; se il chunk non arriva, `RouteError` con «Riprova».
+function trainingPlanRoute<const Path extends string>(path: Path, page: keyof typeof trainingPlanPageExports) {
+  return createRoute({
+    getParentRoute: () => appRoute,
+    path,
+    component: lazyRouteComponent(loadTrainingPlan, trainingPlanPageExports[page]),
+    pendingComponent: TrainingPlanPageFallback,
+  });
+}
+
+const dashboardRoute = trainingPlanRoute('dashboard', 'dashboard');
+const libraryRoute = trainingPlanRoute('libreria', 'library');
+const calendarRoute = trainingPlanRoute('calendario', 'calendar');
+const plansRoute = trainingPlanRoute('piani', 'plans');
+
 const profileRoute = createRoute({
   getParentRoute: () => appRoute,
   path: 'profilo',
@@ -134,7 +151,19 @@ const notFoundRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   publicRoute.addChildren([loginRoute, registerRoute]),
-  appRoute.addChildren([indexRoute, activitiesRoute, activityDetailRoute, uploadRoute, analisiRoute, profileRoute, notFoundRoute]),
+  appRoute.addChildren([
+    indexRoute,
+    dashboardRoute,
+    libraryRoute,
+    calendarRoute,
+    plansRoute,
+    activitiesRoute,
+    activityDetailRoute,
+    uploadRoute,
+    analisiRoute,
+    profileRoute,
+    notFoundRoute,
+  ]),
 ]);
 
 /** `queryClient` è lo stesso dei provider: la guardia legge e scrive la sessione nella sua cache. */

@@ -1,15 +1,35 @@
-import { Activity, ChartLine, Upload, User, type LucideIcon } from 'lucide-react';
-import { ANALYSIS_ROUTE } from '@/shared/lib/routes';
+import { Activity, CalendarDays, ChartLine, LayoutDashboard, Library, ListChecks, Upload, User, type LucideIcon } from 'lucide-react';
+import { ANALYSIS_ROUTE, CALENDAR_ROUTE, DASHBOARD_ROUTE, LIBRARY_ROUTE, PLANS_ROUTE } from '@/shared/lib/routes';
 
 export interface NavItem {
-  to: '/activities' | '/upload' | '/analisi' | '/profilo';
+  to:
+    | typeof DASHBOARD_ROUTE
+    | typeof LIBRARY_ROUTE
+    | typeof CALENDAR_ROUTE
+    | typeof PLANS_ROUTE
+    | '/activities'
+    | '/upload'
+    | typeof ANALYSIS_ROUTE
+    | '/profilo';
   /** Chiave di traduzione dell'etichetta. */
-  labelKey: 'nav.activities' | 'nav.upload' | 'nav.analysis' | 'nav.profile';
+  labelKey:
+    | 'nav.dashboard'
+    | 'nav.library'
+    | 'nav.calendar'
+    | 'nav.plans'
+    | 'nav.activities'
+    | 'nav.upload'
+    | 'nav.analysis'
+    | 'nav.profile';
   icon: LucideIcon;
 }
 
 /** Voci della navigazione principale, condivise dalla barra in basso (telefono) e da quella laterale (desktop). */
 export const navItems: readonly NavItem[] = [
+  { to: DASHBOARD_ROUTE, labelKey: 'nav.dashboard', icon: LayoutDashboard },
+  { to: LIBRARY_ROUTE, labelKey: 'nav.library', icon: Library },
+  { to: CALENDAR_ROUTE, labelKey: 'nav.calendar', icon: CalendarDays },
+  { to: PLANS_ROUTE, labelKey: 'nav.plans', icon: ListChecks },
   { to: '/activities', labelKey: 'nav.activities', icon: Activity },
   { to: '/upload', labelKey: 'nav.upload', icon: Upload },
   { to: ANALYSIS_ROUTE, labelKey: 'nav.analysis', icon: ChartLine },

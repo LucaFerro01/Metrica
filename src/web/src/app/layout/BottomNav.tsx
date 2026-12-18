@@ -18,7 +18,7 @@ export function BottomNav() {
           <li key={to} className="min-w-0">
             <Link
               to={to}
-              className="flex min-h-11 flex-col items-center justify-center gap-0.5 px-2 py-2 text-xs font-medium text-muted data-[status=active]:text-accent"
+              className="flex min-h-11 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-[0.6875rem] font-medium text-muted data-[status=active]:text-accent"
             >
               <Icon aria-hidden="true" className="size-5 shrink-0" />
               <span className="max-w-full truncate">{t(labelKey)}</span>

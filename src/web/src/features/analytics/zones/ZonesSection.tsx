@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { LoadingStatus } from '@/shared/ui';
 import { analyticsKeys, fetchZones } from '../data/analyticsApi';
 import { isZoneMetric, ZONE_METRICS } from '../data/zoneRules';
-import { LoadingStatus } from '../display/LoadingStatus';
 import { RequestError } from '../display/RequestError';
 import { AnalysisSection } from '../page/AnalysisSection';
 import { ZoneCard } from './ZoneCard';

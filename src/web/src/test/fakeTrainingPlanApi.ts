@@ -1,0 +1,285 @@
+import { vi } from 'vitest';
+import type { components } from '@/shared/api/training-plan';
+
+// API `training-plan` (dietro il gateway, `/api/training-plan/*`) simulata per i test del web: sostituisce il `fetch` globale, tiene
+// in memoria template e voci di calendario con la loro versione e applica le regole di concorrenza del servizio (`If-Match` con un solo
+// ETag forte: 428 se manca, 400 se malformato, 409 se superato). Nessuna rete, nessun server vero. Le forme sono quelle degli schemi
+// generati; TUTTI i valori sono sintetici (nessun dato di salute reale). I problemi portano un `title` e un `detail` riconoscibili,
+// per provare che il web non li mostra mai.
+
+export type TemplateSummary = components['schemas']['TemplateSummary'];
+export type TemplateResponse = components['schemas']['TemplateResponse'];
+export type TemplateDetailResponse = components['schemas']['TemplateDetailResponse'];
+export type TemplateRequest = components['schemas']['TemplateRequest'];
+export type CalendarEntryItem = components['schemas']['CalendarEntryItem'];
+export type CalendarEntryResponse = components['schemas']['CalendarEntryResponse'];
+export type CalendarListResponse = components['schemas']['CalendarListResponse'];
+export type DashboardResponse = components['schemas']['DashboardResponse'];
+export type PlanSummary = components['schemas']['PlanSummary'];
+export type PlanListResponse = components['schemas']['PlanListResponse'];
+export type PlannedLoad = components['schemas']['PlannedLoad'];
+
+export const SERVER_TITLE = 'TITOLO-DEL-SERVER';
+export const SERVER_DETAIL = 'DETTAGLIO-DEL-SERVER';
+
+const PREFIX = '/api/training-plan';
+
+/** UUID deterministico per numero (versione 4, variante RFC). */
+export function uuid(n: number): string {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+}
+
+export function plannedLoad(overrides: Partial<PlannedLoad> = {}): PlannedLoad {
+  return {
+    durationSeconds: 3600,
+    durationPartial: false,
+    distanceMeters: 10000,
+    distancePartial: false,
+    loadTss: 55,
+    loadPartial: false,
+    ...overrides,
+  };
+}
+
+export function templateSummary(n: number, overrides: Partial<TemplateSummary> = {}): TemplateSummary {
+  return {
+    id: uuid(n),
+    name: `Template sintetico ${n}`,
+    sport: 'run',
+    description: null,
+    schemaVersion: 1,
+    version: 1,
+    createdAt: '2026-12-01T10:00:00+00:00',
+    updatedAt: '2026-12-01T10:00:00+00:00',
+    durationSeconds: 3600,
+    durationPartial: false,
+    distanceMeters: 10000,
+    distancePartial: false,
+    ...overrides,
+  };
+}
+
+export function templateResponse(n: number, overrides: Partial<TemplateResponse> = {}): TemplateResponse {
+  const { id, name, sport, description, schemaVersion, version, createdAt, updatedAt } = templateSummary(n);
+  return { id, name, sport, description, schemaVersion, version, createdAt, updatedAt, document: {}, ...overrides };
+}
+
+export function calendarEntryItem(n: number, overrides: Partial<CalendarEntryItem> = {}): CalendarEntryItem {
+  return {
+    id: uuid(500 + n),
+    day: '2026-12-14',
+    sport: 'run',
+    title: `Voce sintetica ${n}`,
+    version: 1,
+    planId: null,
+    phase: null,
+    editedByUser: false,
+    state: 'planned',
+    notMatchableReason: null,
+    match: null,
+    planned: plannedLoad(),
+    segments: [],
+    createdAt: '2026-12-01T10:00:00+00:00',
+    updatedAt: '2026-12-01T10:00:00+00:00',
+    matchState: 'none',
+    dissolvedReason: null,
+    adherence: null,
+    ...overrides,
+  };
+}
+
+export function planSummary(n: number, overrides: Partial<PlanSummary> = {}): PlanSummary {
+  return {
+    id: uuid(900 + n),
+    name: `Piano sintetico ${n}`,
+    sport: 'run',
+    goalName: null,
+    goalDate: null,
+    startDate: null,
+    weeks: 8,
+    version: 1,
+    createdAt: '2026-12-01T10:00:00+00:00',
+    updatedAt: '2026-12-01T10:00:00+00:00',
+    ...overrides,
+  };
+}
+
+export function dashboardResponse(overrides: Partial<DashboardResponse> = {}): DashboardResponse {
+  return {
+    today: '2026-12-16',
+    week: { from: '2026-12-14', to: '2026-12-20' },
+    analytics: { available: true, reason: null },
+    entries: [],
+    plannedLoad: { entryCount: 0, week: plannedLoad({ durationSeconds: 0, distanceMeters: 0, loadTss: 0 }), days: [] },
+    performedLoad: null,
+    performedLoadUnavailableReason: null,
+    adherence: {
+      matchedEntryCount: 0,
+      volume: { durationRatio: null, distanceRatio: null } as DashboardResponse['adherence']['volume'],
+      load: null,
+      loadUnavailableReason: null,
+    },
+    upcoming: [],
+    activePlan: null,
+    ...overrides,
+  };
+}
+
+export function calendarList(range: { from: string; to: string }, entries: CalendarEntryItem[] = []): CalendarListResponse {
+  return {
+    from: range.from,
+    to: range.to,
+    today: '2026-12-16',
+    analytics: { available: true, reason: null },
+    entries,
+    days: [],
+    weeks: [],
+  };
+}
+
+/** Risposta JSON (200 di predefinito). */
+export function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return Response.json(body, { status, headers });
+}
+
+export const noContent = () => new Response(null, { status: 204 });
+
+/** Problema con `type` `urn:metrica:problem:<codice>` e testi del server riconoscibili (che il web non deve mai mostrare). */
+export function problem(code: string, status: number): Response {
+  return new Response(JSON.stringify({ type: `urn:metrica:problem:${code}`, title: SERVER_TITLE, status, detail: SERVER_DETAIL }), {
+    status,
+    headers: { 'content-type': 'application/problem+json' },
+  });
+}
+
+/** 400 `validation-failed` con un errore per campo `[campo, codice]`. */
+export function validationProblem(...errors: [field: string, code: string][]): Response {
+  return new Response(
+    JSON.stringify({
+      type: 'urn:metrica:problem:validation-failed',
+      title: SERVER_TITLE,
+      status: 400,
+      detail: SERVER_DETAIL,
+      errors: errors.map(([field, code]) => ({ field, type: `urn:metrica:problem:${code}` })),
+    }),
+    { status: 400, headers: { 'content-type': 'application/problem+json' } },
+  );
+}
+
+export interface Call {
+  method: string;
+  /** Percorso senza il prefisso `/api/training-plan`. */
+  path: string;
+  search: string;
+  csrf: string | null;
+  ifMatch: string | null;
+  body: unknown;
+}
+
+export interface StubOptions {
+  templates?: TemplateResponse[];
+  entries?: CalendarEntryItem[];
+  plans?: PlanSummary[];
+  dashboard?: DashboardResponse;
+  /** Sostituisce la risposta di un percorso (es. `GET /calendar`): per provare errori e stati. */
+  override?: (call: Call) => Response | undefined;
+}
+
+/**
+ * Esito del controllo di `If-Match` come lo fa il servizio sulla versione corrente della risorsa: assente → 428,
+ * non un solo ETag forte tra virgolette (compreso `*`) → 400, diverso dalla versione → 409; `undefined` se va bene.
+ */
+export function checkIfMatch(header: string | null, version: number): Response | undefined {
+  if (header === null) return problem('precondition-required', 428);
+  if (!/^"\d+"$/.test(header)) return problem('invalid-if-match', 400);
+  if (header !== `"${version}"`) return problem('version-conflict', 409);
+  return undefined;
+}
+
+function idOf(path: string, prefix: string): string | undefined {
+  const rest = path.slice(prefix.length);
+  return rest.startsWith('/') ? rest.slice(1).split('/')[0] : undefined;
+}
+
+export function stubTrainingPlanApi(options: StubOptions = {}) {
+  const templates = new Map((options.templates ?? []).map((t) => [t.id, t]));
+  const entries = new Map((options.entries ?? []).map((e) => [e.id, e]));
+  const calls: Call[] = [];
+  let nextId = 5000;
+
+  async function handle(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const body: unknown = ['POST', 'PUT', 'PATCH'].includes(request.method) ? await request.json().catch(() => undefined) : undefined;
+    const path = url.pathname.startsWith(PREFIX) ? url.pathname.slice(PREFIX.length) : url.pathname;
+    const call: Call = {
+      method: request.method,
+      path,
+      search: url.search,
+      csrf: request.headers.get('X-Metrica-Csrf'),
+      ifMatch: request.headers.get('If-Match'),
+      body,
+    };
+    calls.push(call);
+    const overridden = options.override?.(call);
+    if (overridden) return overridden;
+    const key = `${request.method} ${path}`;
+
+    if (key === 'GET /templates') return json({ items: [...templates.values()].map((t) => templateSummary(0, { ...t })), limit: 500 });
+    if (key === 'POST /templates') {
+      const created = templateResponse(0, { ...(body as TemplateRequest), id: uuid(++nextId), version: 1 });
+      templates.set(created.id, created);
+      return json(created, 201, { ETag: '"1"', Location: `/templates/${created.id}` });
+    }
+    if (path.startsWith('/templates/')) {
+      const current = templates.get(idOf(path, '/templates') ?? '');
+      if (!current) return problem('template-not-found', 404);
+      if (request.method === 'GET') {
+        return json({ ...current, analytics: { available: true, reason: null }, resolved: {} }, 200, { ETag: `"${current.version}"` });
+      }
+      const failed = checkIfMatch(call.ifMatch, current.version);
+      if (failed) return failed;
+      if (request.method === 'PUT') {
+        const updated = { ...current, ...(body as TemplateRequest), version: current.version + 1 };
+        templates.set(current.id, updated);
+        return json(updated, 200, { ETag: `"${updated.version}"` });
+      }
+      if (request.method === 'DELETE') {
+        templates.delete(current.id);
+        return noContent();
+      }
+    }
+
+    if (key === 'GET /calendar') {
+      const query = Object.fromEntries(url.searchParams);
+      return json(calendarList({ from: query.from ?? '', to: query.to ?? '' }, [...entries.values()]));
+    }
+    if (path.startsWith('/calendar/entries/')) {
+      const current = entries.get(idOf(path, '/calendar/entries') ?? '');
+      if (!current) return problem('entry-not-found', 404);
+      const failed = request.method === 'GET' ? undefined : checkIfMatch(call.ifMatch, current.version);
+      if (failed) return failed;
+      if (request.method === 'DELETE') {
+        entries.delete(current.id);
+        return noContent();
+      }
+      if (request.method === 'POST' && path.endsWith('/move')) {
+        const moved = { ...current, day: (body as { day: string }).day, version: current.version + 1 };
+        entries.set(current.id, moved);
+        return json(moved, 200, { ETag: `"${moved.version}"` });
+      }
+      if (request.method === 'POST' && path.endsWith('/copy')) {
+        const copy = { ...current, id: uuid(++nextId), day: (body as { day: string }).day, version: 1 };
+        entries.set(copy.id, copy);
+        return json(copy, 201, { ETag: '"1"', Location: `/calendar/entries/${copy.id}` });
+      }
+    }
+
+    if (key === 'GET /plans') return json({ items: options.plans ?? [], limit: 100 });
+    if (key === 'GET /dashboard') return json(options.dashboard ?? dashboardResponse());
+    return problem('not-found', 404);
+  }
+
+  const fetchMock = vi.fn(handle);
+  vi.stubGlobal('fetch', fetchMock);
+  return { fetch: fetchMock, calls, templates, entries, lastCall: () => calls.at(-1) };
+}

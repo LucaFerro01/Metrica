@@ -10,14 +10,13 @@ import {
   type TdeeEstimate,
   type Vo2maxEstimate,
 } from '../data/analyticsApi';
+import { ChartFigure, TableDisclosure } from '@/shared/ui';
 import { todayIso } from '../data/dates';
 import { lastDays, type DateRangeValue } from '../data/ranges';
-import { ChartFigure } from '../display/ChartFigure';
 import { Explanation } from '../display/Explanation';
 import { QueryBody } from '../display/QueryBody';
 import { RangePicker } from '../display/RangePicker';
 import { ScrollRegion } from '../display/ScrollRegion';
-import { TableDisclosure } from '../display/TableDisclosure';
 import { useReadFormat, type ReadFormat } from '../display/useReadFormat';
 import { AnalysisSection } from '../page/AnalysisSection';
 import { useReportRecomputing } from '../page/recomputingContext';
@@ -119,7 +118,7 @@ function Vo2maxCard({ estimate, from, to }: { estimate: Vo2maxEstimate; from: st
           <Disclaimer />
           <ChartFigure
             label={t('analytics.estimates.vo2max.chartLabel', { from: format.date(from), to: format.date(to) })}
-            description={t('analytics.chart.tableHint')}
+            description={t('common.chart.tableHint')}
             legend={[
               { label: t('analytics.estimates.vo2max.series.sample'), color: 'var(--chart-2)', shape: 'dot' },
               { label: t('analytics.estimates.vo2max.series.smoothed'), color: 'var(--chart-1)' },
@@ -128,7 +127,7 @@ function Vo2maxCard({ estimate, from, to }: { estimate: Vo2maxEstimate; from: st
             <TrendChart
               data={points}
               labels={{
-                x: t('analytics.chart.day'),
+                x: t('common.chart.day'),
                 y: t('analytics.estimates.vo2max.axisY'),
                 sample: t('analytics.estimates.vo2max.series.sample'),
                 smoothed: t('analytics.estimates.vo2max.series.smoothed'),

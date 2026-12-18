@@ -1,11 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, TextField } from '@/shared/ui';
+import { Button, TextField, LoadingStatus } from '@/shared/ui';
 import { analyticsKeys, fetchLoadSettings, putLoadSettings, type LoadSettings } from '../data/analyticsApi';
 import type { FieldProblem } from '../data/problems';
 import { useRefreshAfterChange } from '../data/useAnalyticsStatus';
-import { LoadingStatus } from '../display/LoadingStatus';
 import { Notice } from '../display/Notice';
 import { RequestError } from '../display/RequestError';
 import { useNotice } from '../display/useNotice';

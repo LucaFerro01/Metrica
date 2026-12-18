@@ -702,7 +702,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T20: Web: fondamenta della feature (client, navigazione, i18n, rotte)
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-038 (parte), DEC-018
 **Depends on:** T18
 **Tier:** standard — pattern esistente di `analytics` replicato nel web
