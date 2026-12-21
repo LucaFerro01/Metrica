@@ -25,6 +25,13 @@ export type PlanList = components['schemas']['PlanListResponse'];
 export type PlanSummary = components['schemas']['PlanSummary'];
 export type PlanDetail = components['schemas']['PlanResponse'];
 export type PlanComparison = components['schemas']['PlanComparisonResponse'];
+export type PlanWeekComparison = components['schemas']['PlanWeekComparison'];
+export type PlanRequest = components['schemas']['PlanRequest'];
+export type PlanDraftRequest = components['schemas']['PlanDraftRequest'];
+export type PlanDraft = components['schemas']['PlanDraftResponse'];
+export type PlanApplyResult = components['schemas']['PlanApplyResponse'];
+export type PlanWarning = components['schemas']['PlanWarning'];
+export type DraftAssumption = components['schemas']['DraftAssumption'];
 export type EntryMatch = components['schemas']['EntryMatchResponse'];
 export type ActivityMatch = components['schemas']['ActivityMatchResponse'];
 
@@ -81,8 +88,21 @@ const isCalendarEntryDetail = (value: unknown): value is CalendarEntryDetail =>
 const isDashboard = (value: unknown): value is Dashboard =>
   isRecord(value) && typeof value.today === 'string' && isRecord(value.week) && Array.isArray(value.entries) && Array.isArray(value.upcoming);
 const isPlanList = (value: unknown): value is PlanList => isRecord(value) && isArrayOf(value.items, 'id');
-const isPlanDetail = (value: unknown): value is PlanDetail => isRecord(value) && typeof value.id === 'string' && typeof value.version === 'number';
-const isPlanComparison = (value: unknown): value is PlanComparison => isRecord(value) && Array.isArray(value.weeks);
+const isPlanDetail = (value: unknown): value is PlanDetail =>
+  isRecord(value) && typeof value.id === 'string' && typeof value.version === 'number' && isRecord(value.document) && Array.isArray(value.warnings);
+const isPlanComparison = (value: unknown): value is PlanComparison =>
+  isRecord(value) && isRecord(value.analytics) && Array.isArray(value.weeks) && value.weeks.every((week) => isRecord(week) && typeof week.start === 'string' && typeof week.state === 'string');
+const isPlanDraft = (value: unknown): value is PlanDraft =>
+  isRecord(value) && isRecord(value.plan) && Array.isArray(value.assumptions) && Array.isArray(value.warnings);
+const isPlanApplyResult = (value: unknown): value is PlanApplyResult =>
+  isRecord(value) &&
+  typeof value.replaced === 'number' &&
+  typeof value.preserved === 'number' &&
+  typeof value.added === 'number' &&
+  typeof value.unchanged === 'number' &&
+  typeof value.startDate === 'string' &&
+  typeof value.version === 'number' &&
+  Array.isArray(value.preservedEntries);
 const isEntryMatch = (value: unknown): value is EntryMatch => isRecord(value) && typeof value.entryId === 'string';
 const isActivityMatch = (value: unknown): value is ActivityMatch => isRecord(value) && Array.isArray(value.candidates);
 const isVersioned = <T extends { id: string; version: number }>(value: unknown): value is T =>
@@ -237,6 +257,34 @@ export function copyCalendarEntry(id: string, version: number, day: string): Pro
         body: { day },
       }),
     isVersioned<CalendarEntryResponse>,
+  );
+}
+
+/** Crea un piano (201): il corpo ha nome, sport (uguale a `document.sport`) e documento; la risposta ha gli avvisi, che sono convenzioni e non errori. */
+export function createPlan(body: PlanRequest): Promise<Result<PlanDetail>> {
+  return write(() => trainingPlanClient.POST('/plans', { body }), isPlanDetail);
+}
+
+/** Sostituisce un piano (nome, sport e documento): `version` è quella letta (409 `version-conflict` se è cambiato). */
+export function replacePlan(id: string, version: number, body: PlanRequest): Promise<Result<PlanDetail>> {
+  return write(() => trainingPlanClient.PUT('/plans/{id}', { params: { path: { id }, header: { 'If-Match': ifMatch(version) } }, body }), isPlanDetail);
+}
+
+/** Cancella un piano; le voci di calendario già generate restano, senza piano né fase. */
+export function deletePlan(id: string, version: number): Promise<Result<undefined>> {
+  return write(() => trainingPlanClient.DELETE('/plans/{id}', { params: { path: { id }, header: { 'If-Match': ifMatch(version) } } }), isNothing);
+}
+
+/** Bozza di un piano: anteprima senza stato (non salva nulla), con le ipotesi usate e gli avvisi. */
+export function draftPlan(body: PlanDraftRequest): Promise<Result<PlanDraft>> {
+  return write(() => trainingPlanClient.POST('/plans/draft', { body }), isPlanDraft);
+}
+
+/** Applica il piano al calendario da `startDate` (giorno UTC) o lo riapplica; la versione del piano sale (`version` della risposta). */
+export function applyPlan(id: string, version: number, startDate: string): Promise<Result<PlanApplyResult>> {
+  return write(
+    () => trainingPlanClient.POST('/plans/{id}/apply', { params: { path: { id }, header: { 'If-Match': ifMatch(version) } }, body: { startDate } }),
+    isPlanApplyResult,
   );
 }
 

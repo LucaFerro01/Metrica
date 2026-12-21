@@ -785,7 +785,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T23: Web: piani periodizzati
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-021, REQ-035, REQ-038 (parte), AC-026 (parte)
 **Depends on:** T15, T22
 **Tier:** standard — pagina web con componenti e test sul modello esistente

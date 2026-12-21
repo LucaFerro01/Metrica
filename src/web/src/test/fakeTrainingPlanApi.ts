@@ -17,6 +17,12 @@ export type CalendarListResponse = components['schemas']['CalendarListResponse']
 export type DashboardResponse = components['schemas']['DashboardResponse'];
 export type PlanSummary = components['schemas']['PlanSummary'];
 export type PlanListResponse = components['schemas']['PlanListResponse'];
+export type PlanResponse = components['schemas']['PlanResponse'];
+export type PlanWarning = components['schemas']['PlanWarning'];
+export type PlanDraftResponse = components['schemas']['PlanDraftResponse'];
+export type PlanApplyResponse = components['schemas']['PlanApplyResponse'];
+export type PlanComparisonResponse = components['schemas']['PlanComparisonResponse'];
+export type PlanWeekComparison = components['schemas']['PlanWeekComparison'];
 export type PlannedLoad = components['schemas']['PlannedLoad'];
 export type ResolvedTemplate = components['schemas']['ResolvedTemplate'];
 export type ResolvedStepEntry = components['schemas']['ResolvedStepEntry'];
@@ -146,6 +152,64 @@ export function planSummary(n: number, overrides: Partial<PlanSummary> = {}): Pl
     version: 1,
     createdAt: '2026-12-01T10:00:00+00:00',
     updatedAt: '2026-12-01T10:00:00+00:00',
+    ...overrides,
+  };
+}
+
+export function planWarning(code: string, location: string, message = 'Avviso di prova: convenzione, non soglia di sicurezza.'): PlanWarning {
+  return { code, message, location };
+}
+
+/** Documento di piano sintetico minimo (una base di `weeks` settimane da 5 ore), nella forma del JSON del servizio. */
+export function simplePlanDocument(weeks = 4, sport = 'run'): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    sport,
+    mesocycles: [{ phase: 'base', microcycles: Array.from({ length: weeks }, () => ({ targetHours: 5, isRecovery: false, workouts: [] })) }],
+  };
+}
+
+/** Una settimana del confronto: pianificata (obiettivo in ore e TSS), futura e senza svolto, salvo quanto si sovrascrive. */
+export function planWeek(index: number, start: string, overrides: Partial<PlanWeekComparison> = {}): PlanWeekComparison {
+  return {
+    weekIndex: index,
+    start,
+    end: dayOf(dayMs(start) + 6 * 86_400_000),
+    state: 'future',
+    isPartial: false,
+    phase: 'base',
+    isRecovery: false,
+    plannedTargetTss: 300,
+    plannedTargetHours: 5,
+    plannedEntryCount: 0,
+    plannedEntriesTss: null,
+    plannedEntriesTssPartial: false,
+    plannedEntriesHours: null,
+    plannedEntriesHoursPartial: false,
+    plannedTss: 300,
+    plannedTssSource: 'target',
+    plannedHours: 5,
+    plannedHoursSource: 'target',
+    performedTss: null,
+    performedHours: null,
+    tssDeviation: null,
+    tssDeviationPercent: null,
+    hoursDeviation: null,
+    hoursDeviationPercent: null,
+    tssAdherence: null,
+    hoursAdherence: null,
+    ...overrides,
+  };
+}
+
+export function planComparison(planId: string, weeks: PlanWeekComparison[], overrides: Partial<PlanComparisonResponse> = {}): PlanComparisonResponse {
+  return {
+    planId,
+    startDate: weeks[0]?.start ?? '2026-12-21',
+    endDate: weeks.at(-1)?.end ?? '2026-12-27',
+    today: '2026-12-16',
+    analytics: { available: true, reason: null },
+    weeks,
     ...overrides,
   };
 }
@@ -285,6 +349,20 @@ export interface StubOptions {
   ics?: { disposition?: string };
   entries?: CalendarEntryItem[];
   plans?: PlanSummary[];
+  /** Documento di ogni piano (per id); di predefinito una base sintetica con le settimane del riepilogo. */
+  planDocuments?: Record<string, unknown>;
+  /** Avvisi di ogni piano (per id), restituiti da lettura e salvataggio. */
+  planWarnings?: Record<string, PlanWarning[]>;
+  /** Massimo di piani per utente (di predefinito 50, come il servizio). */
+  planLimit?: number;
+  /** Risposta della bozza (`POST /plans/draft`), anche in funzione della richiesta. */
+  draft?: PlanDraftResponse | ((body: unknown) => PlanDraftResponse);
+  /** Confronto di ogni piano (per id); di predefinito tutte le settimane future, solo pianificate. */
+  comparison?: Record<string, PlanComparisonResponse>;
+  /** Esiti successivi di `apply` (uno per chiamata, in ordine): conteggi e voci preservate; `startDate` e `version` li mette il finto servizio. */
+  applyResults?: Partial<PlanApplyResponse>[];
+  /** Errori per campo del salvataggio (`POST`/`PUT /plans`): se restituisce un elenco, il corpo non è valido. */
+  planValidate?: (body: unknown) => [field: string, code: string][] | undefined;
   dashboard?: DashboardResponse;
   /** Sostituisce la risposta di un percorso (es. `GET /calendar`): per provare errori e stati. */
   override?: (call: Call) => Response | undefined;
@@ -311,8 +389,34 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
   const entries = new Map((options.entries ?? []).map((e) => [e.id, e]));
   /** Documento di ogni voce creata dal finto servizio (copia di quello del template, snapshot). */
   const documents = new Map<string, unknown>();
+  const plans = new Map((options.plans ?? []).map((p) => [p.id, p]));
+  /** Documento di ogni piano: quello indicato nelle opzioni o una base sintetica. */
+  const planDocs = new Map<string, Record<string, unknown>>(
+    (options.plans ?? []).map((p) => [p.id, (options.planDocuments?.[p.id] as Record<string, unknown> | undefined) ?? simplePlanDocument(p.weeks, p.sport)]),
+  );
+  const applyResults = [...(options.applyResults ?? [])];
   const calls: Call[] = [];
   let nextId = 5000;
+
+  /** Registra un piano con il suo documento e ne ricalcola le colonne derivate (obiettivo, data di inizio, settimane) come il servizio. */
+  function storePlan(summary: PlanSummary, document: Record<string, unknown>): PlanSummary {
+    const goal = document.goal as { name?: string; date?: string } | undefined;
+    const mesocycles = (document.mesocycles as { microcycles?: unknown[] }[] | undefined) ?? [];
+    const stored: PlanSummary = {
+      ...summary,
+      goalName: goal?.name ?? null,
+      goalDate: goal?.date ?? null,
+      startDate: (document.startDate as string | undefined) ?? null,
+      weeks: mesocycles.reduce((total, meso) => total + (meso.microcycles?.length ?? 0), 0),
+    };
+    plans.set(stored.id, stored);
+    planDocs.set(stored.id, document);
+    return stored;
+  }
+
+  function planResponse(summary: PlanSummary, document: Record<string, unknown> = planDocs.get(summary.id) ?? {}): PlanResponse {
+    return { ...summary, schemaVersion: 1, document: document as PlanResponse['document'], warnings: options.planWarnings?.[summary.id] ?? [] };
+  }
 
   async function handle(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -462,12 +566,68 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
       }
     }
 
-    if (key === 'GET /plans') return json({ items: options.plans ?? [], limit: 100 });
+
+    if (key === 'GET /plans') return json({ items: [...plans.values()], limit: options.planLimit ?? 50 });
+    if (key === 'POST /plans') {
+      const invalid = options.planValidate?.(body);
+      if (invalid && invalid.length > 0) return validationProblem(...invalid);
+      if (plans.size >= (options.planLimit ?? 50)) return problem('limit-exceeded', 409);
+      const request_ = body as { name: string; sport: string; document: Record<string, unknown> };
+      const created = planSummary(0, { id: uuid(++nextId), name: request_.name, sport: request_.sport, version: 1 });
+      const stored = storePlan(created, request_.document);
+      return json(planResponse(stored), 201, { ETag: '"1"', Location: `/plans/${created.id}` });
+    }
+    if (key === 'POST /plans/draft') {
+      const draft_ = body as { raceDate?: string; weeklyHours?: number; availableDays?: unknown[] } | undefined;
+      if (!draft_?.raceDate) return validationProblem(['raceDate', 'required']);
+      if (typeof draft_.weeklyHours !== 'number' || draft_.weeklyHours < 1 || draft_.weeklyHours > 100) return validationProblem(['weeklyHours', 'out-of-range']);
+      if (!Array.isArray(draft_.availableDays) || draft_.availableDays.length === 0) return validationProblem(['availableDays', 'required']);
+      const response = typeof options.draft === 'function' ? options.draft(body) : options.draft;
+      return json(response ?? { plan: simplePlanDocument(8), assumptions: [{ id: 'convention', text: 'Ipotesi di prova.' }], warnings: [] });
+    }
+    if (path.startsWith('/plans/')) {
+      const current = plans.get(idOf(path, '/plans') ?? '');
+      if (!current) return problem('plan-not-found', 404);
+      const document = planDocs.get(current.id) ?? simplePlanDocument(current.weeks, current.sport);
+      if (path.endsWith('/comparison')) {
+        if (current.startDate === null) return problem('plan-not-applied', 400);
+        const fixed = options.comparison?.[current.id];
+        if (fixed) return json(fixed);
+        const start = current.startDate;
+        return json(planComparison(current.id, Array.from({ length: current.weeks }, (_, week) => planWeek(week, dayOf(dayMs(start) + week * 7 * 86_400_000), { weekIndex: week }))));
+      }
+      if (request.method === 'GET') return json(planResponse(current, document), 200, { ETag: `"${current.version}"` });
+      const failed = checkIfMatch(call.ifMatch, current.version);
+      if (failed) return failed;
+      if (request.method === 'DELETE') {
+        plans.delete(current.id);
+        planDocs.delete(current.id);
+        return noContent();
+      }
+      if (request.method === 'PUT') {
+        const invalid = options.planValidate?.(body);
+        if (invalid && invalid.length > 0) return validationProblem(...invalid);
+        const request_ = body as { name: string; sport: string; document: Record<string, unknown> };
+        const stored = storePlan({ ...current, name: request_.name, sport: request_.sport, version: current.version + 1 }, request_.document);
+        return json(planResponse(stored), 200, { ETag: `"${stored.version}"` });
+      }
+      if (request.method === 'POST' && path.endsWith('/apply')) {
+        const startDate = (body as { startDate?: string } | undefined)?.startDate;
+        if (startDate === undefined || startDate === '') return validationProblem(['startDate', 'required']);
+        if (!isRealDay(startDate)) return validationProblem(['startDate', 'invalid-format']);
+        const applied = storePlan({ ...current, version: current.version + 1 }, { ...document, startDate });
+        return json(
+          { replaced: 0, preserved: 0, preservedEntries: [], added: 0, unchanged: 0, ...applyResults.shift(), startDate, version: applied.version } satisfies PlanApplyResponse,
+          200,
+          { ETag: `"${applied.version}"` },
+        );
+      }
+    }
     if (key === 'GET /dashboard') return json(options.dashboard ?? dashboardResponse());
     return problem('not-found', 404);
   }
 
   const fetchMock = vi.fn(handle);
   vi.stubGlobal('fetch', fetchMock);
-  return { fetch: fetchMock, calls, templates, entries, lastCall: () => calls.at(-1) };
+  return { fetch: fetchMock, calls, templates, entries, plans, planDocuments: planDocs, lastCall: () => calls.at(-1) };
 }

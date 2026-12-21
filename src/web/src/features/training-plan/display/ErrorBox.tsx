@@ -8,12 +8,14 @@ interface ErrorBoxProps {
   actionLabel?: string;
   onAction?: () => void;
   actionDisabled?: boolean;
+  /** Nome accessibile dell'avviso, se serve distinguerlo (già tradotto). */
+  label?: string;
 }
 
 /** Errore con eventuale azione: `role="alert"`, testo sempre nostro e tradotto (mai quello del server). */
-export function ErrorBox({ children, actionLabel, onAction, actionDisabled }: ErrorBoxProps) {
+export function ErrorBox({ children, actionLabel, onAction, actionDisabled, label }: ErrorBoxProps) {
   return (
-    <div role="alert" className="flex min-w-0 flex-col items-start gap-3 rounded-lg border border-danger bg-surface p-4">
+    <div role="alert" aria-label={label} className="flex min-w-0 flex-col items-start gap-3 rounded-lg border border-danger bg-surface p-4">
       <div className="flex min-w-0 items-start gap-3">
         <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-danger" />
         <div className="min-w-0">{children}</div>

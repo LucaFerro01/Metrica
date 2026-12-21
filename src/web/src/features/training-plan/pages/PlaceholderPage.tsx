@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { PageHeader } from '@/shared/ui';
 
-type PageKey = 'dashboard' | 'plans';
+type PageKey = 'dashboard';
 
 /**
  * Pagina segnaposto delle fondamenta (T20): titolo e descrizione della sezione e il dichiarato «in preparazione». Le pagine vere
@@ -20,4 +20,3 @@ function PlaceholderPage({ page }: { page: PageKey }) {
 }
 
 export const DashboardPage = () => <PlaceholderPage page="dashboard" />;
-export const PlansPage = () => <PlaceholderPage page="plans" />;

@@ -11,9 +11,11 @@ interface DayFieldProps {
   hint?: string;
   error?: string;
   inputRef?: Ref<HTMLInputElement>;
+  /** Chiave con cui il focus si riporta su questo campo da codice (`data-focus`). */
+  focusKey?: string;
 }
 
-export function DayField({ label, value, onChange, hint, error, inputRef }: DayFieldProps) {
+export function DayField({ label, value, onChange, hint, error, inputRef, focusKey }: DayFieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -27,6 +29,7 @@ export function DayField({ label, value, onChange, hint, error, inputRef }: DayF
         id={id}
         ref={inputRef}
         type="date"
+        data-focus={focusKey}
         min="2000-01-01"
         max="2100-12-31"
         value={value}

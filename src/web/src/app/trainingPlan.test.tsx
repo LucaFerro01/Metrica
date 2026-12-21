@@ -137,7 +137,7 @@ describe('navigazione', () => {
 });
 
 describe('rotte caricate a richiesta', () => {
-  it.each(PAGES.filter((page) => page.to !== '/libreria' && page.to !== '/calendario'))('$to mostra la pagina segnaposto e non fa richieste al servizio', async ({ to, heading }) => {
+  it.each(PAGES.filter((page) => page.to !== '/libreria' && page.to !== '/calendario' && page.to !== '/piani'))('$to è ancora la pagina segnaposto (la Dashboard è T24) e non fa richieste al servizio', async ({ to, heading }) => {
     const api = stubTrainingPlanApi();
     await mount(to);
     expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
@@ -150,6 +150,14 @@ describe('rotte caricate a richiesta', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Calendario' })).toBeInTheDocument();
     expect(await screen.findByText('Nessun allenamento pianificato in questo periodo.')).toBeInTheDocument();
     expect(api.calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /calendar']);
+  });
+
+  it('/piani è la pagina Piani vera (T23): all\'apertura chiede solo l\'elenco dei piani', async () => {
+    const api = stubTrainingPlanApi();
+    await mount('/piani');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Piani di allenamento' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Nuovo piano' })).toBeInTheDocument();
+    expect(api.calls.map((call) => `${call.method} ${call.path}`)).toEqual(['GET /plans']);
   });
 
   it('/libreria è la Libreria vera (T21): chiede solo l\'elenco dei template', async () => {
