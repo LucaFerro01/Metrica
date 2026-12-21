@@ -1,10 +1,10 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, LoadingStatus, PageHeader, SegmentedControl } from '@/shared/ui';
-import { addDays, addMonths, formatUtcDay, isoWeek, monthGridRange, todayUtc, weekRange, type DayRange } from '../data/dates';
-import { type Failure, fetchCalendar, TrainingPlanRequestError, trainingPlanKeys } from '../data/trainingPlanApi';
+import { addDays, addMonths, formatUtcDay, isoWeek, monthEnd, monthGridRange, monthStart, todayUtc, weekRange, type DayRange } from '../data/dates';
+import { type Failure, fetchCalendar, invalidateMatchQueries, TrainingPlanRequestError, trainingPlanKeys } from '../data/trainingPlanApi';
 import { ErrorBox } from '../display/ErrorBox';
 import { Notice } from '../display/Notice';
 import { useNotice } from '../display/useNotice';
@@ -41,6 +41,8 @@ export function CalendarPage() {
   const [view, setView] = useState<View>('week');
   const [anchor, setAnchor] = useState(() => todayUtc());
   const [selected, setSelected] = useState(anchor);
+  // L'ultimo giorno scelto «a mano» (clic, «Oggi», cambio vista): lo scorrimento per mesi ne tiene il giorno del mese (31 gen → 28 feb → 31 mar).
+  const [origin, setOrigin] = useState(anchor);
   const [adding, setAdding] = useState<{ day: string } | null>(null);
   const addTrigger = useRef<HTMLElement | null>(null);
 
@@ -49,7 +51,14 @@ export function CalendarPage() {
     queryKey: trainingPlanKeys.calendar(range),
     queryFn: ({ signal }) => fetchCalendar(range, signal),
     retry: false,
+    // Cambiando periodo o vista si tengono i dati di prima (attenuati, con «Aggiornamento in corso…») finché arrivano i nuovi: niente sfarfallio.
+    placeholderData: keepPreviousData,
   });
+  // Cosa si disegna: il periodo dei dati che si hanno (con i segnaposto, quello di prima), non quello appena richiesto.
+  const [shown, setShown] = useState({ view, anchor, selected });
+  if (!query.isPlaceholderData && query.data && (shown.view !== view || shown.anchor !== anchor || shown.selected !== selected)) setShown({ view, anchor, selected });
+  const refreshing = query.isPlaceholderData;
+  const shownRange = rangeOf(shown.view, shown.anchor);
   const index = useMemo(() => (query.data ? indexCalendar(query.data) : undefined), [query.data]);
   // «Oggi» è quello del servizio (autorevole) quando c'è, altrimenti il giorno UTC dell'orologio.
   const today = query.data?.today ?? todayUtc();
@@ -57,9 +66,21 @@ export function CalendarPage() {
   const goTo = (day: string) => {
     setAnchor(day);
     setSelected(day);
+    setOrigin(day);
   };
-  const step = (direction: 1 | -1) => goTo(view === 'week' ? addDays(anchor, 7 * direction) : addMonths(anchor, direction));
-  const refresh = () => queryClient.invalidateQueries({ queryKey: [...trainingPlanKeys.all, 'calendar'] });
+  /** Mese precedente o successivo: il giorno del mese è quello scelto per ultimo (limitato alla fine del mese), non quello a cui l'ultimo passo ha ripiegato. */
+  const stepMonth = (direction: 1 | -1) => {
+    const first = addMonths(monthStart(anchor), direction);
+    const day = `${first.slice(0, 8)}${String(Math.min(Number(origin.slice(8, 10)), Number(monthEnd(first).slice(8, 10)))).padStart(2, '0')}`;
+    setAnchor(day);
+    setSelected(day);
+  };
+  const step = (direction: 1 | -1) => (view === 'week' ? goTo(addDays(anchor, 7 * direction)) : stepMonth(direction));
+  const selectDay = (day: string) => {
+    setSelected(day);
+    setOrigin(day);
+  };
+  const refresh = () => invalidateMatchQueries(queryClient);
 
   const closeAdd = () => {
     setAdding(null);
@@ -92,9 +113,11 @@ export function CalendarPage() {
     void refresh().then(() => notice.show('success', t('trainingPlan.calendar.errors.reloaded')));
   };
 
+  // Cambiando vista l'ancora è il giorno scelto (nel mese può non essere quello da cui si era partiti), così la settimana è la sua.
   const switchView = (next: View) => {
     setView(next);
-    setSelected(anchor);
+    setAnchor(selected);
+    setOrigin(selected);
   };
 
   const rangeLabel =
@@ -140,6 +163,11 @@ export function CalendarPage() {
         <p className="text-sm text-muted">{t('trainingPlan.calendar.utc.note', { day: today })}</p>
         <Notice controller={notice} />
         {adding ? <AddEntryPanel key={adding.day} initialDay={adding.day} onCancel={closeAdd} onSaved={saved} /> : null}
+        {refreshing ? (
+          <p role="status" className="text-sm text-muted">
+            {t('trainingPlan.calendar.refreshing')}
+          </p>
+        ) : null}
         {query.isError ? (
           <ErrorBox actionLabel={t('trainingPlan.calendar.errors.retry')} onAction={() => void query.refetch()} actionDisabled={query.isFetching}>
             <p>{calendarFailureText(t, failureOf(query.error))}</p>
@@ -147,18 +175,29 @@ export function CalendarPage() {
         ) : !query.data || !index ? (
           <LoadingStatus label={t('trainingPlan.calendar.loading')} />
         ) : (
-          <>
+          <div aria-busy={refreshing} className={refreshing ? 'flex min-w-0 flex-col gap-4 opacity-60 transition-opacity' : 'flex min-w-0 flex-col gap-4'}>
             {query.data.entries.length === 0 ? <p className="text-muted">{t('trainingPlan.calendar.empty')}</p> : null}
-            {view === 'week' ? (
-              <WeekView anchor={anchor} today={today} index={index} locale={locale} onAdd={openAdd} onSaved={saved} onReload={reload} />
+            {shown.view === 'week' ? (
+              <WeekView anchor={shown.anchor} today={today} index={index} locale={locale} onAdd={openAdd} onSaved={saved} onReload={reload} />
             ) : (
-              <MonthView anchor={anchor} selected={selected} today={today} index={index} locale={locale} onSelect={setSelected} onAdd={openAdd} onSaved={saved} onReload={reload} />
+              <MonthView
+                anchor={shown.anchor}
+                selected={shown.selected}
+                today={today}
+                index={index}
+                locale={locale}
+                onSelect={selectDay}
+                onStepMonth={stepMonth}
+                onAdd={openAdd}
+                onSaved={saved}
+                onReload={reload}
+              />
             )}
-            <WeekTotals range={range} index={index} locale={locale} />
-            <EntriesTable range={range} entries={query.data.entries} index={index} locale={locale} />
-          </>
+            <WeekTotals range={shownRange} index={index} locale={locale} />
+            <EntriesTable range={shownRange} entries={query.data.entries} index={index} locale={locale} />
+          </div>
         )}
-        <IcsPanel key={`${range.from}_${range.to}`} range={range} />
+        <IcsPanel range={range} />
       </div>
     </div>
   );

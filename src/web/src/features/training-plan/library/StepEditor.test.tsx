@@ -160,7 +160,12 @@ describe('durata e target', () => {
 
     await user.selectOptions(screen.getByLabelText('Sport'), 'ride');
     const rideStep = step('Step 1');
-    expect(within(within(rideStep).getByLabelText('Grandezza')).getAllByRole('option').map((o) => o.textContent)).toEqual(['Frequenza cardiaca', 'Potenza']);
+    // Le grandezze valide per la bici sono le prime due; la terza è quella già scelta (ritmo di corsa), tenuta visibile e segnalata come non ammessa.
+    expect(within(within(rideStep).getByLabelText('Grandezza')).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Frequenza cardiaca',
+      'Potenza',
+      'Ritmo di corsa (non ammessa per questo sport)',
+    ]);
   });
 
   it('il target assoluto ha unità ammesse per lo sport, minimo e massimo', async () => {
@@ -318,5 +323,113 @@ describe('errori per campo', () => {
     await user.click(screen.getByRole('button', { name: 'Salva' }));
     expect(await screen.findByText('Operazione non riuscita. Riprova.')).toBeInTheDocument();
     expect(document.body.textContent).not.toContain(SERVER_TITLE);
+  });
+});
+
+describe('cambio di sport (T21, note di revisione)', () => {
+  it('«Rimuovi» toglie proprio quello step e porta il focus sulla lista degli step', async () => {
+    const { user } = await openNew();
+    await user.click(screen.getByRole('button', { name: 'Aggiungi step' }));
+    await user.selectOptions(within(step('Step 1')).getByLabelText('Tipo di step'), 'cooldown');
+    await user.click(screen.getByRole('button', { name: 'Rimuovi: Step 1' }));
+    expect(stepNames()).toEqual(['Step 1']);
+    // È rimasto lo step che era il secondo (di tipo «Lavoro»), non quello rimosso.
+    expect(within(step('Step 1')).getByLabelText('Tipo di step')).toHaveValue('work');
+    await waitFor(() => expect(document.getElementById('list-x')).toHaveFocus());
+  });
+
+  it('tra sport singoli gli step restano e il menu della grandezza mostra quella davvero salvata, segnalata come non ammessa', async () => {
+    const { user } = await openNew();
+    const one = step('Step 1');
+    await user.selectOptions(within(one).getByLabelText('Target relativo'), 'zone');
+    await user.selectOptions(within(one).getByLabelText('Grandezza'), 'run_pace');
+    await user.selectOptions(screen.getByLabelText('Sport'), 'ride');
+    expect(screen.queryByRole('group', { name: /Sostituire gli step/ })).not.toBeInTheDocument();
+    const metric = within(step('Step 1')).getByLabelText('Grandezza') as HTMLSelectElement;
+    // Il valore del menu è quello del documento (non la prima voce valida): coerente con ciò che si salverebbe e che il servizio segnalerebbe.
+    expect(metric).toHaveValue('run_pace');
+    expect(within(metric).getByRole('option', { name: 'Ritmo di corsa (non ammessa per questo sport)' })).toBeInTheDocument();
+    expect(within(metric).getAllByRole('option').slice(0, 2).map((o) => o.textContent)).toEqual(['Frequenza cardiaca', 'Potenza']);
+    await user.selectOptions(metric, 'power');
+    expect(within(within(step('Step 1')).getByLabelText('Grandezza')).queryByRole('option', { name: /non ammessa/ })).not.toBeInTheDocument();
+  });
+
+  it('da sport singolo a multisport con step già scritti chiede conferma: «Mantieni» non cambia nulla e riporta il focus sul menu', async () => {
+    const { user } = await openNew();
+    await user.click(screen.getByRole('button', { name: 'Aggiungi step' }));
+    const sport = screen.getByLabelText('Sport');
+    await user.selectOptions(sport, 'multisport');
+    const group = await screen.findByRole('group', { name: 'Sostituire gli step?' });
+    expect(group).toHaveTextContent(/sostituiti/);
+    expect(sport).toHaveValue('run');
+    expect(stepNames()).toEqual(['Step 1', 'Step 2']);
+    await user.click(within(group).getByRole('button', { name: 'Mantieni gli step' }));
+    expect(screen.queryByRole('group', { name: 'Sostituire gli step?' })).not.toBeInTheDocument();
+    expect(sport).toHaveValue('run');
+    expect(sport).toHaveFocus();
+    expect(stepNames()).toEqual(['Step 1', 'Step 2']);
+  });
+
+  it('«Sostituisci gli step» passa al multisport con i segmenti di partenza, e Esc annulla la domanda', async () => {
+    const { user } = await openNew();
+    await user.click(screen.getByRole('button', { name: 'Aggiungi step' }));
+    await user.selectOptions(screen.getByLabelText('Sport'), 'multisport');
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Sostituire gli step?' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Sport')).toHaveValue('run');
+    await user.selectOptions(screen.getByLabelText('Sport'), 'multisport');
+    await user.click(within(await screen.findByRole('group', { name: 'Sostituire gli step?' })).getByRole('button', { name: 'Sostituisci gli step' }));
+    expect(screen.getByLabelText('Sport')).toHaveValue('multisport');
+    expect(stepNames()).toEqual(['Segmento 1: Nuoto', 'Segmento 1, step 1', 'Segmento 2: transizione', 'Segmento 3: Bici', 'Segmento 3, step 1']);
+  });
+
+  it('da multisport a sport singolo chiede conferma allo stesso modo; senza modifiche (documento di partenza) non chiede nulla', async () => {
+    const { user } = await openNew();
+    await user.selectOptions(screen.getByLabelText('Sport'), 'multisport');
+    expect(screen.queryByRole('group', { name: 'Sostituire gli step?' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Aggiungi segmento di sport' }));
+    await user.selectOptions(screen.getByLabelText('Sport'), 'swim');
+    expect(await screen.findByRole('group', { name: 'Sostituire gli step?' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Sport')).toHaveValue('multisport');
+  });
+});
+
+describe('errori del servizio su durata e target (T21, note di revisione)', () => {
+  it('un errore su `.duration`, `.relative` e `.absolute` compare sul controllo di quella sezione, nel nostro testo', async () => {
+    const { user } = await openNew({
+      override: (call) =>
+        call.method === 'POST' && call.path === '/templates'
+          ? validationProblem(
+              ['document.nodes[0].duration', 'required'],
+              ['document.nodes[0].relative', 'exclusive-fields'],
+              ['document.nodes[0].absolute', 'incompatible-unit'],
+            )
+          : undefined,
+    });
+    await user.type(screen.getByLabelText('Nome'), 'Prova');
+    await user.click(screen.getByRole('button', { name: 'Salva' }));
+    const one = step('Step 1');
+    await waitFor(() => expect(within(one).getByLabelText('Durata dello step')).toHaveAttribute('aria-invalid', 'true'));
+    expect(within(one).getByText('Questo campo è obbligatorio.')).toBeInTheDocument();
+    expect(within(one).getByLabelText('Target relativo')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(one).getByText('Questi campi non si possono usare insieme.')).toBeInTheDocument();
+    expect(within(one).getByLabelText('Target assoluto')).toHaveAttribute('aria-invalid', 'true');
+    expect(within(one).getByText("L'unità o la grandezza non è ammessa per questo sport.")).toBeInTheDocument();
+    expect(screen.queryByText(/Alcuni errori non riguardano/)).not.toBeInTheDocument();
+    expect(screen.queryByText(SERVER_DETAIL)).not.toBeInTheDocument();
+  });
+
+  it('un errore su un percorso che nessun controllo mostra compare nel riepilogo ({{count}} campi, più «alcuni errori non riguardano…»)', async () => {
+    const { user } = await openNew({
+      override: (call) =>
+        call.method === 'POST' && call.path === '/templates'
+          ? validationProblem(['document.nodes[0].kind', 'unknown-value'], ['document.nodes[0].fantasma', 'unknown-field'])
+          : undefined,
+    });
+    await user.type(screen.getByLabelText('Nome'), 'Prova');
+    await user.click(screen.getByRole('button', { name: 'Salva' }));
+    const summary = await screen.findByText(/non è stato salvato: correggi i 2 campi evidenziati/);
+    expect(summary).toHaveTextContent('Alcuni errori non riguardano un campo che puoi modificare qui.');
+    expect(within(step('Step 1')).getByLabelText('Tipo di step')).toHaveAttribute('aria-invalid', 'true');
   });
 });

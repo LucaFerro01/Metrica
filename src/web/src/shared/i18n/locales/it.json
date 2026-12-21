@@ -1193,8 +1193,8 @@
       "notReady": "L'attività non è ancora disponibile per l'abbinamento: l'elaborazione può richiedere qualche istante. Riprova tra poco.",
       "retry": "Riprova",
       "none": "Nessun allenamento abbinato a questa attività.",
-      "rules": "Si abbina in automatico a un allenamento dello stesso sport e dello stesso giorno (UTC) con durata o distanza entro il 30% del previsto. A mano puoi sceglierne uno dello stesso sport entro 3 giorni UTC.",
-      "noCandidates": "Nessun allenamento dello stesso sport entro 3 giorni UTC: non c'è nulla da abbinare.",
+      "rules": "Si abbina in automatico a un allenamento dello stesso sport e dello stesso giorno (UTC) con durata o distanza entro il {{percent}}% del previsto. A mano puoi sceglierne uno dello stesso sport entro {{days}} giorni UTC.",
+      "noCandidates": "Nessun allenamento dello stesso sport entro {{days}} giorni UTC: non c'è nulla da abbinare.",
       "unknownEntry": "Allenamento pianificato",
       "cancel": "Annulla",
       "explanation": {
@@ -1205,7 +1205,8 @@
           "distance": "distanza",
           "either": "durata o la distanza"
         },
-        "manual": "Abbinato da te: l'hai scelto o confermato tu. A mano si abbina un'attività dello stesso sport entro {{days}} giorni UTC dall'allenamento."
+        "manual": "Abbinato da te: l'hai scelto o confermato tu. A mano si abbina un'attività dello stesso sport entro {{days}} giorni UTC dall'allenamento.",
+        "automaticBare": "Abbinato in automatico: stesso sport e stesso giorno (UTC) dell'allenamento."
       },
       "load": {
         "value": "Carico: {{performed}} TSS svolti su {{planned}} TSS pianificati per questo allenamento (rapporto {{ratio}}).",
@@ -1246,10 +1247,11 @@
         "unexpected": "Non è stato possibile completare l'operazione.",
         "notCandidate": {
           "sport-mismatch": "Non si può abbinare: l'allenamento e l'attività sono di sport diversi.",
-          "outside-window": "Non si può abbinare: l'attività è a più di 3 giorni UTC dall'allenamento.",
+          "outside-window": "Non si può abbinare: l'attività è a più di {{days}} giorni UTC dall'allenamento.",
           "multisport": "Non si può abbinare: gli allenamenti multisport non si abbinano mai."
         }
-      }
+      },
+      "notFound": "Attività non trovata: non è più disponibile per l'abbinamento. Torna all'elenco delle attività."
     },
     "library": {
       "title": "Libreria allenamenti",
@@ -1359,7 +1361,8 @@
         "unit": "Unità",
         "min": "Minimo",
         "max": "Massimo",
-        "rangeHint": "Per un valore singolo ripeti lo stesso numero. Per i ritmi sono solo limiti numerici."
+        "rangeHint": "Per un valore singolo ripeti lo stesso numero. Per i ritmi sono solo limiti numerici.",
+        "notAllowed": "{{name}} (non ammessa per questo sport)"
       },
       "fieldErrors": {
         "required": "Questo campo è obbligatorio.",
@@ -1413,7 +1416,13 @@
         "unsaved": "Modifiche non salvate",
         "savedVersion": "Versione salvata",
         "savedVersionHint": "Anteprima, totali, esportazione e pianificazione si riferiscono all'ultima versione salvata, non alle modifiche non salvate.",
-        "saveFirst": "Salva il template per vedere l'anteprima, i totali e usare esportazione e «Pianifica»."
+        "saveFirst": "Salva il template per vedere l'anteprima, i totali e usare esportazione e «Pianifica».",
+        "sportChange": {
+          "title": "Sostituire gli step?",
+          "message": "Passando tra sport singolo e multisport gli step attuali vengono sostituiti da quelli di partenza: le modifiche fatte agli step andranno perse.",
+          "confirm": "Sostituisci gli step",
+          "cancel": "Mantieni gli step"
+        }
       },
       "list": {
         "filter": "Filtra per sport",
@@ -1518,6 +1527,15 @@
         "action": "Pianifica",
         "done": "Allenamento pianificato per il {{day}}.",
         "goToCalendar": "Vai al calendario"
+      },
+      "delete": {
+        "action": "Elimina il template",
+        "title": "Eliminare il template?",
+        "prompt": "«{{name}}» verrà eliminato. Le voci di calendario già create restano (sono copie del template); i piani che lo usano andranno corretti.",
+        "confirm": "Elimina",
+        "cancel": "Annulla",
+        "done": "Template eliminato.",
+        "conflict": "Il template è stato modificato altrove: riaprilo per vedere la versione aggiornata e poi riprova a eliminarlo."
       }
     },
     "calendar": {
@@ -1575,7 +1593,7 @@
         "athlete-dissolved": "lo hai sciolto tu",
         "manual-replaced": "è stato sostituito da un abbinamento manuale",
         "activity-reassigned": "l'attività è stata abbinata a un altro allenamento",
-        "entry-moved": "l'allenamento è stato spostato oltre 3 giorni dall'attività",
+        "entry-moved": "l'allenamento è stato spostato oltre {{days}} giorni dall'attività",
         "sport-changed": "lo sport dell'allenamento è cambiato",
         "activity-removed": "l'attività è stata rimossa",
         "reevaluated": "dopo il ricalcolo non era più proposto",
@@ -1610,10 +1628,14 @@
       },
       "edit": {
         "title": "Titolo",
-        "hint": "Cambia il titolo: gli step restano quelli dell'allenamento.",
+        "hint": "Cambia il titolo, lo sport o gli step di questo allenamento.",
         "loading": "Lettura dell'allenamento…",
         "save": "Salva",
-        "done": "Allenamento salvato."
+        "done": "Allenamento salvato.",
+        "scope": "Le modifiche valgono solo per questo allenamento: il template da cui è stato creato non cambia. La voce risulterà modificata a mano.",
+        "matchNote": "Questa voce è abbinata a un'attività: salvando, l'abbinamento viene rivalutato. Un abbinamento manuale resta solo se lo sport non cambia e l'attività è entro {{days}} giorni UTC dall'allenamento; quelli automatici si ricalcolano.",
+        "invalid_one": "L'allenamento non è stato salvato: correggi il campo evidenziato.",
+        "invalid_other": "L'allenamento non è stato salvato: correggi i {{count}} campi evidenziati."
       },
       "delete": {
         "question": "Eliminare «{{title}}» del {{day}}? L'operazione non si può annullare.",
@@ -1663,7 +1685,9 @@
         "distance": "Distanza",
         "load": "Carico (TSS)",
         "week": "Settimana",
-        "entries": "Allenamenti"
+        "entries": "Allenamenti",
+        "daysLabel": "Carico pianificato per giorno",
+        "noDays": "Nessun giorno con allenamenti in questo periodo."
       },
       "errors": {
         "network": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
@@ -1676,7 +1700,9 @@
         "retry": "Riprova",
         "reload": "Ricarica il calendario",
         "reloaded": "Calendario ricaricato."
-      }
+      },
+      "edited": "Modificato a mano",
+      "refreshing": "Aggiornamento in corso…"
     },
     "plans": {
       "title": "Piani di allenamento",
@@ -1774,7 +1800,13 @@
         "conflict": "Il piano è stato modificato altrove. Ricarica per vedere la versione aggiornata: le modifiche non salvate vengono scartate.",
         "reload": "Ricarica il piano",
         "draftNoteLabel": "Bozza non salvata",
-        "draftNote": "Questa bozza non è ancora salvata: modificala se vuoi e poi confermala con «Conferma e salva il piano». Finché non la confermi non esiste nessun piano."
+        "draftNote": "Questa bozza non è ancora salvata: modificala se vuoi e poi confermala con «Conferma e salva il piano». Finché non la confermi non esiste nessun piano.",
+        "sportChange": {
+          "title": "Sport cambiato",
+          "message_one": "Il piano ha già {{count}} allenamento: se il suo template è di un altro sport va controllato, altrimenti il servizio lo segnala. La modifica dello sport non è ancora salvata.",
+          "message_other": "Il piano ha già {{count}} allenamenti: quelli con un template di un altro sport vanno controllati, altrimenti il servizio li segnala. La modifica dello sport non è ancora salvata."
+        },
+        "startDraft": "Data di inizio: non ancora impostata (si imposta applicando il piano al calendario). La data scelta per la bozza ({{date}}) sarà proposta all'applicazione."
       },
       "structure": {
         "title": "Struttura del piano",
@@ -1992,6 +2024,19 @@
         "assumptionsLanguage": "I testi delle ipotesi sono scritti dal servizio.",
         "assumptionsLabel": "Ipotesi della bozza",
         "defaultName": "Piano di allenamento"
+      },
+      "discard": {
+        "keep": "Continua a modificare",
+        "draft": {
+          "title": "Scartare la bozza?",
+          "message": "La bozza non è stata salvata: se esci, andrà persa e dovrai generarla di nuovo.",
+          "confirm": "Scarta la bozza"
+        },
+        "changes": {
+          "title": "Scartare le modifiche?",
+          "message": "Le modifiche al piano non sono state salvate: se esci, andranno perse.",
+          "confirm": "Scarta le modifiche"
+        }
       }
     }
   }

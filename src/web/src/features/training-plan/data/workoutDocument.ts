@@ -200,6 +200,12 @@ export function changeSport(document: WorkoutDocument, sport: WorkoutSport): Wor
   return { ...document, sport };
 }
 
+/** Vero se passare a `sport` rimpiazza gli step (da e verso il multisport); tra sport singoli restano. */
+export const changeResetsSteps = (document: WorkoutDocument, sport: WorkoutSport): boolean => (document.sport === 'multisport') !== (sport === 'multisport') && sport !== document.sport;
+
+/** Vero se il documento è ancora quello di partenza del suo sport (nessuno step modificato): il cambio di sport non perde nulla. */
+export const isStarterDocument = (document: WorkoutDocument): boolean => JSON.stringify(document) === JSON.stringify(emptyDocument(document.sport));
+
 /** Step del documento senza espandere le ripetizioni (come li conta il servizio per il limite). */
 export function countSteps(nodes: readonly WorkoutNode[] | undefined): number {
   return (nodes ?? []).reduce((total, node) => total + (node.type === 'step' ? 1 : countSteps(node.children)), 0);

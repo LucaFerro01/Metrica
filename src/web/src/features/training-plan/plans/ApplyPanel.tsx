@@ -10,7 +10,7 @@ import { DayField } from '../calendar/DayField';
 import { addDays, todayUtc, weekStart } from '../data/dates';
 import type { PlanDocument } from '../data/planDocument';
 import { planStart } from '../data/planOps';
-import { applyPlan, type PlanApplyResult, type PlanDetail, trainingPlanKeys } from '../data/trainingPlanApi';
+import { applyPlan, invalidateMatchQueries, type PlanApplyResult, type PlanDetail, trainingPlanKeys } from '../data/trainingPlanApi';
 import { ErrorBox } from '../display/ErrorBox';
 import { failureText, fieldErrorText, isVersionConflict } from './messages';
 
@@ -22,6 +22,8 @@ interface ApplyPanelProps {
   /** Documento salvato (già validato nella forma). */
   document: PlanDocument;
   dirty: boolean;
+  /** Data di inizio scelta per la bozza da cui nasce il piano: è la proposta dell'applicazione (il piano non la porta finché non lo si applica). */
+  suggestedDay?: string;
   onConflict: () => void;
 }
 
@@ -48,11 +50,11 @@ function preservedText(t: TFunction, result: PlanApplyResult): string {
     : t('trainingPlan.plans.apply.preservedWithReasons', { count: result.preserved, reasons: parts.join(', ') });
 }
 
-export function ApplyPanel({ detail, document, dirty, onConflict }: ApplyPanelProps) {
+export function ApplyPanel({ detail, document, dirty, suggestedDay, onConflict }: ApplyPanelProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const applied = document.startDate !== undefined;
-  const [day, setDay] = useState(() => planStart(document)?.day ?? nextMonday());
+  const [day, setDay] = useState(() => (document.startDate ? planStart(document)?.day : undefined) ?? suggestedDay ?? planStart(document)?.day ?? nextMonday());
   const [dayError, setDayError] = useState<string | undefined>();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -92,9 +94,9 @@ export function ApplyPanel({ detail, document, dirty, onConflict }: ApplyPanelPr
         old ? { ...old, startDate: applied_.startDate, version: applied_.version, document: { ...old.document, startDate: applied_.startDate } as unknown as PlanDetail['document'] } : old,
       );
       void queryClient.invalidateQueries({ queryKey: trainingPlanKeys.plan(detail.id) });
-      void queryClient.invalidateQueries({ queryKey: trainingPlanKeys.planComparison(detail.id) });
       void queryClient.invalidateQueries({ queryKey: trainingPlanKeys.plans() });
-      void queryClient.invalidateQueries({ queryKey: [...trainingPlanKeys.all, 'calendar'] });
+      // Le voci generate cambiano calendario, Dashboard, confronto del piano e abbinamenti delle attività.
+      void invalidateMatchQueries(queryClient);
       setResult(applied_);
       return;
     }

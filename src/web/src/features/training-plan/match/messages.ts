@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next';
+import { MANUAL_WINDOW_DAYS } from '../data/matchRules';
 import type { Failure } from '../data/trainingPlanApi';
 
 // Dai codici dell'errore ai testi tradotti dell'abbinamento. Del server si usa solo il codice del `type` (e il `reason` del 422, se noto):
@@ -24,6 +25,6 @@ export function matchFailureText(t: TFunction, failure: Failure): string {
   if (isProblem(failure, 404, 'entry-not-found')) return t('trainingPlan.match.errors.entryGone');
   if (isProblem(failure, 404, 'activity-not-found')) return t('trainingPlan.match.errors.activityGone');
   if (isProblem(failure, 409, 'no-active-match')) return t('trainingPlan.match.errors.noActiveMatch');
-  if (failure.status === 422 && failure.code === 'activity-not-candidate' && failure.reason) return t(`trainingPlan.match.errors.notCandidate.${failure.reason}`);
+  if (failure.status === 422 && failure.code === 'activity-not-candidate' && failure.reason) return t(`trainingPlan.match.errors.notCandidate.${failure.reason}`, { days: MANUAL_WINDOW_DAYS });
   return t('trainingPlan.match.errors.unexpected');
 }

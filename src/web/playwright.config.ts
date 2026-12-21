@@ -15,6 +15,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: [['list']],
+  // Il server di sviluppo compila a freddo i moduli al primo accesso (grafici e sezioni lazy): con molti worker in parallelo
+  // i 5 s di default delle asserzioni non bastano. L'attesa termina appena la condizione e' vera, quindi non rallenta i test.
+  expect: { timeout: 10_000 },
   use: {
     baseURL: BASE_URL,
     trace: 'retain-on-failure',

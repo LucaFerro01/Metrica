@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '@/shared/ui';
 import { addDays, formatUtcDay, monthGrid, monthGridRange, monthStart, weekDays, weekEnd, weekStart } from '../data/dates';
@@ -8,7 +8,7 @@ import { DaySection } from './DaySection';
 // Vista a mese (REQ-034): griglia a sette colonne con le settimane intere (lunedì-domenica, UTC). Ogni giorno è un pulsante con
 // il nome a parole e il numero di allenamenti; si sceglie con clic o Invio e le sue voci compaiono sotto la griglia. Tastiera: un solo
 // giorno è raggiungibile con Tab e le frecce spostano il focus tra i giorni (a destra e a sinistra di uno, su e giù di sette, Home e
-// Fine all'inizio e alla fine della settimana).
+// Fine all'inizio e alla fine della settimana, PageUp e PageDown al mese prima e dopo).
 
 interface MonthViewProps {
   anchor: string;
@@ -17,12 +17,14 @@ interface MonthViewProps {
   index: CalendarIndex;
   locale: string;
   onSelect: (day: string) => void;
+  /** PageUp (-1) e PageDown (+1): mese prima e dopo, tenendo il giorno del mese. */
+  onStepMonth: (direction: 1 | -1) => void;
   onAdd: (day: string, trigger: HTMLElement) => void;
   onSaved: (text: string, day?: string) => void;
   onReload: () => void;
 }
 
-export function MonthView({ anchor, selected, today, index, locale, onSelect, onAdd, onSaved, onReload }: MonthViewProps) {
+export function MonthView({ anchor, selected, today, index, locale, onSelect, onStepMonth, onAdd, onSaved, onReload }: MonthViewProps) {
   const { t } = useTranslation();
   const weeks = monthGrid(anchor);
   const range = monthGridRange(anchor);
@@ -38,7 +40,22 @@ export function MonthView({ anchor, selected, today, index, locale, onSelect, on
     cells.current.get(to)?.focus();
   };
 
+  // Dopo PageUp/PageDown il mese nuovo può arrivare più tardi: appena la griglia cambia, il focus va al giorno scelto.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (refocus.current) {
+      refocus.current = false;
+      cells.current.get(selected)?.focus();
+    }
+  }, [anchor, selected]);
+
   const onKeyDown = (event: KeyboardEvent, day: string) => {
+    if (event.key === 'PageUp' || event.key === 'PageDown') {
+      event.preventDefault();
+      refocus.current = true;
+      onStepMonth(event.key === 'PageDown' ? 1 : -1);
+      return;
+    }
     const target: Record<string, string> = {
       ArrowLeft: addDays(day, -1),
       ArrowRight: addDays(day, 1),

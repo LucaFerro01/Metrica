@@ -139,6 +139,15 @@ function withProps<T extends object>(target: T, patch: Partial<Record<keyof T, u
   return next as T;
 }
 
+/** Il documento senza data di inizio: la scrive solo l'applicazione (che la rende anche `start_date` del piano e ne apre la finestra). */
+export function withoutStartDate(document: PlanDocument): PlanDocument {
+  return withProps(document, { startDate: undefined });
+}
+
+/** Quanti allenamenti (template nei giorni) ha il piano, in tutte le settimane. */
+export const workoutCount = (document: PlanDocument): number =>
+  document.mesocycles.reduce((total, meso) => total + meso.microcycles.reduce((sum, micro) => sum + micro.workouts.length, 0), 0);
+
 // ---------------------------------------------------------------- Mesocicli
 
 /** Ultima settimana del piano con almeno un carico: da lì partono le settimane nuove (il servizio ne esige uno per settimana). */

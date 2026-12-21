@@ -838,7 +838,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T25: Web: coerenza di accessibilità, lingue e percorsi end to end
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-038, AC-025, AC-026, AC-027
 **Depends on:** T21, T22, T23, T24
 **Tier:** standard — verifica trasversale con test esistenti
@@ -846,6 +846,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 **Action:**
 - Passata di coerenza sulle quattro pagine: tabelle accessibili, uso da tastiera, stati di caricamento, vuoto ed errore, testi it/en senza chiavi mancanti, assenza di overflow orizzontale a 375 px, dichiarazione dei limiti.
 - Un percorso Playwright completo (libreria → calendario → piano → Dashboard) con API intercettata, nei due viewport.
+- Perimetro esteso su indicazione dell'utente (2026-12-21): chiudere in questo task le note non bloccanti emerse in T21–T24. Dal calendario (T22): modifica degli step di una voce (REQ-010, riuso dell'editor della Libreria), riga/colonna con totali per giorno nella tabella equivalente (REQ-034), ancora della vista, intervallo ICS che non si perde, niente sfarfallio al cambio periodo, PageUp/PageDown, stato vista nell'URL se economico. Dalla Libreria (T21): menu della metrica coerente dopo il cambio sport (e avviso prima di azzerare il documento), errori del server su durata e target mostrati sul campo, cancellazione di un template con conferma, test mancanti (focus dopo «Rimuovi», `revokeObjectURL`, cambio sport). Dai piani (T23): piano da bozza con `startDate` non presentato come «applicato» senza voci, conferma prima di scartare la bozza, guardia `isPlanComparison` piu' stretta, avviso al cambio sport del piano. Da T24: invalidare dashboard e abbinamenti dopo scritture di calendario e piani, 404 su attivita' rimossa con testo corretto, spiegazione automatica senza criterio, 30% e 3 giorni da un'unica fonte (DEC-013), `aria-controls`. Ogni voce non completata va dichiarata in `coverage.md` (T26).
 
 **Test cycle:**
 1. Aggiungere i controlli trasversali e il percorso completo.

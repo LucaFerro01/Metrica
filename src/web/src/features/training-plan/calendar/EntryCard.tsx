@@ -3,7 +3,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, cn } from '@/shared/ui';
 import type { CalendarEntryItem } from '../data/trainingPlanApi';
-import { DeleteConfirm, DayForm, EditForm } from './EntryForms';
+import { EditEntryForm } from './EditEntryForm';
+import { DeleteConfirm, DayForm } from './EntryForms';
 import type { PrimaryStatus } from './entryStatus';
 import { useAdherenceText, useStatusText } from './entryText';
 import { usePlannedText } from './plannedText';
@@ -34,6 +35,7 @@ export function EntryCard({ entry, onSaved, onReload }: EntryCardProps) {
   const adherenceText = useAdherenceText();
   const statusText = useStatusText();
   const headingId = useId();
+  const panelId = useId();
   const [action, setAction] = useState<Action | null>(null);
   const triggers = useRef<Partial<Record<Action, HTMLButtonElement | null>>>({});
   const refocus = useRef<Action | null>(null);
@@ -74,6 +76,7 @@ export function EntryCard({ entry, onSaved, onReload }: EntryCardProps) {
         triggers.current[name] = element;
       }}
       aria-expanded={action === name}
+      aria-controls={action === name ? panelId : undefined}
       aria-label={t(`trainingPlan.calendar.actions.${name}Named`, { title: entry.title })}
       onClick={() => setAction(action === name ? null : name)}
     >
@@ -90,6 +93,7 @@ export function EntryCard({ entry, onSaved, onReload }: EntryCardProps) {
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <span className="text-muted">{sport}</span>
         <span className={cn('rounded-full border px-2 py-0.5 text-xs font-medium', STATUS_STYLE[status.primary])}>{status.primaryText}</span>
+        {entry.editedByUser ? <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted">{t('trainingPlan.calendar.edited')}</span> : null}
       </p>
       {status.dissolvedText ? <p className="text-sm text-muted">{status.dissolvedText}</p> : null}
       {matched ? <p className="text-sm">{adherence ? t('trainingPlan.calendar.adherence.line', { value: adherence }) : t('trainingPlan.calendar.adherence.unavailable')}</p> : null}
@@ -100,9 +104,13 @@ export function EntryCard({ entry, onSaved, onReload }: EntryCardProps) {
         {trigger('edit', t('trainingPlan.calendar.actions.edit'), Pencil)}
         {trigger('delete', t('trainingPlan.calendar.actions.delete'), Trash2)}
       </div>
-      {action === 'move' || action === 'copy' ? <DayForm key={action} mode={action} {...formProps} /> : null}
-      {action === 'edit' ? <EditForm {...formProps} /> : null}
-      {action === 'delete' ? <DeleteConfirm {...formProps} /> : null}
+      {action ? (
+        <div id={panelId} className="contents">
+          {action === 'move' || action === 'copy' ? <DayForm key={action} mode={action} {...formProps} /> : null}
+          {action === 'edit' ? <EditEntryForm {...formProps} /> : null}
+          {action === 'delete' ? <DeleteConfirm {...formProps} /> : null}
+        </div>
+      ) : null}
     </article>
   );
 }

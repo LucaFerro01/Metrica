@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { LIBRARY_ROUTE } from '@/shared/lib/routes';
 import { Button, buttonClassName, LoadingStatus, SelectField } from '@/shared/ui';
 import { formatDayLong } from '../data/dates';
-import { createCalendarEntry, fetchTemplates, type Failure, trainingPlanKeys } from '../data/trainingPlanApi';
+import { createCalendarEntry, fetchTemplates, type Failure, invalidateMatchQueries, trainingPlanKeys } from '../data/trainingPlanApi';
 import { ErrorBox } from '../display/ErrorBox';
 import { fieldErrorText } from '../library/messages';
 import { DayField } from './DayField';
@@ -59,7 +59,7 @@ export function AddEntryPanel({ initialDay, onCancel, onSaved }: AddEntryPanelPr
     const result = await createCalendarEntry({ day, templateId, title: null, sport: null, document: null });
     setBusy(false);
     if (result.ok) {
-      void queryClient.invalidateQueries({ queryKey: [...trainingPlanKeys.all, 'calendar'] });
+      void invalidateMatchQueries(queryClient);
       onSaved(t('trainingPlan.calendar.add.done', { title: result.data.title, day: formatDayLong(day, i18n.resolvedLanguage ?? 'it') }), day);
       return;
     }

@@ -13,6 +13,7 @@ import {
 } from '@/test/fakeTrainingPlanApi';
 import { mountLibrary } from '@/test/mountLibrary';
 import { resetPersistedPreferences } from '@/test/resetPreferences';
+import { REVOKE_DELAY_MS } from '../data/download';
 import { RUN_DOCUMENT, TRIATHLON_DOCUMENT } from '../testing/workoutSamples';
 
 // Libreria allenamenti (T21; REQ-033, REQ-038, AC-025): elenco con filtro per sport, totali con metodo e parzialità, anteprima con
@@ -368,5 +369,57 @@ describe('lingua', () => {
     expect(await screen.findByRole('heading', { level: 3, name: 'Plan' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Download FIT' })).toBeInTheDocument();
     await i18n.changeLanguage('it');
+  });
+});
+
+describe('cancellazione di un template (T21, note di revisione)', () => {
+  it('chiede conferma (il focus parte su «Annulla»), poi cancella con If-Match, torna all\'elenco e lo dice', async () => {
+    const { user, api } = await mount({ templates: [runTemplate(1, { version: 3 }), runTemplate(2)] });
+    await open(user, 'Corsa 1');
+    await user.click(screen.getByRole('button', { name: 'Elimina il template' }));
+    const group = screen.getByRole('group', { name: 'Eliminare il template?' });
+    expect(group).toHaveTextContent('Corsa 1');
+    expect(group).toHaveTextContent(/voci di calendario già create restano/);
+    expect(within(group).getByRole('button', { name: 'Annulla' })).toHaveFocus();
+    expect(api.calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
+    await user.click(within(group).getByRole('button', { name: 'Elimina' }));
+    expect(await screen.findByText('Template eliminato.')).toBeInTheDocument();
+    expect(api.calls.find((c) => c.method === 'DELETE')).toMatchObject({ path: `/templates/${uuid(1)}`, ifMatch: '"3"' });
+    const list = await screen.findByRole('list', { name: 'Elenco dei template' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(within(list).queryByText('Corsa 1')).not.toBeInTheDocument();
+  });
+
+  it('«Annulla» (e Esc) non cancella nulla e riporta il focus su «Elimina il template»', async () => {
+    const { user, api } = await mount({ templates: [runTemplate(1)] });
+    await open(user, 'Corsa 1');
+    await user.click(screen.getByRole('button', { name: 'Elimina il template' }));
+    await user.click(screen.getByRole('button', { name: 'Annulla' }));
+    expect(screen.getByRole('button', { name: 'Elimina il template' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Elimina il template' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Eliminare il template?' })).not.toBeInTheDocument();
+    expect(api.calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
+  });
+
+  it('409 alla cancellazione avvisa del conflitto e non mostra mai il testo del server', async () => {
+    const { user } = await mount({ templates: [runTemplate(1)], override: (call) => (call.method === 'DELETE' ? problem('version-conflict', 409) : undefined) });
+    await open(user, 'Corsa 1');
+    await user.click(screen.getByRole('button', { name: 'Elimina il template' }));
+    await user.click(screen.getByRole('button', { name: 'Elimina' }));
+    expect(await screen.findByText(/modificato altrove/)).toBeInTheDocument();
+    expect(screen.queryByText(SERVER_DETAIL)).not.toBeInTheDocument();
+  });
+});
+
+describe('esportazione FIT: il file si libera con ritardo (T21, nota di revisione)', () => {
+  it('l\'URL locale non è liberato subito ma dopo REVOKE_DELAY_MS', async () => {
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const { user } = await mount({ templates: [runTemplate(1)] });
+    await open(user, 'Corsa 1');
+    await user.click(screen.getByRole('button', { name: 'Scarica FIT' }));
+    await screen.findByText(/File scaricato/);
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    expect(timers.mock.calls.some(([, delay]) => delay === REVOKE_DELAY_MS)).toBe(true);
   });
 });

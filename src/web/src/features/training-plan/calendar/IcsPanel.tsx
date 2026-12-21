@@ -16,8 +16,10 @@ import { calendarFailureText } from './messages';
 export function IcsPanel({ range }: { range: DayRange }) {
   const { t } = useTranslation();
   const notice = useNotice();
-  const [from, setFrom] = useState(range.from);
-  const [to, setTo] = useState(range.to);
+  // L'intervallo scelto a mano resta anche cambiando periodo (come il messaggio di esito); finché non lo si tocca segue quello visibile.
+  const [custom, setCustom] = useState<{ from: string; to: string } | null>(null);
+  const from = custom?.from ?? range.from;
+  const to = custom?.to ?? range.to;
   const [problem, setProblem] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
@@ -49,8 +51,8 @@ export function IcsPanel({ range }: { range: DayRange }) {
       <p className="text-sm text-muted">{t('trainingPlan.calendar.export.help')}</p>
       <form noValidate onSubmit={(event) => void submit(event)} className="flex min-w-0 flex-col gap-3">
         <div className="grid min-w-0 gap-3 sm:max-w-lg sm:grid-cols-2">
-          <DayField label={t('trainingPlan.calendar.export.from')} value={from} onChange={setFrom} />
-          <DayField label={t('trainingPlan.calendar.export.to')} value={to} onChange={setTo} />
+          <DayField label={t('trainingPlan.calendar.export.from')} value={from} onChange={(value) => setCustom({ from: value, to })} />
+          <DayField label={t('trainingPlan.calendar.export.to')} value={to} onChange={(value) => setCustom({ from, to: value })} />
         </div>
         {problem ? (
           <p role="alert" className="text-sm text-danger">

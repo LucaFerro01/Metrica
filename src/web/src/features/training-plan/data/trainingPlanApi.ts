@@ -100,8 +100,47 @@ const isDashboard = (value: unknown): value is Dashboard =>
 const isPlanList = (value: unknown): value is PlanList => isRecord(value) && isArrayOf(value.items, 'id');
 const isPlanDetail = (value: unknown): value is PlanDetail =>
   isRecord(value) && typeof value.id === 'string' && typeof value.version === 'number' && isRecord(value.document) && Array.isArray(value.warnings);
+// Confronto: la guardia controlla ogni campo che la pagina legge (testata e ogni settimana), così un campo mancante o di un altro tipo è una
+// «risposta inattesa» e non un `undefined` che finisce in una cifra o in un grafico.
+const isNullableNumber = (value: unknown): value is number | null => value === null || (typeof value === 'number' && Number.isFinite(value));
+const isNullableString = (value: unknown): value is string | null => value === null || typeof value === 'string';
+const WEEK_STRINGS = ['start', 'end', 'state', 'phase'] as const;
+const WEEK_BOOLEANS = ['isPartial', 'isRecovery', 'plannedEntriesTssPartial', 'plannedEntriesHoursPartial'] as const;
+const WEEK_NULLABLE_NUMBERS = [
+  'plannedTargetTss',
+  'plannedTargetHours',
+  'plannedEntriesTss',
+  'plannedEntriesHours',
+  'plannedTss',
+  'plannedHours',
+  'performedTss',
+  'performedHours',
+  'tssDeviation',
+  'tssDeviationPercent',
+  'hoursDeviation',
+  'hoursDeviationPercent',
+  'tssAdherence',
+  'hoursAdherence',
+] as const;
+const isPlanWeek = (week: unknown): week is PlanWeekComparison =>
+  isRecord(week) &&
+  typeof week.weekIndex === 'number' &&
+  typeof week.plannedEntryCount === 'number' &&
+  WEEK_STRINGS.every((key) => typeof week[key] === 'string') &&
+  WEEK_BOOLEANS.every((key) => typeof week[key] === 'boolean') &&
+  WEEK_NULLABLE_NUMBERS.every((key) => isNullableNumber(week[key])) &&
+  isNullableString(week.plannedTssSource) &&
+  isNullableString(week.plannedHoursSource);
 const isPlanComparison = (value: unknown): value is PlanComparison =>
-  isRecord(value) && isRecord(value.analytics) && Array.isArray(value.weeks) && value.weeks.every((week) => isRecord(week) && typeof week.start === 'string' && typeof week.state === 'string');
+  isRecord(value) &&
+  typeof value.planId === 'string' &&
+  typeof value.startDate === 'string' &&
+  typeof value.endDate === 'string' &&
+  typeof value.today === 'string' &&
+  isRecord(value.analytics) &&
+  typeof value.analytics.available === 'boolean' &&
+  Array.isArray(value.weeks) &&
+  value.weeks.every(isPlanWeek);
 const isPlanDraft = (value: unknown): value is PlanDraft =>
   isRecord(value) && isRecord(value.plan) && Array.isArray(value.assumptions) && Array.isArray(value.warnings);
 const isPlanApplyResult = (value: unknown): value is PlanApplyResult =>

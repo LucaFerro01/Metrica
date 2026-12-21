@@ -271,14 +271,55 @@ describe('creazione da una bozza', () => {
     await waitFor(() => expect(within(days).getByRole('alert')).toHaveTextContent('Il campo è obbligatorio.'));
   });
 
-  it('«Torna all\'elenco» dalla bozza non salvata riporta all\'elenco senza creare nulla', async () => {
+  it('«Torna all\'elenco» dalla bozza non salvata chiede conferma e, confermata, riporta all\'elenco senza creare nulla', async () => {
     const { user, api } = await mount({ draft });
     await fillDraftForm(user);
     await user.click(screen.getByRole('button', { name: 'Genera la bozza' }));
     await screen.findByRole('heading', { level: 2, name: 'Bozza da confermare' });
     await user.click(screen.getByRole('button', { name: 'Torna all\'elenco' }));
+    const group = await screen.findByRole('group', { name: 'Scartare la bozza?' });
+    expect(within(group).getByRole('button', { name: 'Continua a modificare' })).toHaveFocus();
+    await user.click(within(group).getByRole('button', { name: 'Scarta la bozza' }));
     expect(await screen.findByText('Non hai ancora nessun piano: creane uno o parti da una bozza.')).toBeInTheDocument();
     expect(api.plans.size).toBe(0);
+  });
+
+  it('«Continua a modificare» (o Esc) tiene la bozza e il focus torna su «Torna all\'elenco»', async () => {
+    const { user } = await mount({ draft });
+    await fillDraftForm(user);
+    await user.click(screen.getByRole('button', { name: 'Genera la bozza' }));
+    await screen.findByRole('heading', { level: 2, name: 'Bozza da confermare' });
+    await user.click(screen.getByRole('button', { name: 'Torna all\'elenco' }));
+    await user.click(await screen.findByRole('button', { name: 'Continua a modificare' }));
+    expect(screen.queryByRole('group', { name: 'Scartare la bozza?' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Bozza da confermare' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Torna all\'elenco' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Torna all\'elenco' }));
+    await screen.findByRole('group', { name: 'Scartare la bozza?' });
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('group', { name: 'Scartare la bozza?' })).not.toBeInTheDocument();
+  });
+
+  it('una bozza con data di inizio crea un piano NON applicato: nessuna startDate nel POST, «Applica» (non «Riapplica») con la data proposta, elenco «Non ancora applicato»', async () => {
+    const dated = { ...draft, plan: JSON.parse(JSON.stringify({ ...APPLIED_DOCUMENT, startDate: '2026-12-21' })) as never };
+    const { user, api } = await mount({ draft: dated });
+    await fillDraftForm(user);
+    await user.type(screen.getByLabelText('Data di inizio (facoltativa)'), '2026-12-21');
+    await user.click(screen.getByRole('button', { name: 'Genera la bozza' }));
+    await screen.findByRole('heading', { level: 2, name: 'Bozza da confermare' });
+    expect(screen.getByText(/Data di inizio: non ancora impostata/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Conferma e salva il piano' }));
+    await screen.findByText('Piano creato.');
+    const post = api.calls.find((call) => call.method === 'POST' && call.path === '/plans');
+    expect((post?.body as { document: { startDate?: string } }).document.startDate).toBeUndefined();
+    expect(await screen.findByRole('button', { name: 'Applica al calendario' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Riapplica al calendario' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Data di inizio dell'applicazione")).toHaveValue('2026-12-21');
+    expect(screen.getByText(/Data di inizio: non ancora impostata/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Torna all\'elenco' }));
+    const list = await screen.findByRole('list', { name: 'Elenco dei piani' });
+    expect(within(list).getByRole('listitem')).toHaveTextContent('Non ancora applicato');
+    expect(within(list).getByRole('listitem')).not.toHaveTextContent('Applicato dal');
   });
 });
 

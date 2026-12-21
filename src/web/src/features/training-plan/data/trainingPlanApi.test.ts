@@ -217,6 +217,34 @@ describe('piani periodizzati', () => {
     expect(api.lastCall()?.path).toBe(`/plans/${uuid(901)}/comparison`);
   });
 
+  it('il confronto con una settimana a cui manca un campo, o di tipo sbagliato, è una risposta inattesa (guardia su ogni campo)', async () => {
+    const week = planWeek(0, '2026-12-21');
+    const cases: [string, unknown][] = [];
+    for (const field of Object.keys(week)) {
+      cases.push([`manca ${field}`, Object.fromEntries(Object.entries(week).filter(([key]) => key !== field))]);
+      cases.push([`${field} di tipo sbagliato`, { ...week, [field]: { sbagliato: true } }]);
+    }
+    expect(cases.length).toBeGreaterThan(40);
+    for (const [label, broken] of cases) {
+      stubTrainingPlanApi({ plans: [planSummary(1, { startDate: '2026-12-21', weeks: 1 })], comparison: { [uuid(901)]: planComparison(uuid(901), [broken as never]) } });
+      const error = await fetchPlanComparison(uuid(901)).catch((e: unknown) => e);
+      expect(error, label).toMatchObject({ kind: 'unexpected' });
+    }
+  });
+
+  it('il confronto valido, anche con tutti i valori derivati a null, passa la guardia', async () => {
+    stubTrainingPlanApi({ plans: [planSummary(1, { startDate: '2026-12-21', weeks: 1 })], comparison: { [uuid(901)]: planComparison(uuid(901), [planWeek(0, '2026-12-21', { plannedTargetTss: null, plannedTss: null, plannedTssSource: null })]) } });
+    expect((await fetchPlanComparison(uuid(901))).weeks).toHaveLength(1);
+  });
+
+  it('il confronto con la testata incompleta (planId, date, analytics) è una risposta inattesa', async () => {
+    const good = planComparison(uuid(901), [planWeek(0, '2026-12-21')]);
+    for (const broken of [{ ...good, planId: 5 }, { ...good, today: undefined }, { ...good, startDate: null }, { ...good, analytics: { available: 'sì' } }]) {
+      stubTrainingPlanApi({ plans: [planSummary(1, { startDate: '2026-12-21', weeks: 1 })], comparison: { [uuid(901)]: broken as never } });
+      expect(await fetchPlanComparison(uuid(901)).catch((e: unknown) => e)).toMatchObject({ kind: 'unexpected' });
+    }
+  });
+
   it('il confronto di un piano non applicato è un errore bad-request con codice plan-not-applied', async () => {
     stubTrainingPlanApi({ plans: [planSummary(1)] });
     const error = (await fetchPlanComparison(uuid(901)).catch((e: unknown) => e)) as TrainingPlanRequestError;

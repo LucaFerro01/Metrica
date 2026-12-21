@@ -246,7 +246,7 @@ function StepItem({ step, ...common }: ItemCommon & { step: WorkoutStep }) {
         <SelectField
           label={t('trainingPlan.library.duration.kind')}
           value={duration?.kind ?? 'open'}
-          error={error('.duration.kind')}
+          error={error('.duration.kind') ?? error('.duration')}
           onChange={(event) => {
             const kind = event.target.value as StepDuration['kind'];
             setDuration(kind === 'open' ? { kind } : { kind, value: kind === 'time' ? 600 : 1000 });
@@ -274,6 +274,7 @@ function StepItem({ step, ...common }: ItemCommon & { step: WorkoutStep }) {
         <SelectField
           label={t('trainingPlan.library.target.relative')}
           value={mode}
+          error={error('.relative')}
           onChange={(event) => {
             const next = event.target.value as RelativeMode;
             const metric: ZoneMetric = step.relative?.metric && metrics.includes(step.relative.metric) ? step.relative.metric : (metrics[0] ?? 'hr');
@@ -287,6 +288,7 @@ function StepItem({ step, ...common }: ItemCommon & { step: WorkoutStep }) {
         <SelectField
           label={t('trainingPlan.library.target.absolute')}
           value={step.absolute ? 'range' : 'none'}
+          error={error('.absolute')}
           onChange={(event) => setAbsolute(event.target.value === 'range' ? { unit: units[0] ?? 'bpm', min: undefined, max: undefined } : undefined)}
         >
           <option value="none">{t('trainingPlan.library.target.none')}</option>
@@ -310,6 +312,12 @@ function StepItem({ step, ...common }: ItemCommon & { step: WorkoutStep }) {
                   {t(`trainingPlan.library.metrics.${metric}`)}
                 </option>
               ))}
+              {/* Una grandezza non ammessa per lo sport (dopo un cambio di sport) resta visibile e scelta, come l'unità: il menu dice ciò che si salverebbe e il servizio la segnala. */}
+              {metrics.includes(step.relative.metric) ? null : (
+                <option value={step.relative.metric}>
+                  {t('trainingPlan.library.target.notAllowed', { name: t(`trainingPlan.library.metrics.${step.relative.metric}`) })}
+                </option>
+              )}
             </SelectField>
             {mode === 'zone' ? (
               <SelectField

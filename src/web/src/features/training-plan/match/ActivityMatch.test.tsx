@@ -14,6 +14,7 @@ import {
 } from '@/test/fakeTrainingPlanApi';
 import { MATCH_ACTIVITY_ID, mountActivityMatch } from '@/test/mountActivityMatch';
 import { resetPersistedPreferences } from '@/test/resetPreferences';
+import { MANUAL_WINDOW_DAYS, MATCH_TOLERANCE_PERCENT } from '../data/matchRules';
 import { trainingPlanKeys } from '../data/trainingPlanApi';
 
 // Sezione «Allenamento abbinato» del dettaglio attività (T24; REQ-029, REQ-037, REQ-038; AC-027; DEC-020): stato dell'abbinamento
@@ -94,6 +95,63 @@ describe('lettura', () => {
     expect(within(box).getByRole('button', { name: 'Cambia allenamento' })).toBeInTheDocument();
     expect(within(box).getByRole('button', { name: "Sciogli l'abbinamento" })).toBeInTheDocument();
     expect(box.textContent).not.toMatch(/auto-same-day-tolerance|automatic\b|athlete-choice/);
+  });
+
+  it('la spiegazione usa solo i valori del servizio: la tolleranza del criterio (distanza o durata), non un 30% fisso', async () => {
+    await mount({ matches: [automatic], autoExplanation: { criterion: 'distance', durationTolerance: 0.3, distanceTolerance: 0.4 } });
+    const box = await section();
+    await within(box).findByText('Corsa lenta');
+    expect(box).toHaveTextContent(/la distanza differisce meno del 40\s?% da quella pianificata/);
+    expect(box).not.toHaveTextContent(/meno del 30/);
+  });
+
+  it('un abbinamento automatico senza criterio non afferma nessuna percentuale', async () => {
+    await mount({ matches: [automatic], autoExplanation: { criterion: null } });
+    const box = await section();
+    await within(box).findByText('Corsa lenta');
+    expect(box).toHaveTextContent("Abbinato in automatico: stesso sport e stesso giorno (UTC) dell'allenamento.");
+    expect(box).not.toHaveTextContent(/differisce meno del/);
+    expect(box).not.toHaveTextContent(/Abbinato in automatico[^.]*\d\s?%/);
+  });
+
+  it('dopo una scrittura, se l\'attività non c\'è più la lettura dice «attività non trovata» e non «elaborazione in corso»', async () => {
+    let gone = false;
+    const { user, queryClient } = await mount({ matches: [automatic], override: (call) => (gone && call.method === 'GET' && call.path === `/activities/${MATCH_ACTIVITY_ID}/match` ? problem('activity-not-found', 404) : undefined) });
+    const box = await section();
+    await within(box).findByText('Corsa lenta');
+    gone = true;
+    await queryClient.invalidateQueries({ queryKey: trainingPlanKeys.activityMatch(MATCH_ACTIVITY_ID) });
+    const alert = await within(box).findByRole('alert', { name: 'Abbinamento non disponibile' });
+    expect(alert).toHaveTextContent('Attività non trovata');
+    expect(alert).not.toHaveTextContent('elaborazione');
+    expect(user).toBeDefined();
+  });
+
+  it('l\'attività mai vista (non ancora importata) resta «elaborazione in corso»', async () => {
+    await mount({ activities: [] });
+    const box = await section();
+    expect(await within(box).findByRole('alert', { name: 'Abbinamento non disponibile' })).toHaveTextContent('elaborazione');
+  });
+
+  it('i limiti dell\'abbinamento nei testi vengono da una sola definizione (30% e 3 giorni)', async () => {
+    await mount({ entries: [bike, farAway] });
+    const box = await section();
+    expect(await within(box).findByText(/entro il 30\s?% del previsto/)).toBeInTheDocument();
+    expect(MATCH_TOLERANCE_PERCENT).toBe(30);
+    expect(MANUAL_WINDOW_DAYS).toBe(3);
+    expect(box).toHaveTextContent(`entro ${MANUAL_WINDOW_DAYS} giorni UTC`);
+  });
+
+  it('i pulsanti che aprono un pannello puntano ad esso con aria-controls solo quando è aperto', async () => {
+    const { user } = await mount({ matches: [automatic] });
+    const box = await section();
+    const change = await within(box).findByRole('button', { name: 'Cambia allenamento' });
+    expect(change).not.toHaveAttribute('aria-controls');
+    await user.click(change);
+    const panelId = change.getAttribute('aria-controls');
+    expect(panelId).toBeTruthy();
+    expect(document.getElementById(panelId ?? '')).toContainElement(within(box).getByRole('button', { name: 'Annulla' }));
+    expect(change).toHaveAttribute('aria-expanded', 'true');
   });
 
   it('abbinamento a mano: lo dice e la spiegazione è la scelta dell\'atleta; Conferma non c\'è più', async () => {

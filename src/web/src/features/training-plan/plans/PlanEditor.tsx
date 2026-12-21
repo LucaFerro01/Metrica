@@ -1,17 +1,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, LoadingStatus } from '@/shared/ui';
 import { type PlanDocument } from '../data/planDocument';
 import { readPlanDocument } from '../data/planDocument';
-import { fetchPlan, type PlanDraft, type PlanWarning, TrainingPlanRequestError, trainingPlanKeys } from '../data/trainingPlanApi';
+import { withoutStartDate } from '../data/planOps';
+import { fetchPlan, invalidateMatchQueries, type PlanDraft, type PlanWarning, TrainingPlanRequestError, trainingPlanKeys } from '../data/trainingPlanApi';
 import { ErrorBox } from '../display/ErrorBox';
 import { Notice } from '../display/Notice';
 import { useNotice } from '../display/useNotice';
 import { ApplyPanel } from './ApplyPanel';
 import { ComparisonPanel } from './ComparisonPanel';
 import { DeletePanel } from './DeletePanel';
+import { DiscardPanel } from './DiscardPanel';
 import { DraftIntro } from './DraftIntro';
 import { PlanForm } from './PlanForm';
 
@@ -37,6 +39,9 @@ export function PlanEditor({ planId, draft, draftName, onClose, onDeleted }: Pla
   const [conflict, setConflict] = useState(false);
   const [reloads, setReloads] = useState(0);
   const [dirty, setDirty] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const restoreBack = useRef(false);
   // All'apertura dell'editor il focus va al titolo (una sola volta: i ricaricamenti dopo un salvataggio non lo rubano al messaggio).
   const focusTitleRef = useRef(true);
 
@@ -52,8 +57,17 @@ export function PlanEditor({ planId, draft, draftName, onClose, onDeleted }: Pla
   const detail = query.data;
   const savedDocument = detail ? readPlanDocument(detail.document) : undefined;
 
+  // Si esce subito, tranne quando si scarterebbe qualcosa che non è salvato: una bozza non ancora confermata o modifiche non salvate.
+  const unsavedDraft = !detail && draft !== undefined;
+  const needsConfirm = unsavedDraft || dirty;
+  useEffect(() => {
+    if (!discarding && restoreBack.current) {
+      restoreBack.current = false;
+      backRef.current?.focus();
+    }
+  }, [discarding]);
   const back = (
-    <Button variant="ghost" onClick={onClose} className="self-start">
+    <Button ref={backRef} variant="ghost" onClick={needsConfirm ? () => setDiscarding(true) : onClose} className="self-start">
       <ArrowLeft aria-hidden="true" className="size-4" />
       {t('trainingPlan.plans.back')}
     </Button>
@@ -61,8 +75,9 @@ export function PlanEditor({ planId, draft, draftName, onClose, onDeleted }: Pla
 
   // Il confronto e la dashboard dipendono dal documento del piano: dopo un salvataggio o una ricarica si rileggono.
   const refreshDerived = (id: string | undefined) => {
+    // Il piano cambia confronto, Dashboard (piano attivo) e, se tocca le voci, calendario e abbinamenti.
+    void invalidateMatchQueries(queryClient);
     if (id !== undefined) void queryClient.invalidateQueries({ queryKey: trainingPlanKeys.planComparison(id) });
-    void queryClient.invalidateQueries({ queryKey: trainingPlanKeys.dashboard() });
   };
 
   const reload = async () => {
@@ -105,7 +120,11 @@ export function PlanEditor({ planId, draft, draftName, onClose, onDeleted }: Pla
     );
   }
 
-  const draftDocument: PlanDocument | undefined = draft ? readPlanDocument(draft.plan) : undefined;
+  // La data di inizio la scrive solo l'applicazione (e apre la finestra del piano, DEC-021): una bozza non la porta nel piano che crea, ma la
+  // propone all'applicazione.
+  const rawDraft: PlanDocument | undefined = draft ? readPlanDocument(draft.plan) : undefined;
+  const draftDocument: PlanDocument | undefined = rawDraft ? withoutStartDate(rawDraft) : undefined;
+  const suggestedStart = rawDraft?.startDate;
   if (!detail && draft && !draftDocument) {
     return (
       <div className="flex min-w-0 flex-col gap-4">
@@ -121,6 +140,16 @@ export function PlanEditor({ planId, draft, draftName, onClose, onDeleted }: Pla
   return (
     <div className="flex min-w-0 flex-col gap-6">
       {back}
+      {discarding ? (
+        <DiscardPanel
+          kind={unsavedDraft ? 'draft' : 'changes'}
+          onDiscard={onClose}
+          onKeep={() => {
+            restoreBack.current = true;
+            setDiscarding(false);
+          }}
+        />
+      ) : null}
       <Notice controller={notice} />
       {conflict ? (
         <ErrorBox actionLabel={t('trainingPlan.plans.editor.reload')} onAction={() => void reload()}>
@@ -135,6 +164,7 @@ export function PlanEditor({ planId, draft, draftName, onClose, onDeleted }: Pla
         draftDocument={draftDocument}
         draftName={draftName}
         draftWarnings={draftWarnings}
+        draftStart={suggestedStart}
         isDraft={!detail && !!draft}
         focusTitleRef={focusTitleRef}
         onDirtyChange={setDirty}
@@ -158,6 +188,7 @@ export function PlanEditor({ planId, draft, draftName, onClose, onDeleted }: Pla
             detail={detail}
             document={savedDocument}
             dirty={dirty}
+            suggestedDay={suggestedStart}
             onConflict={() => {
               notice.clear();
               setConflict(true);
@@ -173,6 +204,8 @@ export function PlanEditor({ planId, draft, draftName, onClose, onDeleted }: Pla
             onFailure={(text) => notice.show('error', text)}
             onDeleted={() => {
               void queryClient.invalidateQueries({ queryKey: trainingPlanKeys.plans() });
+              // Le voci del piano restano nel calendario, ma finestra del piano attivo, Dashboard e abbinamenti cambiano.
+              void invalidateMatchQueries(queryClient);
               queryClient.removeQueries({ queryKey: trainingPlanKeys.plan(detail.id) });
               queryClient.removeQueries({ queryKey: trainingPlanKeys.planComparison(detail.id) });
               onDeleted(detail.name);

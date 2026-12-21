@@ -2,8 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Save } from 'lucide-react';
 import { type FormEvent, type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, cn, LoadingStatus, SelectField, TextField } from '@/shared/ui';
-import { editNodes, editSegments } from '../data/documentOps';
+import { Button, cn, LoadingStatus, TextField } from '@/shared/ui';
 import type { FieldProblem } from '../data/problems';
 import {
   createTemplate,
@@ -14,27 +13,16 @@ import {
   trainingPlanKeys,
   type TemplateRequest,
 } from '../data/trainingPlanApi';
-import {
-  changeSport,
-  documentStepCount,
-  emptyDocument,
-  LIMITS,
-  readDocument,
-  WORKOUT_SPORTS,
-  type WorkoutDocument,
-  type WorkoutNode,
-  type WorkoutSport,
-} from '../data/workoutDocument';
+import { emptyDocument, LIMITS, readDocument, type WorkoutDocument, type WorkoutSport } from '../data/workoutDocument';
 import { ErrorBox } from '../display/ErrorBox';
 import { Notice } from '../display/Notice';
 import { useNotice } from '../display/useNotice';
-import { EditorContext, type EditorContextValue } from './editorContext';
+import { DeletePanel } from './DeletePanel';
+import { DocumentEditing, SportField, StepsSection } from './DocumentEditing';
 import { ExportPanel } from './ExportPanel';
 import { IntensityPreview } from './IntensityPreview';
 import { failureText, indexFieldErrors, isShownField } from './messages';
 import { PlanPanel } from './PlanPanel';
-import { SegmentsEditor } from './SegmentsEditor';
-import { NodeListEditor } from './StepEditor';
 import { TotalsPanel } from './TotalsPanel';
 
 // Editor di un template (REQ-033): crea o modifica nome, descrizione, sport e step; salva con `If-Match` (409 → ricarica); con un
@@ -45,9 +33,11 @@ interface TemplateEditorProps {
   templateId?: string;
   defaultSport: WorkoutSport;
   onClose: () => void;
+  /** Il template è stato cancellato: la pagina torna all'elenco e lo dice. */
+  onDeleted: () => void;
 }
 
-export function TemplateEditor({ templateId, defaultSport, onClose }: TemplateEditorProps) {
+export function TemplateEditor({ templateId, defaultSport, onClose, onDeleted }: TemplateEditorProps) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const notice = useNotice();
@@ -125,6 +115,11 @@ export function TemplateEditor({ templateId, defaultSport, onClose }: TemplateEd
           notice.show('success', t(created ? 'trainingPlan.library.editor.created' : 'trainingPlan.library.editor.saved'));
         }}
         onFailure={(text) => notice.show('error', text)}
+        onDeleted={() => {
+          void queryClient.invalidateQueries({ queryKey: [...trainingPlanKeys.all, 'templates'] });
+          queryClient.removeQueries({ queryKey: trainingPlanKeys.template(currentId ?? 'new') });
+          onDeleted();
+        }}
       />
     </div>
   );
@@ -137,9 +132,10 @@ interface EditorFormProps {
   onConflict: () => void;
   onSaved: (id: string, created: boolean) => void;
   onFailure: (text: string) => void;
+  onDeleted: () => void;
 }
 
-function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, onFailure }: EditorFormProps) {
+function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, onFailure, onDeleted }: EditorFormProps) {
   const { t } = useTranslation();
   const savedDocument = useMemo(() => (detail ? readDocument(detail.document) : undefined), [detail]);
   const [name, setName] = useState(detail?.name ?? '');
@@ -148,10 +144,8 @@ function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, 
   const [fieldErrors, setFieldErrors] = useState<FieldProblem[]>([]);
   const [errorRound, setErrorRound] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [announcement, setAnnouncement] = useState('');
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
-  const pendingFocus = useRef<string | null>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const descriptionId = useId();
 
@@ -162,13 +156,7 @@ function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, 
   const dirty = JSON.stringify({ name, description, document: document_ }) !== initialJson;
   const errors = useMemo(() => indexFieldErrors(t, fieldErrors), [t, fieldErrors]);
 
-  // Dopo uno spostamento o una rimozione il focus va all'elemento indicato; dopo un salvataggio fallito, al primo campo non valido.
-  useEffect(() => {
-    if (pendingFocus.current) {
-      window.document.getElementById(pendingFocus.current)?.focus();
-      pendingFocus.current = null;
-    }
-  });
+  // Dopo un salvataggio fallito il focus va al primo campo non valido (dopo uno spostamento o una rimozione, `DocumentEditing`).
   useEffect(() => {
     if (focusTitleRef.current) {
       focusTitleRef.current = false;
@@ -182,20 +170,6 @@ function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, 
   }, [errorRound]);
 
   const clearErrors = useCallback(() => setFieldErrors((current) => (current.length === 0 ? current : [])), []);
-  const context = useMemo<EditorContextValue>(
-    () => ({
-      errors,
-      edit: (segment: number | undefined, change: (nodes: WorkoutNode[]) => WorkoutNode[]) => {
-        clearErrors();
-        setDocument((current) => editNodes(current, segment, change));
-      },
-      focusLater: (id: string) => {
-        pendingFocus.current = id;
-      },
-      announce: setAnnouncement,
-    }),
-    [errors, clearErrors],
-  );
 
   if (detail && !savedDocument) {
     return (
@@ -236,12 +210,10 @@ function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, 
   };
 
   const hasOrphans = fieldErrors.some((field) => !isShownField(field.field));
-  const multisport = document_.sport === 'multisport';
-  const steps = documentStepCount(document_);
 
   return (
     <div className="flex min-w-0 flex-col gap-8">
-      <EditorContext.Provider value={context}>
+      <DocumentEditing setDocument={setDocument} errors={errors} onEdit={clearErrors}>
         <form ref={formRef} onSubmit={(event) => void submit(event)} noValidate aria-labelledby="library-editor-title" className="flex min-w-0 flex-col gap-4">
           <h2
             ref={titleRef}
@@ -262,21 +234,7 @@ function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, 
                 setName(event.target.value);
               }}
             />
-            <SelectField
-              label={t('trainingPlan.library.editor.sport')}
-              value={document_.sport}
-              error={errors.get('sport')}
-              onChange={(event) => {
-                clearErrors();
-                setDocument((current) => changeSport(current, event.target.value as WorkoutSport));
-              }}
-            >
-              {WORKOUT_SPORTS.map((sport) => (
-                <option key={sport} value={sport}>
-                  {t(`trainingPlan.library.sports.${sport}`)}
-                </option>
-              ))}
-            </SelectField>
+            <SportField document={document_} setDocument={setDocument} onEdit={clearErrors} error={errors.get('sport')} />
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
             <label htmlFor={descriptionId} className="text-sm font-medium">
@@ -306,23 +264,7 @@ function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, 
             ) : null}
           </div>
 
-          <h3 className="text-lg font-semibold">{t(multisport ? 'trainingPlan.library.editor.segments' : 'trainingPlan.library.editor.steps')}</h3>
-          <p className="text-sm text-muted">{t('trainingPlan.library.editor.stepCount', { current: steps, max: LIMITS.maxSteps })}</p>
-          {multisport ? (
-            <SegmentsEditor
-              segments={document_.segments ?? []}
-              onChange={(change) => {
-                clearErrors();
-                setDocument((current) => editSegments(current, change));
-              }}
-            />
-          ) : (
-            <NodeListEditor nodes={document_.nodes ?? []} parent={[]} segment={undefined} sport={document_.sport === 'multisport' ? 'run' : document_.sport} />
-          )}
-
-          <p role="status" aria-live="polite" className="sr-only">
-            {announcement}
-          </p>
+          <StepsSection document={document_} setDocument={setDocument} onEdit={clearErrors} />
           {fieldErrors.length > 0 ? (
             <p ref={summaryRef} role="alert" tabIndex={-1} className="rounded-lg text-sm text-danger focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
               {t('trainingPlan.library.editor.invalid', { count: fieldErrors.length })}
@@ -337,7 +279,7 @@ function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, 
             {dirty ? <span className="text-sm text-muted">{t('trainingPlan.library.editor.unsaved')}</span> : null}
           </div>
         </form>
-      </EditorContext.Provider>
+      </DocumentEditing>
 
       {detail && savedDocument ? (
         <div className="flex min-w-0 flex-col gap-8 border-t border-border pt-6">
@@ -351,6 +293,7 @@ function EditorForm({ detail, focusTitleRef, defaultSport, onConflict, onSaved, 
           <TotalsPanel totals={detail.resolved.totals} analyticsAvailable={detail.analytics.available} />
           <ExportPanel templateId={detail.id} document={savedDocument} />
           <PlanPanel templateId={detail.id} />
+          <DeletePanel detail={detail} onConflict={() => onFailure(t('trainingPlan.library.delete.conflict'))} onFailure={onFailure} onDeleted={onDeleted} />
         </div>
       ) : (
         <p role="note" className="rounded-lg border border-border bg-surface p-3 text-sm text-muted">

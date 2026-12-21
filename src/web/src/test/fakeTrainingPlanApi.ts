@@ -394,6 +394,10 @@ export interface StubOptions {
   /** Intestazione dell'ICS (`GET /calendar/export.ics`). */
   ics?: { disposition?: string };
   entries?: CalendarEntryItem[];
+  /** Documento di ogni voce di partenza (per id); di predefinito uno valido dello sport della voce (un solo step di 10 minuti). */
+  entryDocuments?: Record<string, unknown>;
+  /** Errori per campo della sostituzione di una voce (`PUT /calendar/entries/{id}`): se restituisce un elenco, il corpo non è valido (400). */
+  entryValidate?: (body: unknown) => [field: string, code: string][] | undefined;
   plans?: PlanSummary[];
   /** Documento di ogni piano (per id); di predefinito una base sintetica con le settimane del riepilogo. */
   planDocuments?: Record<string, unknown>;
@@ -415,6 +419,8 @@ export interface StubOptions {
   activities?: FakeActivity[];
   /** Abbinamenti di partenza (voci e attività devono esistere in `entries` e `activities`). */
   matches?: SeedMatch[];
+  /** Campi della spiegazione di un abbinamento automatico che il servizio può dare diversi (criterio, tolleranze): per provare solo i valori del servizio. */
+  autoExplanation?: Partial<Pick<EntryMatchResponse['explanation'], 'criterion' | 'durationTolerance' | 'distanceTolerance'>>;
   /** Sostituisce la risposta di un percorso (es. `GET /calendar`): per provare errori e stati. */
   override?: (call: Call) => Response | undefined;
 }
@@ -435,11 +441,28 @@ function idOf(path: string, prefix: string): string | undefined {
   return rest.startsWith('/') ? rest.slice(1).split('/')[0] : undefined;
 }
 
+/** Documento valido e minimo dello sport di una voce (un solo step di 10 minuti; nel multisport nuoto, transizione e bici). */
+export function defaultEntryDocument(sport: string): Record<string, unknown> {
+  const step = { type: 'step', kind: 'work', duration: { kind: 'time', value: 600 } };
+  if (sport === 'multisport') {
+    return {
+      schemaVersion: 1,
+      sport,
+      segments: [
+        { type: 'sport', sport: 'swim', nodes: [step] },
+        { type: 'transition', durationSeconds: 120 },
+        { type: 'sport', sport: 'ride', nodes: [step] },
+      ],
+    };
+  }
+  return { schemaVersion: 1, sport, nodes: [step] };
+}
+
 export function stubTrainingPlanApi(options: StubOptions = {}) {
   const templates = new Map((options.templates ?? []).map((t) => [t.id, t]));
   const entries = new Map((options.entries ?? []).map((e) => [e.id, e]));
   /** Documento di ogni voce creata dal finto servizio (copia di quello del template, snapshot). */
-  const documents = new Map<string, unknown>();
+  const documents = new Map<string, unknown>(Object.entries(options.entryDocuments ?? {}));
   const plans = new Map((options.plans ?? []).map((p) => [p.id, p]));
   /** Documento di ogni piano: quello indicato nelle opzioni o una base sintetica. */
   const planDocs = new Map<string, Record<string, unknown>>(
@@ -511,7 +534,7 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
     const base = { durationTolerance: TOLERANCE, distanceTolerance: TOLERANCE };
     let explanation: EntryMatchResponse['explanation'];
     if (multisport) explanation = { rule: 'multisport', score: null, windowDays: MANUAL_WINDOW_DAYS, criterion: null, ...base };
-    else if (active?.state === 'automatic') explanation = { rule: 'auto-same-day-tolerance', score: active.score, windowDays: 0, criterion: 'duration', ...base };
+    else if (active?.state === 'automatic') explanation = { rule: 'auto-same-day-tolerance', score: active.score, windowDays: 0, criterion: 'duration', ...base, ...options.autoExplanation };
     else if (active) explanation = { rule: 'athlete-choice', score: null, windowDays: MANUAL_WINDOW_DAYS, criterion: null, ...base };
     else if (dissolved) explanation = { rule: dissolved.dissolvedReason ?? 'athlete-dissolved', score: null, windowDays: MANUAL_WINDOW_DAYS, criterion: null, ...base };
     else explanation = { rule: 'no-match', score: null, windowDays: MANUAL_WINDOW_DAYS, criterion: null, ...base };
@@ -791,7 +814,7 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
       if (!current) return problem('entry-not-found', 404);
       if (request.method === 'GET') {
         return json(
-          { ...current, schemaVersion: 1, document: documents.get(current.id) ?? {}, analytics: { available: true, reason: null }, resolved: resolvedTemplate([], {}) },
+          { ...current, schemaVersion: 1, document: documents.get(current.id) ?? defaultEntryDocument(current.sport), analytics: { available: true, reason: null }, resolved: resolvedTemplate([], {}) },
           200,
           { ETag: `"${current.version}"` },
         );
@@ -804,10 +827,24 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
       }
       if (request.method === 'PUT') {
         const replacement = body as { title?: string; sport?: string; document?: unknown } | undefined;
+        const invalid = options.entryValidate?.(body);
+        if (invalid && invalid.length > 0) return validationProblem(...invalid);
         if (!replacement?.title?.trim()) return validationProblem(['title', 'required']);
-        const replaced = { ...current, title: replacement.title, sport: replacement.sport ?? current.sport, version: current.version + 1, editedByUser: true };
-        entries.set(current.id, replaced);
+        const sport = replacement.sport ?? current.sport;
+        entries.set(current.id, { ...current, title: replacement.title, sport, version: current.version + 1, editedByUser: true });
         documents.set(current.id, replacement.document);
+        // Come il servizio (`MatchTransitions.OnEntryChanged`): con un altro sport l'abbinamento manuale si scioglie (`sport-changed`) e
+        // quello automatico non c'è più; poi la versione sale anche per il cambio di abbinamento. Il ricalcolo degli automatici per
+        // durata o distanza modificate NON è simulato.
+        const active = activeOfEntry(current.id);
+        if (active && sport !== current.sport) {
+          if (active.state === 'manual') {
+            active.state = 'dissolved';
+            active.dissolvedReason = 'sport-changed';
+          } else matches.splice(matches.indexOf(active), 1);
+          touch([current.id]);
+        }
+        const replaced = entries.get(current.id) ?? current;
         return json({ ...replaced, schemaVersion: 1, document: replacement.document }, 200, { ETag: `"${replaced.version}"` });
       }
       if (request.method === 'POST' && (path.endsWith('/move') || path.endsWith('/copy'))) {

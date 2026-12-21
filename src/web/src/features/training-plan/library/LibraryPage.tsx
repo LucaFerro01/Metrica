@@ -7,6 +7,8 @@ import { Button, LoadingStatus, PageHeader, SelectField } from '@/shared/ui';
 import { fetchTemplates, type TemplateSport, type TemplateSummary, trainingPlanKeys } from '../data/trainingPlanApi';
 import { WORKOUT_SPORTS, type WorkoutSport } from '../data/workoutDocument';
 import { ErrorBox } from '../display/ErrorBox';
+import { Notice } from '../display/Notice';
+import { useNotice } from '../display/useNotice';
 import { TemplateEditor } from './TemplateEditor';
 
 // Libreria allenamenti (REQ-033): elenco dei template con filtro per sport, creazione e modifica con l'editor degli step.
@@ -52,8 +54,10 @@ export function LibraryPage() {
   const [sport, setSport] = useState<TemplateSport | ''>('');
   const newButton = useRef<HTMLButtonElement>(null);
   const returned = useRef(false);
+  const notice = useNotice();
 
   // Tornando all'elenco da un template il focus va a «Nuovo template»: il pulsante «Apri» che si era usato non c'è più.
+  // Dopo una cancellazione il focus va invece al messaggio di esito (`useNotice`).
   useEffect(() => {
     if (view.mode === 'list' && returned.current) {
       returned.current = false;
@@ -80,6 +84,10 @@ export function LibraryPage() {
             returned.current = true;
             setView({ mode: 'list' });
           }}
+          onDeleted={() => {
+            notice.show('success', t('trainingPlan.library.delete.done'));
+            setView({ mode: 'list' });
+          }}
         />
       ) : (
         <div className="flex min-w-0 flex-col gap-4">
@@ -94,18 +102,25 @@ export function LibraryPage() {
                 ))}
               </SelectField>
             </div>
-            <Button ref={newButton} className="self-start" onClick={() => setView({ mode: 'edit' })}>
+            <Button ref={newButton} className="self-start" onClick={() => {
+                notice.clear();
+                setView({ mode: 'edit' });
+              }}>
               <Plus aria-hidden="true" className="size-4" />
               {t('trainingPlan.library.list.new')}
             </Button>
           </div>
+          <Notice controller={notice} />
           {query.data ? (
             query.data.items.length === 0 ? (
               <p className="text-muted">{t(sport ? 'trainingPlan.library.list.emptyFiltered' : 'trainingPlan.library.list.empty')}</p>
             ) : (
               <ul aria-label={t('trainingPlan.library.list.label')} className="m-0 flex min-w-0 list-none flex-col gap-3 p-0">
                 {query.data.items.map((template) => (
-                  <TemplateRow key={template.id} template={template} onOpen={() => setView({ mode: 'edit', id: template.id })} />
+                  <TemplateRow key={template.id} template={template} onOpen={() => {
+                    notice.clear();
+                    setView({ mode: 'edit', id: template.id });
+                  }} />
                 ))}
               </ul>
             )

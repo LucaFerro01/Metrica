@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { MANUAL_WINDOW_DAYS } from '../data/matchRules';
 import type { CalendarEntryItem } from '../data/trainingPlanApi';
 import { dissolvedReasonKey, entryStatus, ratioPercent } from './entryStatus';
 
@@ -29,7 +30,7 @@ export function useStatusText() {
       primary: status.primary,
       primaryText: t(`trainingPlan.calendar.state.${status.primary}`),
       dissolvedText: status.dissolved
-        ? t('trainingPlan.calendar.state.dissolved', { reason: t(`trainingPlan.calendar.dissolvedReasons.${dissolvedReasonKey(status.dissolved.reason)}`) })
+        ? t('trainingPlan.calendar.state.dissolved', { reason: t(`trainingPlan.calendar.dissolvedReasons.${dissolvedReasonKey(status.dissolved.reason)}`, { days: MANUAL_WINDOW_DAYS }) })
         : undefined,
     };
   };

@@ -14,6 +14,7 @@ import {
   validationProblem,
   type PlanWarning,
 } from '@/test/fakeTrainingPlanApi';
+import { notInvalidated, seedDependentCaches } from '../testing/dependentCaches';
 import { mountPlans, openPlan } from '@/test/mountPlans';
 import { resetPersistedPreferences } from '@/test/resetPreferences';
 import { APPLIED_DOCUMENT, bigDocument, SMALL_DOCUMENT } from '../testing/planSamples';
@@ -691,6 +692,66 @@ describe('piano multisport', () => {
     const template = await screen.findByLabelText('Template dell\'allenamento 1, settimana 2');
     expect(within(template).getByRole('option', { name: 'Corsa lenta' })).toBeInTheDocument();
     expect(within(template).queryByRole('option', { name: /Giro in bici/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('cambio di sport del piano (T23, nota di revisione)', () => {
+  const tpl = templateResponse(1, { name: 'Corsa lenta', sport: 'run' });
+  const withWorkouts = {
+    ...SMALL_DOCUMENT,
+    mesocycles: [
+      {
+        ...SMALL_DOCUMENT.mesocycles[0],
+        microcycles: [
+          { targetHours: 5, isRecovery: false, workouts: [{ dayIndex: 0, templateId: tpl.id }, { dayIndex: 2, templateId: tpl.id }] },
+          ...(SMALL_DOCUMENT.mesocycles[0]?.microcycles.slice(1) ?? []),
+        ],
+      },
+      ...SMALL_DOCUMENT.mesocycles.slice(1),
+    ],
+  } as never;
+
+  it('con allenamenti già inseriti avvisa (senza bloccare) che quelli di un altro sport vanno controllati; ripristinando lo sport l\'avviso sparisce', async () => {
+    const { user, api } = await mount({ planDocuments: { [ID]: withWorkouts }, templates: [tpl] });
+    expect(screen.queryByRole('note', { name: 'Sport cambiato' })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Sport'), 'ride');
+    const note = await screen.findByRole('note', { name: 'Sport cambiato' });
+    expect(note).toHaveTextContent('2 allenamenti');
+    expect(note).toHaveTextContent(/altro sport/);
+    expect(screen.getByRole('button', { name: 'Salva il piano' })).toBeEnabled();
+    await user.selectOptions(screen.getByLabelText('Sport'), 'run');
+    expect(screen.queryByRole('note', { name: 'Sport cambiato' })).not.toBeInTheDocument();
+    expect(putCall(api)).toHaveLength(0);
+  });
+
+  it('senza allenamenti nel piano non c\'è nulla da avvisare', async () => {
+    const { user } = await mount();
+    await user.selectOptions(screen.getByLabelText('Sport'), 'ride');
+    expect(screen.queryByRole('note', { name: 'Sport cambiato' })).not.toBeInTheDocument();
+  });
+});
+
+describe('le scritture dei piani rileggono ciò che ne dipende (T24, nota di revisione)', () => {
+  it('salvare, applicare ed eliminare un piano segnano da rileggere Dashboard, abbinamenti e confronto', async () => {
+    const { user, queryClient } = await mount({ plans: [appliedPlan], planDocuments: { [ID]: APPLIED_DOCUMENT } });
+    seedDependentCaches(queryClient, uuid(501), uuid(777));
+    await user.clear(screen.getByLabelText('Nome del piano'));
+    await user.type(screen.getByLabelText('Nome del piano'), 'Mezza rinominata');
+    await user.click(screen.getByRole('button', { name: 'Salva il piano' }));
+    await screen.findByText('Piano salvato.');
+    await waitFor(() => expect(notInvalidated(queryClient, uuid(501), uuid(777))).toEqual([]));
+
+    seedDependentCaches(queryClient, uuid(501), uuid(777));
+    await user.click(screen.getByRole('button', { name: 'Riapplica al calendario' }));
+    await user.click(await screen.findByRole('button', { name: 'Conferma la riapplicazione' }));
+    await screen.findByRole('region', { name: 'Esito dell\'applicazione' });
+    await waitFor(() => expect(notInvalidated(queryClient, uuid(501), uuid(777))).toEqual([]));
+
+    seedDependentCaches(queryClient, uuid(501), uuid(777));
+    await user.click(screen.getByRole('button', { name: 'Elimina il piano' }));
+    await user.click(screen.getByRole('button', { name: 'Conferma l\'eliminazione' }));
+    await screen.findByText(/eliminato/);
+    await waitFor(() => expect(notInvalidated(queryClient, uuid(501), uuid(777))).toEqual([]));
   });
 });
 

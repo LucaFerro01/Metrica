@@ -6,7 +6,7 @@ import { Button, SelectField, TextField } from '@/shared/ui';
 import { DayField } from '../calendar/DayField';
 import type { FieldProblem } from '../data/problems';
 import { PHASE_WEEKS, PHASES, PLAN_LIMITS, type PhaseKind, type PlanDocument } from '../data/planDocument';
-import { addMesocycle, canAddMesocycle, emptyPlanDocument, locationWeek, setGoal, totalWeeks } from '../data/planOps';
+import { addMesocycle, canAddMesocycle, emptyPlanDocument, locationWeek, setGoal, totalWeeks, workoutCount } from '../data/planOps';
 import {
   createPlan,
   fetchTemplates,
@@ -32,6 +32,8 @@ interface PlanFormProps {
   draftDocument: PlanDocument | undefined;
   draftName: string | undefined;
   draftWarnings: PlanWarning[] | undefined;
+  /** Data di inizio scelta per la bozza (non è nel documento: la proporrà l'applicazione). */
+  draftStart?: string;
   isDraft: boolean;
   focusTitleRef: RefObject<boolean>;
   onDirtyChange: (dirty: boolean) => void;
@@ -63,6 +65,7 @@ export function PlanForm({
   draftDocument,
   draftName,
   draftWarnings,
+  draftStart,
   isDraft,
   focusTitleRef,
   onDirtyChange,
@@ -90,6 +93,8 @@ export function PlanForm({
   const errors = useMemo(() => indexFieldErrors(t, fieldErrors), [t, fieldErrors]);
 
   const multisport = document_.sport === 'multisport';
+  const sportChanged = baseline !== undefined && document_.sport !== baseline.sport;
+  const workouts = workoutCount(document_);
   const templatesQuery = useQuery({
     // Un piano multisport accetta template di qualsiasi sport (DEC-019): senza filtro.
     queryKey: trainingPlanKeys.templates(multisport ? undefined : document_.sport),
@@ -234,8 +239,17 @@ export function PlanForm({
             onChange={(event) => edit((current) => setGoal(current, { name: current.goal?.name ?? '', date: current.goal?.date ?? '', raceType: event.target.value }))}
           />
         </div>
+        {sportChanged && workouts > 0 ? (
+          <p role="note" aria-label={t('trainingPlan.plans.editor.sportChange.title')} className="rounded-lg border border-border bg-surface p-3 text-sm">
+            {t('trainingPlan.plans.editor.sportChange.message', { count: workouts })}
+          </p>
+        ) : null}
         <p className="text-sm text-muted">
-          {document_.startDate ? t('trainingPlan.plans.editor.startKnown', { date: document_.startDate }) : t('trainingPlan.plans.editor.startUnknown')}
+          {document_.startDate
+            ? t('trainingPlan.plans.editor.startKnown', { date: document_.startDate })
+            : isDraft && draftStart
+              ? t('trainingPlan.plans.editor.startDraft', { date: draftStart })
+              : t('trainingPlan.plans.editor.startUnknown')}
         </p>
 
         <h3 className="text-lg font-semibold">{t('trainingPlan.plans.structure.title')}</h3>

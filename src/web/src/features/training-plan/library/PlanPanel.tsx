@@ -5,7 +5,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CALENDAR_ROUTE } from '@/shared/lib/routes';
 import { Button, cn, buttonClassName } from '@/shared/ui';
-import { createCalendarEntry, trainingPlanKeys } from '../data/trainingPlanApi';
+import { createCalendarEntry, invalidateMatchQueries } from '../data/trainingPlanApi';
 import { Notice } from '../display/Notice';
 import { useNotice } from '../display/useNotice';
 import { failureText, fieldErrorText } from './messages';
@@ -38,7 +38,7 @@ export function PlanPanel({ templateId }: { templateId: string }) {
     if (result.ok) {
       setPlanned(true);
       notice.show('success', t('trainingPlan.library.plan.done', { day }));
-      void queryClient.invalidateQueries({ queryKey: [...trainingPlanKeys.all, 'calendar'] });
+      void invalidateMatchQueries(queryClient);
       return;
     }
     const dayError = result.failure.kind === 'problem' ? result.failure.fields.find((field) => field.field === 'day') : undefined;

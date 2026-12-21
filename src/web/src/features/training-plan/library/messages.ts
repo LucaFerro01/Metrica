@@ -34,8 +34,17 @@ export function indexFieldErrors(t: TFunction, fields: readonly FieldProblem[]):
   return index;
 }
 
-/** Campi che l'editor mostra accanto a un controllo; gli altri (`body`, `document.schemaVersion`, …) sono un difetto interno. */
-export const isShownField = (field: string): boolean => /^(name|description|sport|document\.(nodes|segments)\b.*)$/.test(field);
+/** Percorsi di un nodo (step o ripetizione) per cui l'editor ha un controllo o un messaggio: gli stessi che legge `StepEditor`. */
+const NODE_FIELD =
+  /^document\.(?:nodes|segments\[\d+\]\.nodes)\[\d+\](?:\.children\[\d+\])*(?:\.children|\.kind|\.label|\.repetitions|\.duration(?:\.(?:kind|value))?|\.relative(?:\.(?:metric|zone|percentMin|percentMax))?|\.absolute(?:\.(?:unit|min|max))?)?$/;
+const SEGMENT_FIELD = /^document\.segments\[\d+\](?:\.(?:sport|durationSeconds|nodes))?$/;
+
+/**
+ * Campi che l'editor mostra accanto a un controllo; gli altri (`body`, `document.schemaVersion`, un campo sconosciuto di uno step, …) non hanno
+ * un posto nel modulo e finiscono solo nel riepilogo («alcuni errori non riguardano un campo che puoi modificare qui»).
+ */
+export const isShownField = (field: string): boolean =>
+  /^(?:name|description|sport|document\.(?:nodes|segments))$/.test(field) || SEGMENT_FIELD.test(field) || NODE_FIELD.test(field);
 
 export type FailureScope = 'load' | 'save' | 'export' | 'plan';
 

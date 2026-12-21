@@ -12,8 +12,10 @@ import {
   uuid,
   validationProblem,
 } from '@/test/fakeTrainingPlanApi';
+import { seedDependentCaches, notInvalidated } from '../testing/dependentCaches';
 import { mountCalendar } from '@/test/mountCalendar';
 import { resetPersistedPreferences } from '@/test/resetPreferences';
+import { trainingPlanKeys } from '../data/trainingPlanApi';
 import { RUN_DOCUMENT } from '../testing/workoutSamples';
 
 // Calendario (T22; REQ-034, REQ-038, AC-025): viste settimana e mese in giorni UTC, voci con stato, aderenza e carico pianificato,
@@ -306,6 +308,106 @@ describe('mese', () => {
   });
 });
 
+describe('navigazione: ancora, mese e cambio periodo (T22, note di revisione)', () => {
+  /** Dal momento in cui si chiama, le letture del calendario restano in attesa finché non si chiama `release`. */
+  function holdCalendarReads() {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', async (request: Request) => {
+      if (new URL(request.url).pathname.endsWith('/calendar')) await gate;
+      return inner(request);
+    });
+    return release;
+  }
+
+  it('dal mese alla settimana la settimana mostrata è quella del giorno scelto, non quella di prima', async () => {
+    const { api, user } = await mount({ entries: [calendarEntryItem(1, { day: '2026-12-29', title: 'Fine anno' })] });
+    await user.click(await screen.findByRole('button', { name: 'Mese' }));
+    await screen.findByRole('heading', { level: 2, name: 'dicembre 2026' });
+    await user.click(screen.getByRole('button', { name: /^martedì 29 dicembre 2026/ }));
+    await user.click(screen.getByRole('button', { name: 'Settimana' }));
+    expect(await screen.findByRole('heading', { level: 2, name: /Settimana 53.*28 dic.*3 gen 2027/ })).toBeInTheDocument();
+    expect(calendarCalls(api).at(-1)).toBe('?from=2026-12-28&to=2027-01-03');
+    expect(await article('Fine anno')).toBeInTheDocument();
+  });
+
+  it('i mesi non «scivolano»: dal 31 gennaio, febbraio e poi marzo tornano al 31 (non al 28)', async () => {
+    const { user } = await mount({ entries: [calendarEntryItem(1, { title: 'Fine gennaio', day: '2026-12-15' })] });
+    await article('Fine gennaio');
+    await user.click(screen.getByRole('button', { name: 'Sposta: Fine gennaio' }));
+    const day = screen.getByLabelText('Nuovo giorno');
+    await user.clear(day);
+    await user.type(day, '2027-01-31');
+    await user.click(screen.getByRole('button', { name: 'Conferma lo spostamento' }));
+    await screen.findByText(/spostato al/);
+    await user.click(screen.getByRole('button', { name: 'Mese' }));
+    await screen.findByRole('heading', { level: 2, name: 'gennaio 2027' });
+    await user.click(screen.getByRole('button', { name: 'Periodo successivo' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'febbraio 2027' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Periodo successivo' }));
+    expect(await screen.findByRole('heading', { level: 2, name: 'marzo 2027' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Giorno selezionato: mercoledì 31 marzo' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Periodo precedente' }));
+    expect(await screen.findByRole('region', { name: 'Giorno selezionato: domenica 28 febbraio' })).toBeInTheDocument();
+  });
+
+  it("all'esportazione ICS l'intervallo modificato e il messaggio di esito restano passando al periodo successivo", async () => {
+    const { user } = await mount({ entries: [calendarEntryItem(1)] });
+    await article('Voce sintetica 1');
+    const panel = screen.getByRole('region', { name: 'Esporta in ICS' });
+    const from = within(panel).getByLabelText('Dal');
+    await user.clear(from);
+    await user.type(from, '2026-12-01');
+    await user.click(within(panel).getByRole('button', { name: 'Scarica ICS' }));
+    expect(await within(panel).findByText('File scaricato: metrica-calendario.ics.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Periodo successivo' }));
+    await screen.findByRole('heading', { level: 2, name: /Settimana 52/ });
+    const after = screen.getByRole('region', { name: 'Esporta in ICS' });
+    expect(within(after).getByLabelText('Dal')).toHaveValue('2026-12-01');
+    expect(within(after).getByText('File scaricato: metrica-calendario.ics.')).toBeInTheDocument();
+  });
+
+  it("un intervallo ICS mai toccato continua invece a seguire il periodo visibile", async () => {
+    const { user } = await mount();
+    await screen.findByRole('region', { name: 'Esporta in ICS' });
+    await user.click(screen.getByRole('button', { name: 'Periodo successivo' }));
+    await screen.findByRole('heading', { level: 2, name: /Settimana 52/ });
+    const panel = screen.getByRole('region', { name: 'Esporta in ICS' });
+    expect(within(panel).getByLabelText('Dal')).toHaveValue('2026-12-21');
+    expect(within(panel).getByLabelText('Al')).toHaveValue('2026-12-27');
+  });
+
+  it('cambiando periodo i dati di prima restano visibili, attenuati, con «Aggiornamento in corso…» (niente sfarfallio)', async () => {
+    const { user } = await mount({ entries: [calendarEntryItem(1, { title: 'Soglia', day: '2026-12-15' })] });
+    await article('Soglia');
+    const release = holdCalendarReads();
+    await user.click(screen.getByRole('button', { name: 'Periodo successivo' }));
+    expect(await screen.findByText('Aggiornamento in corso…')).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'Soglia' })).toBeInTheDocument();
+    expect(screen.queryByText('Caricamento del calendario…')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: /Settimana 52/ })).toBeInTheDocument();
+    release();
+    await waitFor(() => expect(screen.queryByText('Aggiornamento in corso…')).not.toBeInTheDocument());
+    expect(screen.queryByRole('article', { name: 'Soglia' })).not.toBeInTheDocument();
+  });
+
+  it('PageDown e PageUp nella griglia del mese passano al mese dopo e prima, mantenendo il giorno del mese e il focus sulla griglia', async () => {
+    const { user } = await mount();
+    await user.click(await screen.findByRole('button', { name: 'Mese' }));
+    await screen.findByRole('heading', { level: 2, name: 'dicembre 2026' });
+    screen.getByRole('button', { name: /^mercoledì 16 dicembre 2026/ }).focus();
+    await user.keyboard('{PageDown}');
+    expect(await screen.findByRole('heading', { level: 2, name: 'gennaio 2027' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^sabato 16 gennaio 2027/ })).toHaveFocus());
+    await user.keyboard('{PageUp}{PageUp}');
+    expect(await screen.findByRole('heading', { level: 2, name: 'novembre 2026' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /^lunedì 16 novembre 2026/ })).toHaveFocus());
+  });
+});
+
 describe('tabella equivalente alla griglia', () => {
   it('«Mostra la tabella dei valori» elenca ogni voce con giorno, sport, stato, aderenza e carico', async () => {
     const { user } = await mount({
@@ -338,6 +440,60 @@ describe('tabella equivalente alla griglia', () => {
     expect(within(weeks).getAllByRole('row')[1]).toHaveTextContent('2 allenamenti');
     await user.click(screen.getByRole('button', { name: 'Nascondi la tabella dei valori' }));
     expect(screen.queryByRole('table', { name: /Allenamenti del periodo/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('totali per giorno nella tabella equivalente (REQ-034)', () => {
+  const entries = [
+    calendarEntryItem(1, { day: '2026-12-14', planned: plannedLoad({ durationSeconds: 3600, distanceMeters: 10000, loadTss: 50 }) }),
+    calendarEntryItem(2, { day: '2026-12-14', planned: plannedLoad({ durationSeconds: 1800, distanceMeters: 5000, loadTss: null, loadPartial: true }) }),
+    calendarEntryItem(3, { day: '2026-12-18', planned: plannedLoad({ durationSeconds: 3600, distanceMeters: 20000, loadTss: 70 }) }),
+  ];
+
+  it('c\'è una tabella del carico pianificato per giorno, con intestazioni di colonna e di riga, un giorno per riga', async () => {
+    const { user } = await mount({ entries });
+    await article('Voce sintetica 1');
+    await user.click(screen.getByRole('button', { name: 'Mostra la tabella dei valori' }));
+    const table = await screen.findByRole('table', { name: 'Carico pianificato per giorno' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Giorno (UTC)', 'Allenamenti', 'Durata', 'Distanza', 'Carico (TSS)']);
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0] as HTMLElement).getByRole('rowheader')).toHaveTextContent('2026-12-14');
+    expect(rows[0]).toHaveTextContent('2 allenamenti');
+    expect(rows[0]).toHaveTextContent('1:30:00');
+    expect(rows[0]).toHaveTextContent('15,00 km');
+    expect(within(rows[1] as HTMLElement).getByRole('rowheader')).toHaveTextContent('2026-12-18');
+  });
+
+  it('un totale parziale è «almeno … (parziale)» e mai presentato come completo', async () => {
+    const { user } = await mount({ entries });
+    await article('Voce sintetica 1');
+    await user.click(screen.getByRole('button', { name: 'Mostra la tabella dei valori' }));
+    const rows = within(await screen.findByRole('table', { name: 'Carico pianificato per giorno' })).getAllByRole('row').slice(1);
+    expect(rows[0]).toHaveTextContent('almeno 50 TSS (parziale)');
+    expect(rows[0]).not.toHaveTextContent(/^.*[^e] 50 TSS(?! \(parziale)/);
+    expect(rows[1]).toHaveTextContent('70 TSS');
+    expect(rows[1]).not.toHaveTextContent('parziale');
+  });
+
+  it('senza voci nell\'intervallo la tabella dei giorni non c\'è e lo dice', async () => {
+    const { user } = await mount({ entries: [] });
+    await screen.findByText('Nessun allenamento pianificato in questo periodo.');
+    await user.click(screen.getByRole('button', { name: 'Mostra la tabella dei valori' }));
+    expect(screen.queryByRole('table', { name: 'Carico pianificato per giorno' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Nessun giorno con allenamenti in questo periodo.')).toBeInTheDocument();
+  });
+
+  it('in inglese tabella, intestazioni e parzialità sono tradotte', async () => {
+    const { user } = await mount({ entries });
+    await article('Voce sintetica 1');
+    await act(async () => {
+      await i18n.changeLanguage('en');
+    });
+    await user.click(screen.getByRole('button', { name: 'Show the table of values' }));
+    const table = await screen.findByRole('table', { name: 'Planned load by day' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Day (UTC)', 'Workouts', 'Duration', 'Distance', 'Load (TSS)']);
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('at least 50 TSS (partial)');
   });
 });
 
@@ -529,8 +685,11 @@ describe('Modifica', () => {
     const template = templateResponse(1, { document: RUN_DOCUMENT as never });
     const { user, api } = await mount({ templates: [template], entries: [calendarEntryItem(1, { title: 'Soglia', version: 4, sport: 'run' })] });
     await article('Soglia');
-    await user.click(screen.getByRole('button', { name: 'Modifica: Soglia' }));
+    const trigger = screen.getByRole('button', { name: 'Modifica: Soglia' });
+    expect(trigger).not.toHaveAttribute('aria-controls');
+    await user.click(trigger);
     const form = await screen.findByRole('form', { name: 'Modifica: Soglia' });
+    expect(document.getElementById(trigger.getAttribute('aria-controls') ?? '')).toContainElement(form);
     const title = within(form).getByLabelText('Titolo');
     await waitFor(() => expect(title).toHaveFocus());
     expect(title).toHaveValue('Soglia');
@@ -575,6 +734,234 @@ describe('Modifica', () => {
     await user.click(within(alert).getByRole('button', { name: 'Ricarica il calendario' }));
     expect(await screen.findByText('Calendario ricaricato.')).toBeInTheDocument();
     expect(screen.queryByRole('form', { name: 'Modifica: Soglia' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Modifica degli step di una voce (REQ-010)', () => {
+  const DOC = {
+    schemaVersion: 1,
+    sport: 'run',
+    nodes: [
+      { type: 'step', kind: 'work', duration: { kind: 'time', value: 1800 } },
+      { type: 'step', kind: 'cooldown', duration: { kind: 'time', value: 600 } },
+    ],
+  };
+  const ENTRY = uuid(501);
+  const openEdit = async (title = 'Soglia') => {
+    await article(title);
+    return title;
+  };
+  const edit = async (user: ReturnType<typeof userEvent.setup>, title = 'Soglia') => {
+    await user.click(screen.getByRole('button', { name: `Modifica: ${title}` }));
+    return screen.findByRole('form', { name: `Modifica: ${title}` });
+  };
+  const waitReady = (form: HTMLElement) => waitFor(() => expect(within(form).getByRole('button', { name: 'Salva' })).toBeEnabled());
+
+  it("legge la voce e mostra l'editor degli step di quella voce, dicendo che il template di origine non cambia", async () => {
+    const { user, api } = await mount({ entries: [calendarEntryItem(1, { title: 'Soglia', version: 4 })], entryDocuments: { [ENTRY]: DOC } });
+    await openEdit();
+    const form = await edit(user);
+    expect(await within(form).findByRole('region', { name: 'Step 1' })).toBeInTheDocument();
+    expect(within(form).getByRole('region', { name: 'Step 2' })).toBeInTheDocument();
+    expect(within(form).getAllByLabelText('Tempo (secondi)')[0]).toHaveValue('1800');
+    expect(within(form).getByLabelText('Sport')).toHaveValue('run');
+    expect(within(form).getByText(/valgono solo per questo allenamento/)).toBeInTheDocument();
+    expect(api.calls.some((c) => c.method === 'GET' && c.path === `/calendar/entries/${ENTRY}`)).toBe(true);
+  });
+
+  it('salva gli step modificati con PUT, If-Match e titolo e sport: prima la lettura, nessuna scrittura sul template', async () => {
+    const { user, api } = await mount({
+      templates: [templateResponse(1, { document: DOC as never })],
+      entries: [calendarEntryItem(1, { title: 'Soglia', version: 4, sport: 'run' })],
+      entryDocuments: { [ENTRY]: DOC },
+    });
+    await openEdit();
+    const form = await edit(user);
+    await within(form).findByRole('region', { name: 'Step 1' });
+    await waitReady(form);
+    const seconds = within(form).getAllByLabelText('Tempo (secondi)')[0] as HTMLElement;
+    await user.clear(seconds);
+    await user.type(seconds, '2400');
+    await user.click(within(form).getByRole('button', { name: 'Rimuovi: Step 2' }));
+    await user.click(within(form).getByRole('button', { name: 'Salva' }));
+    expect(await screen.findByText('Allenamento salvato.')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: /^Modifica: / })).not.toBeInTheDocument();
+    const calls = api.calls.filter((c) => c.path.startsWith('/calendar/entries/') || c.path.startsWith('/templates'));
+    const methods = calls.map((c) => `${c.method} ${c.path}`);
+    expect(methods.indexOf(`GET /calendar/entries/${ENTRY}`)).toBeLessThan(methods.indexOf(`PUT /calendar/entries/${ENTRY}`));
+    const put = api.calls.find((c) => c.method === 'PUT');
+    expect(put).toMatchObject({ ifMatch: '"4"', body: { title: 'Soglia', sport: 'run', document: { schemaVersion: 1, sport: 'run', nodes: [{ type: 'step', kind: 'work', duration: { kind: 'time', value: 2400 } }] } } });
+    expect(api.calls.some((c) => c.path.startsWith('/templates') && c.method !== 'GET')).toBe(false);
+  });
+
+  it('dopo il salvataggio la voce è segnata «Modificato a mano» e rilegge il calendario', async () => {
+    const { user, api } = await mount({ entries: [calendarEntryItem(1, { title: 'Soglia' })], entryDocuments: { [ENTRY]: DOC } });
+    const card = await article('Soglia');
+    expect(within(card).queryByText('Modificato a mano')).not.toBeInTheDocument();
+    const form = await edit(user);
+    await waitReady(form);
+    await user.click(within(form).getByRole('button', { name: 'Salva' }));
+    await screen.findByText('Allenamento salvato.');
+    expect(within(await article('Soglia')).getByText('Modificato a mano')).toBeInTheDocument();
+    expect(calendarCalls(api).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('un errore del servizio su un campo degli step compare sul campo, nel nostro testo, con il focus e il riepilogo', async () => {
+    const { user, api } = await mount({
+      entries: [calendarEntryItem(1, { title: 'Soglia' })],
+      entryDocuments: { [ENTRY]: DOC },
+      entryValidate: () => [['document.nodes[0].duration.value', 'out-of-range']],
+    });
+    await openEdit();
+    const form = await edit(user);
+    await waitReady(form);
+    await user.click(within(form).getByRole('button', { name: 'Salva' }));
+    const field = within(form).getAllByLabelText('Tempo (secondi)')[0] as HTMLElement;
+    await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
+    expect(await within(form).findByText('Il valore è fuori dai limiti ammessi.')).toBeInTheDocument();
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(within(form).getByText(/non è stato salvato: correggi il campo evidenziato/)).toBeInTheDocument();
+    expect(screen.queryByText(SERVER_DETAIL)).not.toBeInTheDocument();
+    expect(api.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
+  });
+
+  it('una voce abbinata dice che salvando l\'abbinamento viene rivalutato (manuale solo con lo stesso sport e entro 3 giorni)', async () => {
+    const { user } = await mount({
+      entries: [calendarEntryItem(1, { title: 'Soglia', day: '2026-12-14' })],
+      entryDocuments: { [ENTRY]: DOC },
+      activities: [{ id: uuid(7), sport: 'run', day: '2026-12-14', movingSeconds: 3600, distanceMeters: 10000 }],
+      matches: [{ entryId: ENTRY, activityId: uuid(7), state: 'manual' }],
+    });
+    await openEdit();
+    const form = await edit(user);
+    expect(within(form).getByText(/abbinata a un'attività/)).toHaveTextContent(/rivalutato/);
+    expect(within(form).getByText(/abbinata a un'attività/)).toHaveTextContent(/3 giorni/);
+  });
+
+  it('senza abbinamento non mostra la nota sul matching', async () => {
+    const { user } = await mount({ entries: [calendarEntryItem(1, { title: 'Soglia' })], entryDocuments: { [ENTRY]: DOC } });
+    await openEdit();
+    const form = await edit(user);
+    await within(form).findByRole('region', { name: 'Step 1' });
+    expect(within(form).queryByText(/abbinata a un'attività/)).not.toBeInTheDocument();
+  });
+
+  it('cambiando sport di una voce con abbinamento manuale, il servizio lo scioglie e la scheda lo dice (sport-changed)', async () => {
+    const { user } = await mount({
+      entries: [calendarEntryItem(1, { title: 'Soglia', day: '2026-12-14' })],
+      entryDocuments: { [ENTRY]: DOC },
+      activities: [{ id: uuid(7), sport: 'run', day: '2026-12-14', movingSeconds: 3600, distanceMeters: 10000 }],
+      matches: [{ entryId: ENTRY, activityId: uuid(7), state: 'manual' }],
+    });
+    const card = await article('Soglia');
+    expect(within(card).getByText('Svolto, abbinato a mano')).toBeInTheDocument();
+    const form = await edit(user);
+    await within(form).findByRole('region', { name: 'Step 1' });
+    await waitReady(form);
+    await user.selectOptions(within(form).getByLabelText('Sport'), 'ride');
+    await user.click(within(form).getByRole('button', { name: 'Salva' }));
+    await screen.findByText('Allenamento salvato.');
+    const after = await article('Soglia');
+    await waitFor(() => expect(within(after).getByText(/lo sport dell'allenamento è cambiato/)).toBeInTheDocument());
+  });
+
+  it('il documento è multisport: modifica i segmenti', async () => {
+    const MULTI = {
+      schemaVersion: 1,
+      sport: 'multisport',
+      segments: [
+        { type: 'sport', sport: 'swim', nodes: [{ type: 'step', kind: 'work', duration: { kind: 'distance', value: 750 } }] },
+        { type: 'transition', durationSeconds: 120 },
+        { type: 'sport', sport: 'ride', nodes: [{ type: 'step', kind: 'work', duration: { kind: 'time', value: 3600 } }] },
+      ],
+    };
+    const { user, api } = await mount({ entries: [calendarEntryItem(1, { title: 'Triathlon', sport: 'multisport' })], entryDocuments: { [ENTRY]: MULTI } });
+    await article('Triathlon');
+    const form = await edit(user, 'Triathlon');
+    expect(await within(form).findByLabelText('Durata della transizione (secondi)')).toHaveValue('120');
+    await waitReady(form);
+    const transition = within(form).getByLabelText('Durata della transizione (secondi)');
+    await user.clear(transition);
+    await user.type(transition, '90');
+    await user.click(within(form).getByRole('button', { name: 'Salva' }));
+    await screen.findByText('Allenamento salvato.');
+    expect(api.calls.find((c) => c.method === 'PUT')).toMatchObject({ body: { sport: 'multisport', document: { segments: [{}, { durationSeconds: 90 }, {}] } } });
+  });
+
+  it('un documento che non ha la forma attesa non si può salvare e lo dice', async () => {
+    const { user, api } = await mount({ entries: [calendarEntryItem(1, { title: 'Soglia' })], entryDocuments: { [ENTRY]: { sport: 'run' } } });
+    await openEdit();
+    const form = await edit(user);
+    expect(await within(form).findByText('Risposta inattesa dal server. Riprova.')).toBeInTheDocument();
+    expect(within(form).getByRole('button', { name: 'Salva' })).toBeDisabled();
+    expect(api.calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+  });
+
+  it('le modifiche non salvate sono dichiarate e Esc le scarta chiudendo il modulo', async () => {
+    const { user, api } = await mount({ entries: [calendarEntryItem(1, { title: 'Soglia' })], entryDocuments: { [ENTRY]: DOC } });
+    await openEdit();
+    const form = await edit(user);
+    await within(form).findByRole('region', { name: 'Step 1' });
+    expect(within(form).queryByText('Modifiche non salvate')).not.toBeInTheDocument();
+    await user.click(within(form).getByRole('button', { name: 'Rimuovi: Step 2' }));
+    expect(within(form).getByText('Modifiche non salvate')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('form', { name: 'Modifica: Soglia' })).not.toBeInTheDocument();
+    expect(api.calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+  });
+
+  it('dopo una modifica segna da rileggere dashboard, abbinamento della voce e abbinamento delle attività', async () => {
+    const { user, queryClient } = await mount({ entries: [calendarEntryItem(1, { title: 'Soglia' })], entryDocuments: { [ENTRY]: DOC } });
+    const keys = [trainingPlanKeys.dashboard(), trainingPlanKeys.entryMatch(ENTRY), trainingPlanKeys.activityMatch(uuid(7))];
+    for (const key of keys) queryClient.setQueryData(key, { seeded: true });
+    await openEdit();
+    const form = await edit(user);
+    await waitReady(form);
+    await user.click(within(form).getByRole('button', { name: 'Salva' }));
+    await screen.findByText('Allenamento salvato.');
+    for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+  });
+});
+
+describe('le scritture rileggono ciò che ne dipende (T24, nota di revisione)', () => {
+  const dependents = async (queryClient: Parameters<typeof seedDependentCaches>[0]) => {
+    await waitFor(() => expect(notInvalidated(queryClient)).toEqual([]));
+  };
+
+  it('Sposta segna da rileggere Dashboard, abbinamenti e confronto dei piani', async () => {
+    const { user, queryClient } = await mount({ entries: [calendarEntryItem(1, { title: 'Soglia', day: '2026-12-15' })] });
+    await article('Soglia');
+    seedDependentCaches(queryClient);
+    await user.click(screen.getByRole('button', { name: 'Sposta: Soglia' }));
+    const day = screen.getByLabelText('Nuovo giorno');
+    await user.clear(day);
+    await user.type(day, '2026-12-18');
+    await user.click(screen.getByRole('button', { name: 'Conferma lo spostamento' }));
+    await screen.findByText(/spostato al/);
+    await dependents(queryClient);
+  });
+
+  it('Copia, Elimina e «Aggiungi allenamento» fanno lo stesso', async () => {
+    const { user, queryClient } = await mount({ templates: [templateResponse(1, { document: RUN_DOCUMENT as never })], entries: [calendarEntryItem(1, { title: 'Soglia', day: '2026-12-15' })] });
+    await article('Soglia');
+    seedDependentCaches(queryClient);
+    await user.click(screen.getByRole('button', { name: 'Copia: Soglia' }));
+    await user.click(screen.getByRole('button', { name: 'Conferma la copia' }));
+    await screen.findByText(/copiato/);
+    await dependents(queryClient);
+
+    seedDependentCaches(queryClient);
+    await user.click(screen.getAllByRole('button', { name: 'Elimina: Soglia' })[0] as HTMLElement);
+    await user.click(screen.getByRole('button', { name: "Conferma l'eliminazione" }));
+    await screen.findByText(/eliminato/);
+    await dependents(queryClient);
+
+    seedDependentCaches(queryClient);
+    await user.click(screen.getByRole('button', { name: 'Pianifica un allenamento' }));
+    await user.selectOptions(await screen.findByLabelText('Template'), uuid(1));
+    await user.click(screen.getByRole('button', { name: 'Pianifica' }));
+    await screen.findByText(/pianificato per il/);
+    await dependents(queryClient);
   });
 });
 

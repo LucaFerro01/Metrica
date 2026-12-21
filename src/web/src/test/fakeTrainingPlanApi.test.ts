@@ -141,6 +141,68 @@ describe('modifica e lettura di una voce', () => {
   });
 });
 
+describe('modifica degli step di una voce (REQ-010)', () => {
+  const ENTRY = uuid(501);
+  const ACTIVITY = uuid(7);
+  const put = (body: unknown, ifMatch = '"2"') => send(`/calendar/entries/${ENTRY}`, { method: 'PUT', ifMatch, body: JSON.stringify(body) });
+  const world = (matchState: 'automatic' | 'manual', extra: Parameters<typeof stubTrainingPlanApi>[0] = {}) =>
+    stubTrainingPlanApi({
+      entries: [calendarEntryItem(1, { version: 2, day: '2026-12-14' })],
+      activities: [{ id: ACTIVITY, sport: 'run', day: '2026-12-14', movingSeconds: 3600, distanceMeters: 10000 }],
+      matches: [{ entryId: ENTRY, activityId: ACTIVITY, state: matchState }],
+      ...extra,
+    });
+
+  it('GET di una voce senza documento dato restituisce un documento valido dello sport della voce', async () => {
+    stubTrainingPlanApi({ entries: [calendarEntryItem(1, { sport: 'ride' }), calendarEntryItem(2, { sport: 'multisport' })] });
+    const ride = (await (await send(`/calendar/entries/${uuid(501)}`)).json()) as { document: { sport: string; nodes: unknown[] } };
+    expect(ride.document).toMatchObject({ schemaVersion: 1, sport: 'ride' });
+    expect(ride.document.nodes.length).toBeGreaterThan(0);
+    const multi = (await (await send(`/calendar/entries/${uuid(502)}`)).json()) as { document: { sport: string; segments: unknown[] } };
+    expect(multi.document).toMatchObject({ sport: 'multisport' });
+    expect(multi.document.segments.length).toBeGreaterThan(0);
+  });
+
+  it('`entryDocuments` fissa il documento di una voce e `entryValidate` simula gli errori per campo del servizio', async () => {
+    const doc = { schemaVersion: 1, sport: 'run', nodes: [{ type: 'step', kind: 'work', duration: { kind: 'time', value: 60 } }] };
+    stubTrainingPlanApi({
+      entries: [calendarEntryItem(1, { version: 2 })],
+      entryDocuments: { [ENTRY]: doc },
+      entryValidate: () => [['document.nodes[0].duration.value', 'out-of-range']],
+    });
+    expect(((await (await send(`/calendar/entries/${ENTRY}`)).json()) as { document: unknown }).document).toEqual(doc);
+    const response = await put({ title: 'x', sport: 'run', document: doc });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { errors: { field: string }[] }).errors[0]?.field).toBe('document.nodes[0].duration.value');
+  });
+
+  it('il documento sostituito è quello che si rilegge, e la voce risulta modificata a mano', async () => {
+    const api = stubTrainingPlanApi({ entries: [calendarEntryItem(1, { version: 2 })] });
+    const doc = { schemaVersion: 1, sport: 'run', nodes: [{ type: 'step', kind: 'work', duration: { kind: 'time', value: 1200 } }] };
+    expect((await put({ title: 'Nuovo', sport: 'run', document: doc })).status).toBe(200);
+    expect(((await (await send(`/calendar/entries/${ENTRY}`)).json()) as { document: unknown; editedByUser: boolean }).document).toEqual(doc);
+    expect(api.entries.get(ENTRY)?.editedByUser).toBe(true);
+  });
+
+  it('cambiare sport scioglie un abbinamento manuale (sport-changed): una versione per la modifica e una per il cambio di abbinamento', async () => {
+    const api = world('manual');
+    const response = await put({ title: 'Voce', sport: 'ride', document: { schemaVersion: 1, sport: 'ride', nodes: [] } });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('ETag')).toBe('"4"');
+    expect(api.entries.get(ENTRY)).toMatchObject({ version: 4, sport: 'ride' });
+    const match = (await (await send(`/calendar/entries/${ENTRY}/match`)).json()) as { state: string; explanation: { rule: string } };
+    expect(match.state).toBe('dissolved');
+    expect(match.explanation.rule).toBe('sport-changed');
+  });
+
+  it('senza cambio di sport un abbinamento manuale resta, e la versione sale una sola volta', async () => {
+    world('manual');
+    const response = await put({ title: 'Voce', sport: 'run', document: { schemaVersion: 1, sport: 'run', nodes: [] } });
+    expect(response.headers.get('ETag')).toBe('"3"');
+    expect(((await (await send(`/calendar/entries/${ENTRY}/match`)).json()) as { state: string }).state).toBe('manual');
+  });
+});
+
 describe('export ICS', () => {
   it('risponde con un file text/calendar e il nome fisso, nel rispetto del limite di 366 giorni', async () => {
     const api = stubTrainingPlanApi({ entries: [calendarEntryItem(1)] });

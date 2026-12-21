@@ -1193,8 +1193,8 @@
       "notReady": "The activity is not yet available for matching: processing can take a few moments. Try again shortly.",
       "retry": "Retry",
       "none": "No workout is matched to this activity.",
-      "rules": "It is matched automatically to a workout of the same sport on the same UTC day whose duration or distance is within 30% of the plan. By hand you can pick one of the same sport within 3 UTC days.",
-      "noCandidates": "No workout of the same sport within 3 UTC days: nothing to match.",
+      "rules": "It is matched automatically to a workout of the same sport on the same UTC day whose duration or distance is within {{percent}}% of the plan. By hand you can pick one of the same sport within {{days}} UTC days.",
+      "noCandidates": "No workout of the same sport within {{days}} UTC days: nothing to match.",
       "unknownEntry": "Planned workout",
       "cancel": "Cancel",
       "explanation": {
@@ -1205,7 +1205,8 @@
           "distance": "distance",
           "either": "duration or distance"
         },
-        "manual": "Matched by you: you chose or confirmed it. By hand you can match an activity of the same sport within {{days}} UTC days of the workout."
+        "manual": "Matched by you: you chose or confirmed it. By hand you can match an activity of the same sport within {{days}} UTC days of the workout.",
+        "automaticBare": "Matched automatically: same sport and same UTC day as the workout."
       },
       "load": {
         "value": "Load: {{performed}} TSS done out of {{planned}} TSS planned for this workout (ratio {{ratio}}).",
@@ -1246,10 +1247,11 @@
         "unexpected": "The operation could not be completed.",
         "notCandidate": {
           "sport-mismatch": "It cannot be matched: the workout and the activity are of different sports.",
-          "outside-window": "It cannot be matched: the activity is more than 3 UTC days from the workout.",
+          "outside-window": "It cannot be matched: the activity is more than {{days}} UTC days from the workout.",
           "multisport": "It cannot be matched: multisport workouts are never matched."
         }
-      }
+      },
+      "notFound": "Activity not found: it is no longer available for matching. Go back to the activity list."
     },
     "library": {
       "title": "Workout library",
@@ -1359,7 +1361,8 @@
         "unit": "Unit",
         "min": "Minimum",
         "max": "Maximum",
-        "rangeHint": "For a single value, repeat the same number. For paces these are just numeric limits."
+        "rangeHint": "For a single value, repeat the same number. For paces these are just numeric limits.",
+        "notAllowed": "{{name}} (not allowed for this sport)"
       },
       "fieldErrors": {
         "required": "This field is required.",
@@ -1413,7 +1416,13 @@
         "unsaved": "Unsaved changes",
         "savedVersion": "Saved version",
         "savedVersionHint": "Preview, totals, export and planning refer to the last saved version, not to unsaved changes.",
-        "saveFirst": "Save the template to see the preview and totals and to use export and “Plan”."
+        "saveFirst": "Save the template to see the preview and totals and to use export and “Plan”.",
+        "sportChange": {
+          "title": "Replace the steps?",
+          "message": "Switching between a single sport and multisport replaces the current steps with the starting ones: the changes made to the steps will be lost.",
+          "confirm": "Replace the steps",
+          "cancel": "Keep the steps"
+        }
       },
       "list": {
         "filter": "Filter by sport",
@@ -1518,6 +1527,15 @@
         "action": "Plan",
         "done": "Workout planned for {{day}}.",
         "goToCalendar": "Go to the calendar"
+      },
+      "delete": {
+        "action": "Delete the template",
+        "title": "Delete the template?",
+        "prompt": "\"{{name}}\" will be deleted. Calendar entries already created stay (they are copies of the template); plans that use it will need fixing.",
+        "confirm": "Delete",
+        "cancel": "Cancel",
+        "done": "Template deleted.",
+        "conflict": "The template was changed elsewhere: reopen it to see the updated version, then try deleting it again."
       }
     },
     "calendar": {
@@ -1575,7 +1593,7 @@
         "athlete-dissolved": "you dissolved it",
         "manual-replaced": "it was replaced by a manual match",
         "activity-reassigned": "the activity was matched to another workout",
-        "entry-moved": "the workout was moved more than 3 days from the activity",
+        "entry-moved": "the workout was moved more than {{days}} days from the activity",
         "sport-changed": "the sport of the workout changed",
         "activity-removed": "the activity was removed",
         "reevaluated": "after recalculation it was no longer proposed",
@@ -1610,10 +1628,14 @@
       },
       "edit": {
         "title": "Title",
-        "hint": "Change the title: the steps stay those of the workout.",
+        "hint": "Change the title, the sport or the steps of this workout.",
         "loading": "Reading the workout…",
         "save": "Save",
-        "done": "Workout saved."
+        "done": "Workout saved.",
+        "scope": "Changes apply only to this workout: the template it was created from does not change. The entry will be marked as edited by hand.",
+        "matchNote": "This workout is matched to an activity: saving re-evaluates the match. A manual match is kept only if the sport does not change and the activity is within {{days}} UTC days of the workout; automatic ones are recalculated.",
+        "invalid_one": "The workout was not saved: fix the highlighted field.",
+        "invalid_other": "The workout was not saved: fix the {{count}} highlighted fields."
       },
       "delete": {
         "question": "Delete “{{title}}” on {{day}}? This cannot be undone.",
@@ -1663,7 +1685,9 @@
         "distance": "Distance",
         "load": "Load (TSS)",
         "week": "Week",
-        "entries": "Workouts"
+        "entries": "Workouts",
+        "daysLabel": "Planned load by day",
+        "noDays": "No day with workouts in this period."
       },
       "errors": {
         "network": "Cannot reach the server. Check your connection and try again.",
@@ -1676,7 +1700,9 @@
         "retry": "Try again",
         "reload": "Reload the calendar",
         "reloaded": "Calendar reloaded."
-      }
+      },
+      "edited": "Edited by hand",
+      "refreshing": "Updating…"
     },
     "plans": {
       "title": "Training plans",
@@ -1774,7 +1800,13 @@
         "conflict": "The plan was changed elsewhere. Reload to see the updated version: unsaved changes are discarded.",
         "reload": "Reload the plan",
         "draftNoteLabel": "Unsaved draft",
-        "draftNote": "This draft is not saved yet: edit it if you like, then confirm it with “Confirm and save the plan”. Until you confirm it, no plan exists."
+        "draftNote": "This draft is not saved yet: edit it if you like, then confirm it with “Confirm and save the plan”. Until you confirm it, no plan exists.",
+        "sportChange": {
+          "title": "Sport changed",
+          "message_one": "The plan already has {{count}} workout: if its template is for another sport it needs checking, otherwise the service flags it. The sport change is not saved yet.",
+          "message_other": "The plan already has {{count}} workouts: those whose template is for another sport need checking, otherwise the service flags them. The sport change is not saved yet."
+        },
+        "startDraft": "Start date: not set yet (it is set by applying the plan to the calendar). The date chosen for the draft ({{date}}) will be suggested when applying."
       },
       "structure": {
         "title": "Plan structure",
@@ -1992,6 +2024,19 @@
         "assumptionsLanguage": "The assumption texts are written by the service, in Italian.",
         "assumptionsLabel": "Draft assumptions",
         "defaultName": "Training plan"
+      },
+      "discard": {
+        "keep": "Keep editing",
+        "draft": {
+          "title": "Discard the draft?",
+          "message": "The draft has not been saved: if you leave, it will be lost and you will have to generate it again.",
+          "confirm": "Discard the draft"
+        },
+        "changes": {
+          "title": "Discard the changes?",
+          "message": "The changes to the plan have not been saved: if you leave, they will be lost.",
+          "confirm": "Discard the changes"
+        }
       }
     }
   }
