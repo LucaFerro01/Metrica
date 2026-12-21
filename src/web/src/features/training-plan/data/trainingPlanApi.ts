@@ -1,6 +1,7 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { trainingPlanClient } from '@/shared/api/client';
 import type { components } from '@/shared/api/training-plan';
-import { fieldProblems, problemCode, type FieldProblem, type ProblemCode } from './problems';
+import { fieldProblems, problemCode, problemReason, type FieldProblem, type NotCandidateReason, type ProblemCode } from './problems';
 
 // Accesso ai dati di `training-plan` e chiavi di TanStack Query.
 //
@@ -62,7 +63,16 @@ function kindForStatus(status: number): RequestErrorKind {
 }
 
 /** Esito negativo di una scrittura: rete, oppure una risposta con stato HTTP, codice noto del `type` ed errori per campo. */
-export type Failure = { kind: 'network' } | { kind: 'problem'; status: number; code: ProblemCode | undefined; fields: FieldProblem[] };
+export type Failure =
+  | { kind: 'network' }
+  | {
+      kind: 'problem';
+      status: number;
+      code: ProblemCode | undefined;
+      fields: FieldProblem[];
+      /** Solo per `activity-not-candidate` (422): perché l'attività non si abbina a quell'allenamento. */
+      reason?: NotCandidateReason;
+    };
 
 export type Result<T> = { ok: true; data: T } | { ok: false; failure: Failure };
 
@@ -138,9 +148,10 @@ async function write<T>(send: () => Promise<RawResult>, isValid: (data: unknown)
   }
   const { data, error, response } = result;
   if (!response.ok) {
+    const reason = problemReason(error);
     return {
       ok: false,
-      failure: { kind: 'problem', status: response.status, code: problemCode(error), fields: fieldProblems(error) },
+      failure: { kind: 'problem', status: response.status, code: problemCode(error), fields: fieldProblems(error), ...(reason ? { reason } : {}) },
     };
   }
   if (!isValid(data)) return { ok: false, failure: { kind: 'problem', status: response.status, code: undefined, fields: [] } };
@@ -288,6 +299,26 @@ export function applyPlan(id: string, version: number, startDate: string): Promi
   );
 }
 
+/**
+ * Abbina a mano l'attività alla voce (`PUT /calendar/entries/{id}/match`, DEC-020). `version` è quella della voce letta con l'abbinamento
+ * dell'attività (`If-Match`). Se la coppia è automatica la conferma; altrimenti sostituisce e scioglie le coppie toccate. 422
+ * `activity-not-candidate` porta `reason` (sport-mismatch, outside-window, multisport).
+ */
+export function putEntryMatch(entryId: string, version: number, activityId: string): Promise<Result<EntryMatch>> {
+  return write(
+    () => trainingPlanClient.PUT('/calendar/entries/{id}/match', { params: { path: { id: entryId }, header: { 'If-Match': ifMatch(version) } }, body: { activityId } }),
+    isEntryMatch,
+  );
+}
+
+/** Scioglie l'abbinamento in vigore della voce (`DELETE .../match`): 200 con lo stato `dissolved`; 409 `no-active-match` se non ce n'è uno. */
+export function deleteEntryMatch(entryId: string, version: number): Promise<Result<EntryMatch>> {
+  return write(
+    () => trainingPlanClient.DELETE('/calendar/entries/{id}/match', { params: { path: { id: entryId }, header: { 'If-Match': ifMatch(version) } } }),
+    isEntryMatch,
+  );
+}
+
 export const trainingPlanKeys = {
   all: ['training-plan'] as const,
   templates: (sport?: TemplateSport) => (sport ? ([...trainingPlanKeys.all, 'templates', sport] as const) : ([...trainingPlanKeys.all, 'templates'] as const)),
@@ -302,3 +333,17 @@ export const trainingPlanKeys = {
   entryMatch: (entryId: string) => [...trainingPlanKeys.all, 'entry-match', entryId] as const,
   activityMatch: (activityId: string) => [...trainingPlanKeys.all, 'activity-match', activityId] as const,
 };
+
+/** Radici delle chiavi toccate da un cambio di abbinamento (voci, stato di una voce, confronto del piano, Dashboard, abbinamenti). */
+const MATCH_DEPENDENT_ROOTS = ['calendar', 'entry', 'dashboard', 'plan-comparison', 'entry-match', 'activity-match'] as const;
+
+/**
+ * Dopo un cambio di abbinamento (conferma, cambio, scioglimento) segna da rileggere ciò che ne dipende: calendario e voci (stato e
+ * aderenza), Dashboard, confronto dei piani e gli abbinamenti di ogni attività (una correzione può toglierlo a un'altra). Template e
+ * elenco dei piani non cambiano.
+ */
+export function invalidateMatchQueries(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({
+    predicate: (query) => query.queryKey[0] === trainingPlanKeys.all[0] && MATCH_DEPENDENT_ROOTS.some((root) => root === query.queryKey[1]),
+  });
+}

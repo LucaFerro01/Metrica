@@ -1110,10 +1110,146 @@
   },
   "trainingPlan": {
     "pageLoading": "Loading the page…",
-    "placeholder": "This section is being built.",
     "dashboard": {
       "title": "Dashboard",
-      "description": "Your training week, plan adherence and fitness curve."
+      "description": "Your training week, plan adherence and fitness curve.",
+      "loading": "Loading the Dashboard…",
+      "errorLabel": "Dashboard unavailable",
+      "error": "The Dashboard could not be loaded.",
+      "retry": "Retry",
+      "week": {
+        "title": "Current week",
+        "range": "From {{from}} to {{to}} (UTC days). Today is {{today}}.",
+        "empty": "No workouts planned this week.",
+        "listLabel": "Workouts of the week"
+      },
+      "upcoming": {
+        "title": "Upcoming workouts",
+        "scope": "The first 5 workouts still to do from today onwards, within 90 days.",
+        "empty": "No workouts to do in the next 90 days.",
+        "listLabel": "List of upcoming workouts"
+      },
+      "load": {
+        "title": "Weekly load",
+        "planned": "Planned load (whole week)",
+        "plannedValue_one": "{{count}} workout: duration {{duration}}, distance {{distance}}, load {{load}}",
+        "plannedValue_other": "{{count}} workouts: duration {{duration}}, distance {{distance}}, load {{load}}",
+        "performed": "Load done (up to today)",
+        "performedValue_one": "{{tss}} TSS in {{count}} activity (duration {{duration}}, distance {{distance}})",
+        "performedValue_other": "{{tss}} TSS in {{count}} activities (duration {{duration}}, distance {{distance}})",
+        "performedUnavailable": "The load done is not available right now: {{reason}}. You only see the planned load.",
+        "ratio": "Done/planned load ratio",
+        "ratioValue": "{{performed}} TSS done up to today out of {{planned}} TSS planned for the whole week: ratio {{ratio}}.",
+        "ratioNote": "This is not an adherence percentage: it compares what was done up to today with the whole week, future days included, so early in the week it is low by construction and it is not a target to reach.",
+        "ratioZeroPlanned": "The planned load for the week is zero: no ratio to show.",
+        "ratioUnavailable": "Ratio not available: {{reason}}.",
+        "volume": "Volume adherence (matched workouts only)",
+        "volumeValue": "Matched workouts: {{count}}. Volume done over planned for these workouts only: {{value}}.",
+        "volumeNone": "No workout matched yet: volume adherence appears after the first match."
+      },
+      "curve": {
+        "title": "Fitness curve (CTL, ATL, TSB)",
+        "scope": "Last {{days}} days up to today (UTC days): future days have no load done and are not part of the curve."
+      },
+      "plan": {
+        "title": "Active plan",
+        "none": "No active plan today. A plan appears here during its weeks, once it has been applied to the calendar.",
+        "goToPlans": "Go to plans",
+        "open": "Open plans",
+        "progress": "Week {{week}} of {{total}} · Phase: {{phase}}",
+        "phaseOther": "not described",
+        "goalNameDate": "Goal: {{name}}, {{date}}",
+        "goalName": "Goal: {{name}}",
+        "goalDate": "Goal date: {{date}}",
+        "period": "From {{from}} to {{to}} (UTC days)"
+      },
+      "limits": {
+        "title": "Limits to be aware of",
+        "utc": "Days and weeks are in UTC (Monday to Sunday): close to midnight a workout can fall on the day before or after according to your clock.",
+        "multisport": "Multisport workouts can be planned but are never matched to an activity: they stay \"not matchable\".",
+        "mixed": "The current week mixes days already gone and days still to do: the load done runs up to today, the planned load is for the whole week.",
+        "analytics": "The load done and the fitness curve come from analytics and only go up to today: if the service does not respond you only see the planned load."
+      }
+    },
+    "loadReasons": {
+      "timeout": "the analytics service did not respond in time",
+      "network": "the analytics service could not be reached",
+      "unauthorized": "access to the analytics service was not authorised",
+      "server-error": "the analytics service had an error",
+      "no-token": "the session is not valid for the analytics service",
+      "bad-request": "the request to the analytics service was not valid",
+      "not-found": "the analytics service did not find the requested data",
+      "invalid-response": "the analytics service response was not valid",
+      "thresholds-missing": "the athlete's thresholds or zones are missing to compute the planned load",
+      "planned-load-unavailable": "the planned load cannot be computed or is partial",
+      "not-computed": "analytics has not computed the load yet",
+      "other": "reason not recognised"
+    },
+    "match": {
+      "title": "Matched workout",
+      "loading": "Loading the match…",
+      "errorLabel": "Match unavailable",
+      "error": "The match could not be loaded.",
+      "notReady": "The activity is not yet available for matching: processing can take a few moments. Try again shortly.",
+      "retry": "Retry",
+      "none": "No workout is matched to this activity.",
+      "rules": "It is matched automatically to a workout of the same sport on the same UTC day whose duration or distance is within 30% of the plan. By hand you can pick one of the same sport within 3 UTC days.",
+      "noCandidates": "No workout of the same sport within 3 UTC days: nothing to match.",
+      "unknownEntry": "Planned workout",
+      "cancel": "Cancel",
+      "explanation": {
+        "automatic": "Matched automatically: same sport and same UTC day as the workout, and the {{criterion}} differs by less than {{tolerance}} from the planned one.",
+        "score": "Score {{score}} out of 1.",
+        "criteria": {
+          "duration": "duration",
+          "distance": "distance",
+          "either": "duration or distance"
+        },
+        "manual": "Matched by you: you chose or confirmed it. By hand you can match an activity of the same sport within {{days}} UTC days of the workout."
+      },
+      "load": {
+        "value": "Load: {{performed}} TSS done out of {{planned}} TSS planned for this workout (ratio {{ratio}}).",
+        "valueNoRatio": "Load: {{performed}} TSS done out of {{planned}} TSS planned for this workout.",
+        "unavailable": "Load not available: {{reason}}."
+      },
+      "actions": {
+        "confirm": "Confirm the match",
+        "change": "Change workout",
+        "choose": "Match a workout",
+        "dissolve": "Dissolve the match"
+      },
+      "choose": {
+        "legend": "Choose the workout to match",
+        "score": "Score {{score}}",
+        "noScore": "no automatic score",
+        "alreadyMatched": "It already has another activity matched: that match will be dissolved.",
+        "required": "Choose a workout to match.",
+        "submit": "Match to this workout"
+      },
+      "dissolve": {
+        "question": "Dissolve the match with “{{title}}”? The workout will go back to not done and the pair will no longer be proposed automatically.",
+        "confirm": "Yes, dissolve"
+      },
+      "done": {
+        "confirmed": "Match confirmed: from now on it is a manual match.",
+        "changed": "Match updated: it is now “{{title}}” (manual). The workout “{{previous}}” no longer counts as done.",
+        "created": "Match created: “{{title}}” (manual).",
+        "dissolved": "Match dissolved. The workout “{{title}}” no longer counts as done and will not be proposed again automatically."
+      },
+      "errors": {
+        "network": "The service could not be reached. Try again.",
+        "server": "The service had an error. Try again later.",
+        "conflict": "The workout was changed elsewhere: I reloaded the data and unsaved changes were discarded. Repeat the action if needed.",
+        "entryGone": "The workout no longer exists: I reloaded the data.",
+        "activityGone": "The activity is not available for matching.",
+        "noActiveMatch": "There is no longer a match to dissolve: I reloaded the data.",
+        "unexpected": "The operation could not be completed.",
+        "notCandidate": {
+          "sport-mismatch": "It cannot be matched: the workout and the activity are of different sports.",
+          "outside-window": "It cannot be matched: the activity is more than 3 UTC days from the workout.",
+          "multisport": "It cannot be matched: multisport workouts are never matched."
+        }
+      }
     },
     "library": {
       "title": "Workout library",

@@ -335,6 +335,52 @@ export interface Call {
   body: unknown;
 }
 
+export type ActivityMatchResponse = components['schemas']['ActivityMatchResponse'];
+export type ActivityMatchCandidate = components['schemas']['ActivityMatchCandidate'];
+export type EntryMatchResponse = components['schemas']['EntryMatchResponse'];
+
+/** Attività del finto servizio: lo stretto necessario al matching (sport, giorno UTC) e all'aderenza (durata in movimento, distanza, TSS). */
+export interface FakeActivity {
+  id: string;
+  sport: string;
+  /** Giorno UTC `yyyy-MM-dd`. */
+  day: string;
+  movingSeconds?: number | null;
+  distanceMeters?: number | null;
+  /** TSS svolto letto da analytics: senza, il carico dell'aderenza non è calcolabile (`not-computed`). */
+  performedTss?: number | null;
+}
+
+export interface SeedMatch {
+  entryId: string;
+  activityId: string;
+  state: 'automatic' | 'manual' | 'dissolved';
+  score?: number | null;
+  dissolvedReason?: string | null;
+}
+
+interface MatchRow {
+  entryId: string;
+  activityId: string;
+  state: 'automatic' | 'manual' | 'dissolved';
+  score: number | null;
+  dissolvedReason: string | null;
+}
+
+/** «Oggi» del finto servizio (lo stesso di `calendarList` e di `dashboardResponse`). */
+const FAKE_TODAY = '2026-12-16';
+/** Tolleranza relativa e finestra manuale del servizio (DEC-013, DEC-020). */
+const TOLERANCE = 0.3;
+const MANUAL_WINDOW_DAYS = 3;
+
+/** Problema 422 `activity-not-candidate` con il campo `reason` (sport-mismatch, outside-window, multisport) e i testi del server riconoscibili. */
+export function notCandidate(reason: string): Response {
+  return new Response(
+    JSON.stringify({ type: 'urn:metrica:problem:activity-not-candidate', title: SERVER_TITLE, status: 422, detail: SERVER_DETAIL, reason }),
+    { status: 422, headers: { 'content-type': 'application/problem+json' } },
+  );
+}
+
 export interface StubOptions {
   templates?: TemplateResponse[];
   /** Dati risolti per template (`GET /templates/{id}`); di predefinito nessuno step e totali completi. */
@@ -363,7 +409,12 @@ export interface StubOptions {
   applyResults?: Partial<PlanApplyResponse>[];
   /** Errori per campo del salvataggio (`POST`/`PUT /plans`): se restituisce un elenco, il corpo non è valido. */
   planValidate?: (body: unknown) => [field: string, code: string][] | undefined;
-  dashboard?: DashboardResponse;
+  /** Risposta di `GET /dashboard` (anche in funzione dello stato, per provare le riletture dopo una modifica). */
+  dashboard?: DashboardResponse | (() => DashboardResponse);
+  /** Attività note al servizio (`GET /activities/{id}/match`, `PUT .../match`): sport, giorno UTC e fatti usati dall'aderenza. */
+  activities?: FakeActivity[];
+  /** Abbinamenti di partenza (voci e attività devono esistere in `entries` e `activities`). */
+  matches?: SeedMatch[];
   /** Sostituisce la risposta di un percorso (es. `GET /calendar`): per provare errori e stati. */
   override?: (call: Call) => Response | undefined;
 }
@@ -397,6 +448,223 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
   const applyResults = [...(options.applyResults ?? [])];
   const calls: Call[] = [];
   let nextId = 5000;
+  const activities = new Map((options.activities ?? []).map((a) => [a.id, a]));
+  const matches: MatchRow[] = (options.matches ?? []).map((m) => ({
+    entryId: m.entryId,
+    activityId: m.activityId,
+    state: m.state,
+    score: m.score ?? null,
+    dissolvedReason: m.state === 'dissolved' ? (m.dissolvedReason ?? 'athlete-dissolved') : null,
+  }));
+
+  const isActive = (row: MatchRow) => row.state !== 'dissolved';
+  const activeOfEntry = (entryId: string) => matches.find((row) => row.entryId === entryId && isActive(row));
+  const activeOfActivity = (activityId: string) => matches.find((row) => row.activityId === activityId && isActive(row));
+  const dissolvedOfEntry = (entryId: string) => matches.filter((row) => row.entryId === entryId && row.state === 'dissolved').at(-1);
+
+  /** Rapporto svolto/pianificato come il servizio: `null` se il pianificato o lo svolto è ignoto, parziale o zero. */
+  function ratio(performed: number | null | undefined, planned: number | null, partial: boolean): number | null {
+    if (performed === null || performed === undefined || planned === null || partial || planned === 0) return null;
+    return performed / planned;
+  }
+
+  function volumeOf(entry: CalendarEntryItem, activity: FakeActivity | undefined) {
+    return {
+      durationRatio: ratio(activity?.movingSeconds, entry.planned.durationSeconds, entry.planned.durationPartial),
+      distanceRatio: ratio(activity?.distanceMeters, entry.planned.distanceMeters, entry.planned.distancePartial),
+    };
+  }
+
+  /**
+   * Una voce con il suo abbinamento come lo legge il calendario: le voci SENZA righe in `matches` restano quelle date dal test (statiche);
+   * con righe, stato, abbinamento e aderenza di volume vengono dalle righe (una sciolta è «non svolta» se il giorno è passato).
+   */
+  function overlay(entry: CalendarEntryItem): CalendarEntryItem {
+    if (!matches.some((row) => row.entryId === entry.id)) return entry;
+    const active = activeOfEntry(entry.id);
+    if (active) {
+      return {
+        ...entry,
+        state: 'matched',
+        matchState: active.state,
+        dissolvedReason: null,
+        match: { state: active.state, score: active.score, activityId: active.activityId },
+        adherence: { volume: volumeOf(entry, activities.get(active.activityId)) },
+      };
+    }
+    return {
+      ...entry,
+      state: entry.day < FAKE_TODAY ? 'missed' : 'planned',
+      matchState: 'dissolved',
+      dissolvedReason: dissolvedOfEntry(entry.id)?.dissolvedReason ?? null,
+      match: null,
+      adherence: null,
+    };
+  }
+
+  /** `GET /calendar/entries/{id}/match`: stato, spiegazione (REQ-029) e aderenza (volume; carico solo se l'attività ha il TSS). */
+  function entryMatch(entry: CalendarEntryItem): EntryMatchResponse {
+    const active = activeOfEntry(entry.id);
+    const dissolved = active ? undefined : dissolvedOfEntry(entry.id);
+    const multisport = entry.sport === 'multisport';
+    const state = multisport ? 'notMatchable' : (active?.state ?? (dissolved ? 'dissolved' : 'none'));
+    const base = { durationTolerance: TOLERANCE, distanceTolerance: TOLERANCE };
+    let explanation: EntryMatchResponse['explanation'];
+    if (multisport) explanation = { rule: 'multisport', score: null, windowDays: MANUAL_WINDOW_DAYS, criterion: null, ...base };
+    else if (active?.state === 'automatic') explanation = { rule: 'auto-same-day-tolerance', score: active.score, windowDays: 0, criterion: 'duration', ...base };
+    else if (active) explanation = { rule: 'athlete-choice', score: null, windowDays: MANUAL_WINDOW_DAYS, criterion: null, ...base };
+    else if (dissolved) explanation = { rule: dissolved.dissolvedReason ?? 'athlete-dissolved', score: null, windowDays: MANUAL_WINDOW_DAYS, criterion: null, ...base };
+    else explanation = { rule: 'no-match', score: null, windowDays: MANUAL_WINDOW_DAYS, criterion: null, ...base };
+
+    let adherence: EntryMatchResponse['adherence'] = null;
+    if (active) {
+      const activity = activities.get(active.activityId);
+      const plannedTss = entry.planned.loadTss;
+      const load =
+        activity?.performedTss !== undefined && activity.performedTss !== null && plannedTss !== null && !entry.planned.loadPartial
+          ? { performedTss: activity.performedTss, plannedTss, ratio: plannedTss > 0 ? activity.performedTss / plannedTss : null }
+          : null;
+      adherence = { volume: volumeOf(entry, activity), load, loadUnavailableReason: load ? null : entry.planned.loadPartial || plannedTss === null ? 'planned-load-unavailable' : 'not-computed' };
+    }
+    return {
+      entryId: entry.id,
+      version: entry.version,
+      state,
+      notMatchableReason: multisport ? 'multisport' : null,
+      dissolvedReason: state === 'dissolved' ? (dissolved?.dissolvedReason ?? null) : null,
+      activityId: active?.activityId ?? dissolved?.activityId ?? null,
+      explanation,
+      adherence,
+    };
+  }
+
+  const dayDistance = (a: string, b: string) => Math.abs(dayMs(a) - dayMs(b)) / MS_PER_DAY;
+
+  /** Punteggio di un candidato (solo stesso giorno, scarto minore entro il 30%: 1 meno lo scarto), come `MatchingRules.Evaluate`. */
+  function scoreOf(entry: CalendarEntryItem, activity: FakeActivity): number | null {
+    if (entry.day !== activity.day) return null;
+    const gaps = [
+      !entry.planned.durationPartial && entry.planned.durationSeconds ? ratio(activity.movingSeconds, entry.planned.durationSeconds, false) : null,
+      !entry.planned.distancePartial && entry.planned.distanceMeters ? ratio(activity.distanceMeters, entry.planned.distanceMeters, false) : null,
+    ]
+      .filter((r): r is number => r !== null)
+      .map((r) => Math.abs(1 - r));
+    const best = gaps.length === 0 ? undefined : Math.min(...gaps);
+    return best !== undefined && best <= TOLERANCE ? 1 - best : null;
+  }
+
+  /** Perché la coppia non si abbina a mano (DEC-020), o `undefined` se è un candidato. */
+  function notCandidateReason(entry: CalendarEntryItem, activity: FakeActivity): string | undefined {
+    if (entry.sport === 'multisport') return 'multisport';
+    if (entry.sport !== activity.sport) return 'sport-mismatch';
+    return dayDistance(entry.day, activity.day) > MANUAL_WINDOW_DAYS ? 'outside-window' : undefined;
+  }
+
+  /** `GET /activities/{id}/match`: abbinamento in vigore e candidati (stesso sport singolo, ±3 giorni), per punteggio decrescente, giorno e id. */
+  function activityMatch(activity: FakeActivity): ActivityMatchResponse {
+    const active = activeOfActivity(activity.id);
+    const current = active ? entries.get(active.entryId) : undefined;
+    const candidates = [...entries.values()]
+      .filter((entry) => entry.sport === activity.sport && ['run', 'ride', 'swim'].includes(entry.sport) && dayDistance(entry.day, activity.day) <= MANUAL_WINDOW_DAYS)
+      .map((entry): ActivityMatchCandidate => ({
+        entryId: entry.id,
+        day: entry.day,
+        title: entry.title,
+        sport: entry.sport,
+        version: entry.version,
+        score: scoreOf(entry, activity),
+        matchState: activeOfEntry(entry.id)?.state ?? 'none',
+        isCurrent: active?.entryId === entry.id,
+      }))
+      .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.day.localeCompare(b.day) || a.entryId.localeCompare(b.entryId));
+    return {
+      activityId: activity.id,
+      day: activity.day,
+      sport: activity.sport,
+      match: current && active ? { entryId: current.id, state: active.state, score: active.score, version: current.version } : null,
+      candidates,
+    };
+  }
+
+  /** Sale di versione una volta ogni voce toccata (anche per i cambi di stato automatici, DEC-020). */
+  function touch(entryIds: Iterable<string>) {
+    for (const id of new Set(entryIds)) {
+      const entry = entries.get(id);
+      if (entry) entries.set(id, { ...entry, version: entry.version + 1 });
+    }
+  }
+
+  /**
+   * `PUT .../match` dopo i controlli: se la coppia è già manuale non cambia nulla; se è automatica sulla voce la conferma; altrimenti sostituisce
+   * (la coppia della voce diventa `manual-replaced`, quella dell'attività su un'altra voce `activity-reassigned`) e riattiva una coppia sciolta.
+   */
+  function putMatch(entry: CalendarEntryItem, activity: FakeActivity) {
+    const same = matches.find((row) => row.entryId === entry.id && row.activityId === activity.id);
+    if (same?.state === 'manual') return;
+    if (same?.state === 'automatic') {
+      same.state = 'manual';
+      touch([entry.id]);
+      return;
+    }
+    const touched = [entry.id];
+    const ofEntry = activeOfEntry(entry.id);
+    if (ofEntry) {
+      ofEntry.state = 'dissolved';
+      ofEntry.dissolvedReason = 'manual-replaced';
+    }
+    const ofActivity = activeOfActivity(activity.id);
+    if (ofActivity) {
+      touched.push(ofActivity.entryId);
+      ofActivity.state = 'dissolved';
+      ofActivity.dissolvedReason = 'activity-reassigned';
+    }
+    if (same) {
+      same.state = 'manual';
+      same.score = null;
+      same.dissolvedReason = null;
+    } else {
+      matches.push({ entryId: entry.id, activityId: activity.id, state: 'manual', score: null, dissolvedReason: null });
+    }
+    touch(touched);
+  }
+
+  /** Controllo dell'`If-Match` PRIMA dell'esistenza della voce (428 e 400), come gli endpoint: la versione si confronta dopo. */
+  const ifMatchFormat = (header: string | null) => {
+    const failed = checkIfMatch(header, Number.NaN);
+    return failed && failed.status !== 409 ? failed : undefined;
+  };
+
+  function handleMatch(call: Call, entryId: string, method: string): Response {
+    if (method === 'GET') {
+      const entry = entries.get(entryId);
+      return entry ? json(entryMatch(overlay(entry)), 200, { ETag: `"${entry.version}"` }) : problem('entry-not-found', 404);
+    }
+    const badHeader = ifMatchFormat(call.ifMatch);
+    if (badHeader) return badHeader;
+    if (method === 'PUT') {
+      const activityId = (call.body as { activityId?: unknown } | undefined)?.activityId;
+      if (activityId === undefined || activityId === null || activityId === '') return validationProblem(['activityId', 'required']);
+      if (typeof activityId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(activityId)) return validationProblem(['activityId', 'invalid-format']);
+    }
+    const entry = entries.get(entryId);
+    if (!entry) return problem('entry-not-found', 404);
+    if (call.ifMatch !== `"${entry.version}"`) return problem('version-conflict', 409);
+    if (method === 'DELETE') {
+      const active = activeOfEntry(entry.id);
+      if (!active) return problem('no-active-match', 409);
+      active.state = 'dissolved';
+      active.dissolvedReason = 'athlete-dissolved';
+      touch([entry.id]);
+    } else {
+      const activity = activities.get((call.body as { activityId: string }).activityId);
+      if (!activity) return problem('activity-not-found', 404);
+      const reason = notCandidateReason(entry, activity);
+      if (reason) return notCandidate(reason);
+      putMatch(entry, activity);
+    }
+    const updated = entries.get(entry.id) ?? entry;
+    return json(entryMatch(overlay(updated)), 200, { ETag: `"${updated.version}"` });
+  }
 
   /** Registra un piano con il suo documento e ne ricalcola le colonne derivate (obiettivo, data di inizio, settimane) come il servizio. */
   function storePlan(summary: PlanSummary, document: Record<string, unknown>): PlanSummary {
@@ -498,7 +766,14 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
     if (key === 'GET /calendar') {
       const range = readRange(url);
       if (range instanceof Response) return range;
-      return json(calendarList(range, [...entries.values()]));
+      return json(calendarList(range, [...entries.values()].map(overlay)));
+    }
+    if (path.startsWith('/activities/') && path.endsWith('/match') && request.method === 'GET') {
+      const activity = activities.get(idOf(path, '/activities') ?? '');
+      return activity ? json(activityMatch(activity)) : problem('activity-not-found', 404);
+    }
+    if (path.startsWith('/calendar/entries/') && path.endsWith('/match') && ['GET', 'PUT', 'DELETE'].includes(request.method)) {
+      return handleMatch(call, idOf(path, '/calendar/entries') ?? '', request.method);
     }
     if (key === 'GET /calendar/export.ics') {
       const range = readRange(url);
@@ -623,11 +898,11 @@ export function stubTrainingPlanApi(options: StubOptions = {}) {
         );
       }
     }
-    if (key === 'GET /dashboard') return json(options.dashboard ?? dashboardResponse());
+    if (key === 'GET /dashboard') return json(typeof options.dashboard === 'function' ? options.dashboard() : (options.dashboard ?? dashboardResponse()));
     return problem('not-found', 404);
   }
 
   const fetchMock = vi.fn(handle);
   vi.stubGlobal('fetch', fetchMock);
-  return { fetch: fetchMock, calls, templates, entries, plans, planDocuments: planDocs, lastCall: () => calls.at(-1) };
+  return { fetch: fetchMock, calls, templates, entries, plans, planDocuments: planDocs, activities, matches, lastCall: () => calls.at(-1) };
 }

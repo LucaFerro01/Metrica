@@ -18,6 +18,8 @@ export const PROBLEM_CODES = [
   'plan-not-found',
   'plan-not-applied',
   'activity-not-found',
+  'activity-not-candidate',
+  'no-active-match',
   'too-many-steps',
   'segment-required',
   'invalid-segment',
@@ -29,6 +31,11 @@ export const PROBLEM_CODES = [
 ] as const;
 
 export type ProblemCode = (typeof PROBLEM_CODES)[number];
+
+/** Motivi (campo `reason`) del 422 `activity-not-candidate`: l'attività non si abbina a mano a quell'allenamento (DEC-020). */
+export const NOT_CANDIDATE_REASONS = ['sport-mismatch', 'outside-window', 'multisport'] as const;
+
+export type NotCandidateReason = (typeof NOT_CANDIDATE_REASONS)[number];
 
 /**
  * Errore su un campo: `field` è il percorso del campo nel corpo (`name`, `document.steps[0].duration`, …; la UI lo associa al
@@ -55,6 +62,12 @@ export function problemCode(body: unknown): ProblemCode | undefined {
   if (!isRecord(body)) return undefined;
   const code = codeOfType(body.type);
   return PROBLEM_CODES.find((known) => known === code);
+}
+
+/** Motivo noto di un `activity-not-candidate` (campo `reason` del corpo); un valore nuovo o di altro tipo è `undefined` (testo generico). */
+export function problemReason(body: unknown): NotCandidateReason | undefined {
+  if (!isRecord(body)) return undefined;
+  return NOT_CANDIDATE_REASONS.find((known) => known === body.reason);
 }
 
 /** Errori per campo di un `validation-failed` (vuoto per ogni altro corpo). */

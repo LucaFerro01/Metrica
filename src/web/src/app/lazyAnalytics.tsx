@@ -8,9 +8,10 @@ import { loadAnalytics } from './analyticsLoader';
 // dinamico: un import statico da qualunque altro punto riporterebbe tutta la feature nel chunk indice.
 
 const LazyActivityMetricsSection = lazy(() => loadAnalytics().then((m) => ({ default: m.ActivityMetricsSection })));
+const LazyFitnessCurveSection = lazy(() => loadAnalytics().then((m) => ({ default: m.FitnessCurveSection })));
 
 /** Stato di caricamento annunciato agli screen reader, nello stesso stile degli altri stati di caricamento. */
-function LoadingFallback({ labelKey }: { labelKey: 'analytics.pageLoading' | 'analytics.activity.loading' }) {
+function LoadingFallback({ labelKey }: { labelKey: 'analytics.pageLoading' | 'analytics.activity.loading' | 'analytics.fitness.loading' }) {
   const { t } = useTranslation();
   return (
     <div role="status" aria-live="polite" className="flex items-center gap-3 py-8 text-muted">
@@ -45,7 +46,7 @@ export class SectionBoundary extends Component<
 }
 
 /** `React.lazy` conserva il rifiuto del primo caricamento: solo una pagina nuova riprova a scaricare il chunk. */
-function SectionLoadError() {
+export function SectionLoadError() {
   const { t } = useTranslation();
   return (
     <div role="alert" className="mt-8 flex flex-wrap items-center gap-3 text-muted">
@@ -67,6 +68,20 @@ export function ActivityMetricsSectionLazy({ activityId }: { activityId: string 
     <SectionBoundary resetKey={activityId} fallback={<SectionLoadError />}>
       <Suspense fallback={<LoadingFallback labelKey="analytics.activity.loading" />}>
         <LazyActivityMetricsSection activityId={activityId} />
+      </Suspense>
+    </SectionBoundary>
+  );
+}
+
+/**
+ * Curva CTL/ATL/TSB di `analytics` caricata a richiesta, da passare come `fitnessCurve` alla Dashboard di `training-plan` (DEC-022): stessa
+ * firma di `FitnessCurveSection`. Se il chunk non si carica, la sezione mostra un avviso e il resto della Dashboard resta intatto.
+ */
+export function FitnessCurveSectionLazy({ interval }: { interval: { from: string; to: string } }) {
+  return (
+    <SectionBoundary resetKey={`${interval.from}/${interval.to}`} fallback={<SectionLoadError />}>
+      <Suspense fallback={<LoadingFallback labelKey="analytics.fitness.loading" />}>
+        <LazyFitnessCurveSection interval={interval} />
       </Suspense>
     </SectionBoundary>
   );

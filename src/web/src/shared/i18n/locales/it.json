@@ -1110,10 +1110,146 @@
   },
   "trainingPlan": {
     "pageLoading": "Caricamento della pagina…",
-    "placeholder": "Questa sezione è in preparazione.",
     "dashboard": {
       "title": "Dashboard",
-      "description": "La tua settimana di allenamento, l'aderenza al piano e la curva di forma."
+      "description": "La tua settimana di allenamento, l'aderenza al piano e la curva di forma.",
+      "loading": "Caricamento della Dashboard…",
+      "errorLabel": "Dashboard non disponibile",
+      "error": "Non è stato possibile caricare la Dashboard.",
+      "retry": "Riprova",
+      "week": {
+        "title": "Settimana corrente",
+        "range": "Da {{from}} a {{to}} (giorni UTC). Oggi è {{today}}.",
+        "empty": "Nessun allenamento pianificato questa settimana.",
+        "listLabel": "Allenamenti della settimana"
+      },
+      "upcoming": {
+        "title": "Prossimi allenamenti",
+        "scope": "I primi 5 allenamenti ancora da svolgere da oggi in poi, entro 90 giorni.",
+        "empty": "Nessun allenamento da svolgere nei prossimi 90 giorni.",
+        "listLabel": "Elenco dei prossimi allenamenti"
+      },
+      "load": {
+        "title": "Carico della settimana",
+        "planned": "Carico pianificato (intera settimana)",
+        "plannedValue_one": "{{count}} allenamento: durata {{duration}}, distanza {{distance}}, carico {{load}}",
+        "plannedValue_other": "{{count}} allenamenti: durata {{duration}}, distanza {{distance}}, carico {{load}}",
+        "performed": "Carico svolto (fino a oggi)",
+        "performedValue_one": "{{tss}} TSS in {{count}} attività (durata {{duration}}, distanza {{distance}})",
+        "performedValue_other": "{{tss}} TSS in {{count}} attività (durata {{duration}}, distanza {{distance}})",
+        "performedUnavailable": "Il carico svolto non è disponibile in questo momento: {{reason}}. Vedi solo il pianificato.",
+        "ratio": "Rapporto carico svolto/pianificato",
+        "ratioValue": "{{performed}} TSS svolti fino a oggi su {{planned}} TSS pianificati per l'intera settimana: rapporto {{ratio}}.",
+        "ratioNote": "Non è una percentuale di aderenza: confronta quanto svolto fino a oggi con l'intera settimana, giorni futuri compresi, quindi a inizio settimana è basso per costruzione e non è un obiettivo da raggiungere.",
+        "ratioZeroPlanned": "Il carico pianificato della settimana è zero: nessun rapporto da mostrare.",
+        "ratioUnavailable": "Rapporto non calcolabile: {{reason}}.",
+        "volume": "Aderenza di volume (solo voci abbinate)",
+        "volumeValue": "Voci abbinate: {{count}}. Volume svolto sul pianificato di queste sole voci: {{value}}.",
+        "volumeNone": "Nessuna voce abbinata finora: l'aderenza di volume compare dopo il primo abbinamento."
+      },
+      "curve": {
+        "title": "Curva di forma (CTL, ATL, TSB)",
+        "scope": "Ultimi {{days}} giorni fino a oggi (giorni UTC): i giorni futuri non hanno un carico svolto e non fanno parte della curva."
+      },
+      "plan": {
+        "title": "Piano attivo",
+        "none": "Nessun piano attivo oggi. Un piano compare qui durante le sue settimane, dopo averlo applicato al calendario.",
+        "goToPlans": "Vai ai piani",
+        "open": "Apri i piani",
+        "progress": "Settimana {{week}} di {{total}} · Fase: {{phase}}",
+        "phaseOther": "non descritta",
+        "goalNameDate": "Obiettivo: {{name}}, {{date}}",
+        "goalName": "Obiettivo: {{name}}",
+        "goalDate": "Data dell'obiettivo: {{date}}",
+        "period": "Dal {{from}} al {{to}} (giorni UTC)"
+      },
+      "limits": {
+        "title": "Limiti da conoscere",
+        "utc": "I giorni e le settimane sono in UTC (da lunedì a domenica): vicino alla mezzanotte un allenamento può cadere nel giorno prima o dopo rispetto al tuo orologio.",
+        "multisport": "Gli allenamenti multisport si pianificano ma non vengono mai abbinati a un'attività: restano «non abbinabili».",
+        "mixed": "La settimana in corso mescola giorni già passati e giorni ancora da svolgere: il carico svolto arriva fino a oggi, quello pianificato è dell'intera settimana.",
+        "analytics": "Il carico svolto e la curva di forma vengono da analytics e arrivano solo fino a oggi: se il servizio non risponde vedi solo il pianificato."
+      }
+    },
+    "loadReasons": {
+      "timeout": "il servizio di analisi non ha risposto in tempo",
+      "network": "non è stato possibile raggiungere il servizio di analisi",
+      "unauthorized": "l'accesso al servizio di analisi non è stato autorizzato",
+      "server-error": "il servizio di analisi ha avuto un errore",
+      "no-token": "la sessione non è valida per il servizio di analisi",
+      "bad-request": "la richiesta al servizio di analisi non era valida",
+      "not-found": "il servizio di analisi non ha trovato i dati richiesti",
+      "invalid-response": "la risposta del servizio di analisi non era valida",
+      "thresholds-missing": "mancano le soglie o le zone dell'atleta per calcolare il carico pianificato",
+      "planned-load-unavailable": "il carico pianificato non è calcolabile o è parziale",
+      "not-computed": "analytics non ha ancora calcolato il carico",
+      "other": "motivo non riconosciuto"
+    },
+    "match": {
+      "title": "Allenamento abbinato",
+      "loading": "Caricamento dell'abbinamento…",
+      "errorLabel": "Abbinamento non disponibile",
+      "error": "Non è stato possibile caricare l'abbinamento.",
+      "notReady": "L'attività non è ancora disponibile per l'abbinamento: l'elaborazione può richiedere qualche istante. Riprova tra poco.",
+      "retry": "Riprova",
+      "none": "Nessun allenamento abbinato a questa attività.",
+      "rules": "Si abbina in automatico a un allenamento dello stesso sport e dello stesso giorno (UTC) con durata o distanza entro il 30% del previsto. A mano puoi sceglierne uno dello stesso sport entro 3 giorni UTC.",
+      "noCandidates": "Nessun allenamento dello stesso sport entro 3 giorni UTC: non c'è nulla da abbinare.",
+      "unknownEntry": "Allenamento pianificato",
+      "cancel": "Annulla",
+      "explanation": {
+        "automatic": "Abbinato in automatico: stesso sport e stesso giorno (UTC) dell'allenamento, e la {{criterion}} differisce meno del {{tolerance}} da quella pianificata.",
+        "score": "Punteggio {{score}} su 1.",
+        "criteria": {
+          "duration": "durata",
+          "distance": "distanza",
+          "either": "durata o la distanza"
+        },
+        "manual": "Abbinato da te: l'hai scelto o confermato tu. A mano si abbina un'attività dello stesso sport entro {{days}} giorni UTC dall'allenamento."
+      },
+      "load": {
+        "value": "Carico: {{performed}} TSS svolti su {{planned}} TSS pianificati per questo allenamento (rapporto {{ratio}}).",
+        "valueNoRatio": "Carico: {{performed}} TSS svolti su {{planned}} TSS pianificati per questo allenamento.",
+        "unavailable": "Carico non calcolabile: {{reason}}."
+      },
+      "actions": {
+        "confirm": "Conferma l'abbinamento",
+        "change": "Cambia allenamento",
+        "choose": "Abbina un allenamento",
+        "dissolve": "Sciogli l'abbinamento"
+      },
+      "choose": {
+        "legend": "Scegli l'allenamento da abbinare",
+        "score": "Punteggio {{score}}",
+        "noScore": "nessun punteggio automatico",
+        "alreadyMatched": "Ha già un'altra attività abbinata: quell'abbinamento verrà sciolto.",
+        "required": "Scegli un allenamento da abbinare.",
+        "submit": "Abbina a questo allenamento"
+      },
+      "dissolve": {
+        "question": "Sciogliere l'abbinamento con «{{title}}»? L'allenamento tornerà non svolto e la coppia non verrà più riproposta in automatico.",
+        "confirm": "Sì, sciogli"
+      },
+      "done": {
+        "confirmed": "Abbinamento confermato: da ora è un abbinamento a mano.",
+        "changed": "Abbinamento aggiornato: ora è «{{title}}» (a mano). L'allenamento «{{previous}}» non risulta più svolto.",
+        "created": "Abbinamento creato: «{{title}}» (a mano).",
+        "dissolved": "Abbinamento sciolto. L'allenamento «{{title}}» non risulta più svolto e non verrà riproposto in automatico."
+      },
+      "errors": {
+        "network": "Non è stato possibile raggiungere il servizio. Riprova.",
+        "server": "Il servizio ha avuto un errore. Riprova più tardi.",
+        "conflict": "L'allenamento è stato modificato altrove: ho ricaricato i dati e le modifiche non salvate sono state scartate. Ripeti l'azione se serve.",
+        "entryGone": "L'allenamento non esiste più: ho ricaricato i dati.",
+        "activityGone": "L'attività non è disponibile per l'abbinamento.",
+        "noActiveMatch": "Non c'è più un abbinamento da sciogliere: ho ricaricato i dati.",
+        "unexpected": "Non è stato possibile completare l'operazione.",
+        "notCandidate": {
+          "sport-mismatch": "Non si può abbinare: l'allenamento e l'attività sono di sport diversi.",
+          "outside-window": "Non si può abbinare: l'attività è a più di 3 giorni UTC dall'allenamento.",
+          "multisport": "Non si può abbinare: gli allenamenti multisport non si abbinano mai."
+        }
+      }
     },
     "library": {
       "title": "Libreria allenamenti",

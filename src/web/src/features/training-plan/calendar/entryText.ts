@@ -8,7 +8,7 @@ import { dissolvedReasonKey, entryStatus, ratioPercent } from './entryStatus';
 export function useAdherenceText() {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? 'it';
-  return (adherence: CalendarEntryItem['adherence']): string | null => {
+  return (adherence: Pick<NonNullable<CalendarEntryItem['adherence']>, 'volume'> | null): string | null => {
     if (!adherence) return null;
     return t('trainingPlan.calendar.adherence.values', {
       duration: ratioPercent(adherence.volume.durationRatio, locale) ?? t('common.unavailable'),
@@ -17,10 +17,13 @@ export function useAdherenceText() {
   };
 }
 
-/** Testo dello stato di una voce (un solo punto, usato dalla scheda e dalla tabella). */
+/** Il minimo che serve per dire lo stato di una voce: lo hanno la voce del calendario e, ricostruito, l'abbinamento di un'attività. */
+export type EntryStatusSource = Pick<CalendarEntryItem, 'state' | 'matchState' | 'dissolvedReason'>;
+
+/** Testo dello stato di una voce (un solo punto, usato dalla scheda, dalla tabella, dalla Dashboard e dal dettaglio attività). */
 export function useStatusText() {
   const { t } = useTranslation();
-  return (entry: CalendarEntryItem) => {
+  return (entry: EntryStatusSource) => {
     const status = entryStatus(entry);
     return {
       primary: status.primary,

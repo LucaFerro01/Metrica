@@ -811,7 +811,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T24: Web: Dashboard e abbinamento nel dettaglio attività
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-021, REQ-029, REQ-036, REQ-037, REQ-038 (parte), AC-026, AC-027
 **Depends on:** T23, T28, T29
 **Tier:** standard — pagina web con componenti e test sul modello esistente

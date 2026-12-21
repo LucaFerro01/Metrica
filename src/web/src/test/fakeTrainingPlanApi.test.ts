@@ -154,3 +154,132 @@ describe('export ICS', () => {
     expect(large.status).toBe(400);
   });
 });
+
+// Abbinamento (T24): il finto servizio segue la semantica del backend (DEC-020): ordine dei controlli If-Match, corpo, voce, versione, attività,
+// candidatura; conferma di un automatico, sostituzione con scioglimento delle coppie toccate, versione che sale una volta per voce toccata.
+
+describe('abbinamento', () => {
+  const ENTRY = uuid(501);
+  const OTHER = uuid(502);
+  const ACTIVITY = uuid(7);
+  const OTHER_ACTIVITY = uuid(8);
+  const body = (activityId: unknown) => JSON.stringify({ activityId });
+  const put = (entry: string, ifMatch: string | undefined, activityId: unknown = ACTIVITY) =>
+    send(`/calendar/entries/${entry}/match`, { method: 'PUT', ifMatch, body: body(activityId) });
+  const problemOf = async (response: Response) => ((await response.json()) as { type: string; reason?: string }).type.replace('urn:metrica:problem:', '');
+  const world = (extra: Parameters<typeof stubTrainingPlanApi>[0] = {}) =>
+    stubTrainingPlanApi({
+      entries: [calendarEntryItem(1, { version: 3, day: '2026-12-14' }), calendarEntryItem(2, { version: 1, day: '2026-12-15' })],
+      activities: [
+        { id: ACTIVITY, sport: 'run', day: '2026-12-14', movingSeconds: 3600, distanceMeters: 10000 },
+        { id: OTHER_ACTIVITY, sport: 'run', day: '2026-12-15', movingSeconds: 3600, distanceMeters: 10000 },
+      ],
+      ...extra,
+    });
+
+  it('ordine dei controlli: If-Match (428, 400), corpo (400), voce (404), versione (409), attività (404), candidatura (422)', async () => {
+    world();
+    expect((await put(ENTRY, undefined)).status).toBe(428);
+    expect((await put(ENTRY, '*')).status).toBe(400);
+    expect(await problemOf(await put(ENTRY, '"3"', null))).toBe('validation-failed');
+    expect(await problemOf(await put(ENTRY, '"3"', 'non-un-uuid'))).toBe('validation-failed');
+    expect(await problemOf(await put(uuid(404), '"3"'))).toBe('entry-not-found');
+    expect(await problemOf(await put(ENTRY, '"2"'))).toBe('version-conflict');
+    expect(await problemOf(await put(ENTRY, '"3"', uuid(99)))).toBe('activity-not-found');
+    // Una versione superata prevale su un'attività inesistente (la voce si controlla prima).
+    expect(await problemOf(await put(ENTRY, '"2"', uuid(99)))).toBe('version-conflict');
+  });
+
+  it('422 con il motivo: sport diverso, oltre 3 giorni UTC, multisport', async () => {
+    stubTrainingPlanApi({
+      entries: [calendarEntryItem(1, { day: '2026-12-14' }), calendarEntryItem(2, { day: '2026-12-14', sport: 'multisport' })],
+      activities: [
+        { id: ACTIVITY, sport: 'ride', day: '2026-12-14' },
+        { id: OTHER_ACTIVITY, sport: 'run', day: '2026-12-18' },
+        { id: uuid(9), sport: 'run', day: '2026-12-17' },
+      ],
+    });
+    const reason = async (entry: string, activity: string) => {
+      const response = await put(entry, '"1"', activity);
+      return [response.status, ((await response.json()) as { reason?: string }).reason];
+    };
+    expect(await reason(ENTRY, ACTIVITY)).toEqual([422, 'sport-mismatch']);
+    expect(await reason(ENTRY, OTHER_ACTIVITY)).toEqual([422, 'outside-window']);
+    expect(await reason(OTHER, uuid(9))).toEqual([422, 'multisport']);
+    // Esattamente 3 giorni è ancora dentro la finestra.
+    expect((await put(ENTRY, '"1"', uuid(9))).status).toBe(200);
+  });
+
+  it('conferma di un automatico: stato manuale, versione +1; ripetere la stessa coppia manuale non cambia nulla', async () => {
+    const api = world({ matches: [{ entryId: ENTRY, activityId: ACTIVITY, state: 'automatic', score: 0.9 }] });
+    const first = await put(ENTRY, '"3"');
+    expect(first.headers.get('ETag')).toBe('"4"');
+    expect(await first.json()).toMatchObject({ state: 'manual', version: 4, explanation: { rule: 'athlete-choice', windowDays: 3 } });
+    const again = await put(ENTRY, '"4"');
+    expect(again.headers.get('ETag')).toBe('"4"');
+    expect(api.entries.get(ENTRY)?.version).toBe(4);
+  });
+
+  it('sostituzione: la coppia della voce e quella dell\'attività su un\'altra voce si sciolgono, ogni voce toccata sale di versione una volta', async () => {
+    const api = world({
+      matches: [
+        { entryId: ENTRY, activityId: ACTIVITY, state: 'automatic', score: 0.9 },
+        { entryId: OTHER, activityId: OTHER_ACTIVITY, state: 'manual' },
+      ],
+    });
+    // L'attività ACTIVITY è su ENTRY; la porto su OTHER, che ha già OTHER_ACTIVITY: due coppie sciolte, due voci toccate.
+    const response = await put(OTHER, '"1"');
+    expect(response.status).toBe(200);
+    expect(api.matches).toEqual([
+      expect.objectContaining({ entryId: ENTRY, activityId: ACTIVITY, state: 'dissolved', dissolvedReason: 'activity-reassigned' }),
+      expect.objectContaining({ entryId: OTHER, activityId: OTHER_ACTIVITY, state: 'dissolved', dissolvedReason: 'manual-replaced' }),
+      expect.objectContaining({ entryId: OTHER, activityId: ACTIVITY, state: 'manual' }),
+    ]);
+    expect([api.entries.get(ENTRY)?.version, api.entries.get(OTHER)?.version]).toEqual([4, 2]);
+  });
+
+  it('una coppia sciolta e scelta di nuovo a mano si riattiva sulla sua riga', async () => {
+    const api = world({ matches: [{ entryId: ENTRY, activityId: ACTIVITY, state: 'dissolved', dissolvedReason: 'athlete-dissolved' }] });
+    expect((await put(ENTRY, '"3"')).status).toBe(200);
+    expect(api.matches).toHaveLength(1);
+    expect(api.matches[0]).toMatchObject({ state: 'manual', dissolvedReason: null });
+  });
+
+  it('DELETE: scioglie (athlete-dissolved, versione +1); senza abbinamento 409 no-active-match, dopo la versione', async () => {
+    const api = world({ matches: [{ entryId: ENTRY, activityId: ACTIVITY, state: 'manual' }] });
+    const del = (entry: string, ifMatch?: string) => send(`/calendar/entries/${entry}/match`, { method: 'DELETE', ifMatch });
+    expect((await del(ENTRY)).status).toBe(428);
+    expect(await problemOf(await del(ENTRY, '"2"'))).toBe('version-conflict');
+    const done = await del(ENTRY, '"3"');
+    expect(await done.json()).toMatchObject({ state: 'dissolved', dissolvedReason: 'athlete-dissolved', version: 4, adherence: null });
+    expect(await problemOf(await del(ENTRY, '"4"'))).toBe('no-active-match');
+    expect(api.entries.get(ENTRY)?.version).toBe(4);
+  });
+
+  it('GET /activities/{id}/match: candidati dello stesso sport entro 3 giorni per punteggio, giorno e id; l\'abbinamento corrente con la versione', async () => {
+    world({ matches: [{ entryId: OTHER, activityId: ACTIVITY, state: 'manual' }] });
+    const response = await send(`/activities/${ACTIVITY}/match`);
+    const result = (await response.json()) as { match: unknown; candidates: { entryId: string; score: number | null; matchState: string; isCurrent: boolean }[] };
+    expect(result.match).toEqual({ entryId: OTHER, state: 'manual', score: null, version: 1 });
+    expect(result.candidates.map((c) => [c.entryId, c.score !== null, c.matchState, c.isCurrent])).toEqual([
+      [ENTRY, true, 'none', false],
+      [OTHER, false, 'manual', true],
+    ]);
+    expect((await send(`/activities/${uuid(99)}/match`)).status).toBe(404);
+  });
+
+  it('il calendario riflette gli abbinamenti: una voce sciolta nel passato è «non svolta», nel futuro «pianificata»', async () => {
+    world({
+      entries: [calendarEntryItem(1, { day: '2026-12-14' }), calendarEntryItem(2, { day: '2026-12-18' })],
+      matches: [
+        { entryId: ENTRY, activityId: ACTIVITY, state: 'dissolved', dissolvedReason: 'manual-replaced' },
+        { entryId: OTHER, activityId: OTHER_ACTIVITY, state: 'dissolved' },
+      ],
+    });
+    const list = (await (await send('/calendar?from=2026-12-14&to=2026-12-20')).json()) as { entries: { id: string; state: string; matchState: string; dissolvedReason: string | null }[] };
+    expect(list.entries.map((e) => [e.state, e.matchState, e.dissolvedReason])).toEqual([
+      ['missed', 'dissolved', 'manual-replaced'],
+      ['planned', 'dissolved', 'athlete-dissolved'],
+    ]);
+  });
+});

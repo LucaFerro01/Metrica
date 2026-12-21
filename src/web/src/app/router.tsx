@@ -13,7 +13,8 @@ import { LoginPage, parseLoginSearch, parseProfileSearch, ProfilePage, RegisterP
 import { AppShell } from './layout/AppShell';
 import { analisiPageExport, loadAnalytics } from './analyticsLoader';
 import { ActivityMetricsSectionLazy, AnalisiPageFallback } from './lazyAnalytics';
-import { TrainingPlanPageFallback } from './lazyTrainingPlan';
+import { loadDashboardPage } from './dashboardLoader';
+import { ActivityMatchSectionLazy, TrainingPlanPageFallback } from './lazyTrainingPlan';
 import { PublicShell } from './layout/PublicShell';
 import { NotFoundPage } from './NotFoundPage';
 import { RootRouteError, RouteError } from './RouteError';
@@ -100,7 +101,8 @@ const activityDetailRoute = createRoute({
     const { activityId } = activityDetailRoute.useParams();
     const backSearch = activityDetailRoute.useSearch();
     // Zone e carico vengono da `analytics`: la composizione le passa al dettaglio (caricata a richiesta), che non importa dalla loro feature.
-    return <ActivityDetailPage activityId={activityId} backSearch={backSearch} metricsSection={ActivityMetricsSectionLazy} />;
+    // L'abbinamento all'allenamento viene da `training-plan`: stessa composizione, caricata a richiesta.
+    return <ActivityDetailPage activityId={activityId} backSearch={backSearch} metricsSection={ActivityMetricsSectionLazy} matchSection={ActivityMatchSectionLazy} />;
   },
 });
 
@@ -128,7 +130,13 @@ function trainingPlanRoute<const Path extends string>(path: Path, page: keyof ty
   });
 }
 
-const dashboardRoute = trainingPlanRoute('dashboard', 'dashboard');
+// La Dashboard riceve la curva di forma di `analytics` come proprietà (composizione qui, nessun import tra feature, DEC-022).
+const dashboardRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'dashboard',
+  component: lazyRouteComponent(loadDashboardPage, 'DashboardPage'),
+  pendingComponent: TrainingPlanPageFallback,
+});
 const libraryRoute = trainingPlanRoute('libreria', 'library');
 const calendarRoute = trainingPlanRoute('calendario', 'calendar');
 const plansRoute = trainingPlanRoute('piani', 'plans');

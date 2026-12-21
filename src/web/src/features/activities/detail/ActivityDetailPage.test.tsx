@@ -498,7 +498,7 @@ describe('dettaglio: fonte e segmenti (REQ-024, AC-012)', () => {
 
 describe('dettaglio: sezione opzionale (composizione)', () => {
   /** Il dettaglio da solo, senza la composizione dell'app: la sezione arriva (o no) dalla proprietà. */
-  async function renderDetail(metricsSection?: (props: { activityId: string }) => React.ReactNode) {
+  async function renderDetail(metricsSection?: (props: { activityId: string }) => React.ReactNode, matchSection?: (props: { activityId: string }) => React.ReactNode) {
     await initI18n();
     await i18n.changeLanguage('it');
     const root = createRootRoute();
@@ -506,7 +506,7 @@ describe('dettaglio: sezione opzionale (composizione)', () => {
     const detail = createRoute({
       getParentRoute: () => root,
       path: 'activities/$activityId',
-      component: () => <ActivityDetailPage activityId={ID} metricsSection={metricsSection} />,
+      component: () => <ActivityDetailPage activityId={ID} metricsSection={metricsSection} matchSection={matchSection} />,
     });
     const router = createRouter({ routeTree: root.addChildren([list, detail]), history: createMemoryHistory({ initialEntries: [`/activities/${ID}`] }) });
     await router.load();
@@ -539,6 +539,26 @@ describe('dettaglio: sezione opzionale (composizione)', () => {
     const segments = screen.getByRole('heading', { level: 2, name: 'Segmenti' });
     expect(summary.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(section.compareDocumentPosition(segments) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('la sezione «Allenamento abbinato» (matchSection) sta dopo quella delle metriche e prima dei segmenti, con l\'id dell\'attività; da sola funziona lo stesso', async () => {
+    stubActivitiesApi(() => jsonResponse(fullDetail({ source: 'strava', segments: [] })));
+    await renderDetail(
+      () => <section aria-label="Metriche di prova" />,
+      ({ activityId }) => <section aria-label="Abbinamento di prova">{`abbinamento=${activityId}`}</section>,
+    );
+    const metrics = await screen.findByRole('region', { name: 'Metriche di prova' });
+    const match = screen.getByRole('region', { name: 'Abbinamento di prova' });
+    expect(match).toHaveTextContent(`abbinamento=${ID}`);
+    expect(metrics.compareDocumentPosition(match) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(match.compareDocumentPosition(screen.getByRole('heading', { level: 2, name: 'Segmenti' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('con solo matchSection la mostra e non chiede nulla di più; senza, non c\'è', async () => {
+    const api = stubActivitiesApi(() => jsonResponse(fullDetail({ source: 'strava', segments: [] })));
+    await renderDetail(undefined, () => <section aria-label="Abbinamento di prova" />);
+    expect(await screen.findByRole('region', { name: 'Abbinamento di prova' })).toBeInTheDocument();
+    expect(api.urls().filter((url) => !url.pathname.startsWith('/api/activities'))).toHaveLength(0);
   });
 
   it('con la sezione assente e un errore del dettaglio, nessuna sezione', async () => {

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installFakeMatchMedia } from '@/test/matchMedia';
@@ -137,11 +137,14 @@ describe('navigazione', () => {
 });
 
 describe('rotte caricate a richiesta', () => {
-  it.each(PAGES.filter((page) => page.to !== '/libreria' && page.to !== '/calendario' && page.to !== '/piani'))('$to è ancora la pagina segnaposto (la Dashboard è T24) e non fa richieste al servizio', async ({ to, heading }) => {
+  it('/dashboard è la Dashboard vera (T24): all\'apertura chiede solo GET /dashboard (la curva si legge da analytics, iniettata da `app`)', async () => {
     const api = stubTrainingPlanApi();
-    await mount(to);
-    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
-    expect(api.calls).toEqual([]);
+    await mount('/dashboard');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Settimana corrente' })).toBeInTheDocument();
+    expect(api.calls.filter((call) => !call.path.startsWith('/api/')).map((call) => `${call.method} ${call.path}`)).toEqual(['GET /dashboard']);
+    // La curva è una sezione di `analytics`: la sua richiesta parte dal suo `fetch`, qui senza servizio (errore nella sola sezione).
+    await waitFor(() => expect(api.calls.filter((call) => call.path.startsWith('/api/analytics/')).map((call) => call.path)).toEqual(['/api/analytics/load']));
   });
 
   it('/calendario è il Calendario vero (T22): all\'apertura legge solo le voci della settimana visibile', async () => {

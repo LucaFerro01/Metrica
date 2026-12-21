@@ -4,7 +4,6 @@ export const loadTrainingPlan = () => import('@/features/training-plan');
 
 /** Nomi delle esportazioni delle pagine, per `lazyRouteComponent` (un errore di caricamento lo mostra `RouteError`). */
 export const trainingPlanPageExports = {
-  dashboard: 'DashboardPage',
   library: 'LibraryPage',
   calendar: 'CalendarPage',
   plans: 'PlansPage',
