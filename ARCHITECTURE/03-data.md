@@ -16,9 +16,9 @@
 | `ingestion` | `ingestion` | Registro dei caricamenti, stato di sincronizzazione Strava, coda di lavoro, eventi del webhook, `outbox` e `inbox` (*realizzati*); file grezzi (previsti, non conservati) |
 | `activities` | `activities` | Attività (relazionale), **stream (hypertable Timescale)**, giri, segmenti (sforzi dell'atleta), lapidi e marcatori di revoca, `inbox`, `outbox`, `event_clock` e `republish_state` (*realizzati*) |
 | `analytics` | `analytics` | Copia compatta delle attività (stream come array), profilo atleta con storico, zone e costanti di carico, metriche e record per attività, proposte di soglia, lavori di ricalcolo, lapidi, `inbox` (*realizzati*); carico giornaliero, CTL/ATL/TSB e riepiloghi **non** sono tabelle: si calcolano in lettura |
-| `training-plan` | `training_plan` | Template, allenamenti, step, calendario, piani, esiti del matching |
+| `training-plan` | `training_plan` | Template (`workout_templates`), voci del calendario (`calendar_entries`), piani (`plans`), fatti sulle attività (`activity_facts`) ed esiti del matching (`matches`), `inbox` (*realizzati*); gli step e la struttura dei piani stanno in documenti JSONB, non in tabelle; nessun `outbox` |
 
-Il servizio che **pubblica** eventi ha la tabella `outbox` e quello che **consuma** ha la tabella `inbox` (id dei messaggi già elaborati) per l'affidabilità descritta in [02-communication.md](02-communication.md): oggi `ingestion`, `identity` e `activities` hanno `outbox`; `activities`, `ingestion` e `analytics` hanno `inbox` (quella di `ingestion` serve ai consumatori degli eventi di collegamento). Né l'`outbox` né l'`inbox` hanno retention. Lo schema reale dello scheletro (tabelle, indici, ruoli, permessi per le hypertable) è nell'[ADR 0004](adr/0004-database-postgres-timescale.md).
+Il servizio che **pubblica** eventi ha la tabella `outbox` e quello che **consuma** ha la tabella `inbox` (id dei messaggi già elaborati) per l'affidabilità descritta in [02-communication.md](02-communication.md): oggi `ingestion`, `identity` e `activities` hanno `outbox` (`training-plan` no: non pubblica eventi); `activities`, `ingestion`, `analytics` e `training-plan` hanno `inbox` (quella di `ingestion` serve ai consumatori degli eventi di collegamento). Né l'`outbox` né l'`inbox` hanno retention. Lo schema reale dello scheletro (tabelle, indici, ruoli, permessi per le hypertable) è nell'[ADR 0004](adr/0004-database-postgres-timescale.md).
 
 ### Schema `identity`
 
@@ -90,6 +90,21 @@ Ruolo `analytics_svc`, migrazione `InitialAnalyticsSchema` (dieci tabelle, nessu
 | `recompute_jobs` | Coda dei ricalcoli: `reason` (`profile:<tipo>`, `zones:<metrica>`, `algorithm-version`), `from_date` e `to_date` (giorni UTC inclusi, nulli = illimitato), `algorithm_version`, `state` (`queued`, `running`, `completed`, `failed`), cursore `(cursor_start_time, cursor_activity_id)`, `processed_count`; indice `(user_id, state)`. Il lease non ha colonne: `running` e `updated_at` |
 
 L'isolamento è imposto dal database: `analytics_svc` non legge né scrive `identity`, `ingestion` né `activities`, e gli altri ruoli non toccano `analytics` (errore `42501`, provato per tutte le coppie in `SchemaIsolationTests`). Le migrazioni della feature sono esattamente due (`activities` e `analytics`), ciascuna approvata dall'utente prima di essere scritta, e un test lo verifica.
+
+### Schema `training_plan`
+
+Ruolo `training_plan_svc`, migrazione `InitialTrainingPlanSchema` (sei tabelle, undici indici, tre chiavi esterne; `Down` che elimina le tabelle; approvata dall'utente prima di essere scritta e mai applicata con `dotnet ef database update`: si applica da sola solo in Development con `MigrateUnderLock`, e nei test; EF Core `snake_case`). Dettagli e motivazioni in [ADR 0012](adr/0012-programmazione-e-matching.md) e nel [README di `training-plan`](../src/services/training-plan/README.md). Ogni tabella con dati dell'utente ha `user_id` obbligatorio e ogni query passa da `ForUser`: l'isolamento tra utenti è una convenzione del codice, provata da test su ogni endpoint, non un filtro globale del modello. Il «giorno» è il giorno UTC. Nessun dato dell'atleta oltre a ciò che inserisce o a ciò che arriva negli eventi (nessuno stream).
+
+| Tabella | Contenuto |
+|---|---|
+| `workout_templates` | Template: `user_id`, `name`, `sport` (`run`, `ride`, `swim`, `multisport`, con CHECK), `description`, `document` (albero degli step, JSONB come testo), `schema_version`, `version` (concorrenza), `created_at`, `updated_at`. Indici `(user_id, sport)` e `(user_id, updated_at)` |
+| `plans` | Piani: `user_id`, `name`, `sport` (CHECK come sopra), `goal_name`, `goal_date`, `start_date` (derivate dal documento), `document` (macrociclo, mesocicli, microcicli), `schema_version`, `version`, date. Indice `(user_id)` |
+| `calendar_entries` | Voci (snapshot del template): `user_id`, `day` (UTC), `sport`, `title`, `document`, `schema_version`, `plan_id` (chiave estera → `plans`, `ON DELETE SET NULL`) e `phase` se generata da un piano, `edited_by_user`, `version`, date. Indici `(user_id, day)` e `(plan_id)` |
+| `activity_facts` | Fatti sulle attività: `user_id`, `source`, `external_id`, `activity_id` (id in `activities`), `sport` (`run`, `ride`, `swim`, `other`), `start_time`, `day`, `moving_seconds`, `elapsed_seconds`, `distance_meters`, `last_event_at` (ultimo `OccurredAt` applicato), `deleted_at` (lapide). Univoco `(user_id, source, external_id)`; indici `(user_id, day, sport)` e `(activity_id)` |
+| `matches` | Esiti del matching: `user_id`, `calendar_entry_id` (→ `calendar_entries`, cascata), `activity_fact_id` (→ `activity_facts`, cascata), `state` (`automatic`, `manual`, `dissolved`, con CHECK), `dissolved_reason` (testo libero, senza CHECK), `score`, date. Univoci parziali sugli abbinamenti attivi (`state IN ('automatic', 'manual')`): al più uno per voce e al più uno per attività; univoco `(calendar_entry_id, activity_fact_id)` anche per i `dissolved` |
+| `inbox` | `(consumer, message_id)` per `training-plan-activity-stored`, `-updated`, `-deleted`; senza pulizia |
+
+I documenti hanno un'integrità interna garantita dal codice (`WorkoutValidator`, `PlanValidator`) e non dal database; ognuno porta `schema_version` (oggi 1). L'isolamento tra servizi è imposto dal database: `training_plan_svc` non legge né scrive gli altri schemi e gli altri ruoli non toccano `training_plan` (errore `42501`, provato in `SchemaIsolationTests.Ac022_TrainingPlanRoleIsIsolated_InBothDirections`); l'inventario delle migrazioni dei servizi comprende `InitialTrainingPlanSchema`. Limiti: i fatti con lapide e le righe `dissolved` non vengono mai ripuliti, e un documento salvato che non si legge più fa rispondere 500 alle letture che lo includono.
 
 ## Serie temporali
 

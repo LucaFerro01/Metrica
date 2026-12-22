@@ -866,7 +866,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T26: Documentazione, ADR 0012 e coverage
 
-**Status:** pending
+**Status:** completed
 **Covers:** REQ-047
 **Depends on:** T19, T25
 **Tier:** standard — redazione tecnica con verifica sui fatti implementati

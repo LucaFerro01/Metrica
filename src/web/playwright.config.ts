@@ -17,7 +17,7 @@ export default defineConfig({
   reporter: [['list']],
   // I test girano sulla build di produzione (vite preview), non sul dev server: questo compila a freddo i moduli al primo
   // accesso (grafici e sezioni lazy) e, con molti worker in parallelo, faceva scadere asserzioni di test altrimenti corretti.
-  // Un tentativo in più (retries: 1) resta come rete di sicurezza.
+  // Un tentativo in piÃ¹ (retries: 1) resta come rete di sicurezza.
   expect: { timeout: 10_000 },
   use: {
     baseURL: BASE_URL,

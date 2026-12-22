@@ -43,10 +43,11 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
 | [0009](adr/0009-autenticazione-identity-openiddict.md) | Autenticazione con `identity` (ASP.NET Core Identity + OpenIddict) e sessione BFF nel gateway | Accettata (2026-11-30) |
 | [0010](adr/0010-sincronizzazione-strava.md) | Sincronizzazione Strava: webhook, recupero storico, stream e segmenti (connettore in `ingestion`, token da `identity` sul canale interno, upsert e purga per fonte in `activities`) | Accettata (2026-12-05) |
 | [0011](adr/0011-analisi-e-metriche.md) | Analisi e metriche: eventi di `activities` con outbox, servizio `analytics` con copia compatta dello stream, formule pure e versionate (zone, TSS, CTL/ATL/TSB, record, VO2max, FTP, TDEE), ricalcolo in background | Accettata (2026-12-11) |
+| [0012](adr/0012-programmazione-e-matching.md) | Programmazione e matching: servizio `training-plan` (template e allenamenti a step, calendario come snapshot, piani periodizzati con bozza generata, abbinamento automatico e manuale con aderenza, Dashboard, esportazione FIT e ICS), soglie e TSS letti da `analytics` con il token dell'utente, nessun evento pubblicato | Accettata (2026-12-21) |
 
 ## Decisioni aperte
 
-- **Micro-frontend:** si parte con un'unica app modulare; la scelta va rivalutata quando la UI cresce (ADR 0007). Oggi ci sono due feature dei dati (`activities` e `analytics`, più `auth`) e `analytics` si compone con il dettaglio attività solo tramite una prop passata da `app`, quindi la scissione è stata messa alla prova solo in parte.
+- **Micro-frontend:** si parte con un'unica app modulare; la scelta va rivalutata quando la UI cresce (ADR 0007). Oggi ci sono tre feature dei dati (`activities`, `analytics` e `training-plan`, più `auth`) e `analytics` e `training-plan` si compongono tra loro e con il dettaglio attività solo tramite prop passate da `app` (curva di forma nella Dashboard, sezione abbinamento nel dettaglio), quindi la scissione è stata messa alla prova solo in parte.
 - **Mappe:** MapLibre per le mappe. Da decidere dopo un prototipo (la libreria dei grafici è decisa: vedi *Chiusa dalla feature `analytics`*).
 - **Modello multi-utente:** solo atleti singoli all'inizio (`identity` non ha ruoli); chi pianifica può essere un allenatore oppure l'atleta stesso (vedi [04-frontend.md](04-frontend.md)): il ruolo allenatore cambia i confini di `identity` e `training-plan`.
 - **Guscio nativo e store:** Capacitor dopo lo scheletro (T21); per l'iPhone servono l'account Apple Developer e una compilazione su macchine macOS nel cloud; da decidere insieme alla pipeline (ADR 0008).
@@ -120,3 +121,19 @@ Limiti e scelte rimandate, veri nel codice al 2026-12-05 (dettagli in [ADR 0010]
 - **Cancellazione per fonte** che visita tutti i chunk della hypertable degli stream; `strava_activity_state` non si riallinea se `activities` scarta un evento pubblicato.
 - **Access token Strava in chiaro sul canale interno** (emendamento a REQ-012 di `identity`); `UserDeleted` e deduplicazione tra fonti non esistono.
 - **Identificativi di atleta e attività** nei percorsi degli span HTTP in uscita; `Microsoft.AspNetCore.Hosting.Diagnostics` a `None` in tutti i servizi; limite di frequenza del webhook per indirizzo (globale dietro un tunnel).
+
+### Chiusa dalla feature `training-plan` (2026-12-21)
+
+- **Programmazione e matching:** servizio `training-plan`, calendario come snapshot, piani periodizzati, abbinamento automatico e manuale con aderenza, Dashboard, esportazione FIT e ICS ([ADR 0012](adr/0012-programmazione-e-matching.md)). Il calendario è costruito in casa, senza libreria di calendario né di trascinamento (DEC-006).
+
+### Emerse da `training-plan` (aperte)
+
+Limiti e scelte rimandate, veri nel codice al 2026-12-21 (dettagli in [ADR 0012](adr/0012-programmazione-e-matching.md), nel README di `training-plan` e in `agents/pflow/features/training-plan/coverage.md`):
+
+- **Prova del file FIT su un dispositivo reale non eseguita** (azione dell'utente): il comportamento dei dispositivi sulle ripetizioni annidate, sui limiti di testo (nome 15 byte, note 49 byte) e sul tetto di 250 step per file (limite del servizio) non è verificato; `target_type=open` sugli step di ripetizione è stato aggiunto dopo una revisione.
+- **Giorno UTC**, **multisport pianificato ma mai abbinato**, **avvisi di piano come convenzioni**, **nessun ruolo allenatore**, **nessuna cancellazione dell'account** (`UserDeleted` non esiste).
+- **Decisioni dell'utente pendenti:** orizzonte di 90 giorni dei «prossimi allenamenti» della Dashboard; eventuale campo `plannedUntilToday`; degradazione per riga di una voce o di un template con documento illeggibile (oggi lista, calendario, Dashboard ed esportazione ICS rispondono 500 `stored-document-invalid`).
+- **Soglie correnti, non storiche:** carico pianificato e target esportati usano le soglie del momento della lettura o dell'esportazione.
+- **Nessuna retention** dei fatti con lapide, delle righe `dissolved` e dell'`inbox` di `training-plan`.
+- **Sessioni BFF già aperte:** non hanno lo scope `training-plan`, serve un nuovo accesso.
+- **Web:** vista e ancora del calendario non sono nell'URL (servirebbe `validateSearch` nel router di `app`); il fake API dei test non simula il ricalcolo degli abbinamenti automatici dopo il cambio di durata.
