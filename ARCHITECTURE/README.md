@@ -132,7 +132,7 @@ Limiti e scelte rimandate, veri nel codice al 2026-12-21 (dettagli in [ADR 0012]
 
 - **Prova del file FIT su un dispositivo reale non eseguita** (azione dell'utente): il comportamento dei dispositivi sulle ripetizioni annidate, sui limiti di testo (nome 15 byte, note 49 byte) e sul tetto di 250 step per file (limite del servizio) non è verificato; `target_type=open` sugli step di ripetizione è stato aggiunto dopo una revisione.
 - **Giorno UTC**, **multisport pianificato ma mai abbinato**, **avvisi di piano come convenzioni**, **nessun ruolo allenatore**, **nessuna cancellazione dell'account** (`UserDeleted` non esiste).
-- **Decisioni dell'utente pendenti:** orizzonte di 90 giorni dei «prossimi allenamenti» della Dashboard; eventuale campo `plannedUntilToday`; degradazione per riga di una voce o di un template con documento illeggibile (oggi lista, calendario, Dashboard ed esportazione ICS rispondono 500 `stored-document-invalid`).
+- **Decisioni dell'utente (2026-12-22) su `training-plan`:** orizzonte di 90 giorni dei «prossimi allenamenti» tenuto e documentato (DEC-021); campo `plannedUntilToday` non aggiunto; degradazione per riga di un documento illeggibile rinviata (oggi lista, calendario, Dashboard ed esportazione ICS rispondono 500 `stored-document-invalid`); i file di problemi `MatchApiProblems.cs` e `FitExportProblems.cs` restano separati da `ApiProblems.cs` (ISO-8859).
 - **Soglie correnti, non storiche:** carico pianificato e target esportati usano le soglie del momento della lettura o dell'esportazione.
 - **Nessuna retention** dei fatti con lapide, delle righe `dissolved` e dell'`inbox` di `training-plan`.
 - **Sessioni BFF già aperte:** non hanno lo scope `training-plan`, serve un nuovo accesso.

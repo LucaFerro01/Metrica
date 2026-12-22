@@ -891,7 +891,7 @@ Registrate in `decisions.md` (`DEC-001…022`). Citate dai task che ne dipendono
 
 ### T27: Verifica finale
 
-**Status:** pending
+**Status:** completed
 **Covers:** tutti i REQ e AC
 **Depends on:** T26
 **Tier:** standard — esecuzione delle verifiche complete e confronto con i requisiti

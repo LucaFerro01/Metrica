@@ -9,7 +9,7 @@ updated_at: 2026-12-22
 
 Ogni `REQ-*` e `AC-*` di `requirements.md` con l'implementazione e i test che lo coprono. I nomi sono quelli presenti nel repository (classi di test, non rieseguite per questa tabella). **Come leggere gli esiti:**
 
-- **coperto**: implementato e verificato dai test indicati (esito verde registrato in `context.md` alla chiusura del task).
+- **coperto**: implementato e verificato dai test indicati (per le pagine web, i test e2e usano API simulate con `page.route`: nessun servizio reale; il contratto web↔API è protetto solo dai tipi generati in `training-plan.d.ts` e dal fake `fakeTrainingPlanApi`; la prova con browser, gateway e servizio reali spetta all'utente) (esito verde registrato in `context.md` alla chiusura del task).
 - **parziale**: implementato, ma con una parte non provata o con un limite dichiarato in *Non provato / non fatto*.
 - **non fatto**: non realizzato o non provato nel modo richiesto.
 
@@ -56,7 +56,7 @@ Ultimi totali registrati in `context.md` (non rieseguiti): test host 870/870, te
 | REQ-033 pagina Libreria | web `library/*`, route `/libreria` | Vitest `LibraryPage.test.tsx`, `StepEditor.test.tsx`; e2e `library.spec.ts` | coperto |
 | REQ-034 pagina Calendario | web `calendar/*`, route `/calendario` | Vitest `CalendarPage.test.tsx` (anche «totali per giorno nella tabella equivalente (REQ-034)»); e2e `calendar.spec.ts` | parziale: vista e ancora del calendario non sono nell'URL |
 | REQ-035 pagina Piani | web `plans/*`, route `/piani` | Vitest `PlansPage.test.tsx`, `PlanEditor.test.tsx`, `ComparisonPanel.test.tsx`; e2e `plans.spec.ts` | coperto |
-| REQ-036 Dashboard | host `DashboardEndpoints.cs`, `DashboardService.cs`; web `dashboard/*`, route `/dashboard` | test host `DashboardTests`; Vitest `DashboardPage.test.tsx`; e2e `dashboard.spec.ts` | coperto (orizzonte `upcoming` di 90 giorni: questione aperta) |
+| REQ-036 Dashboard | host `DashboardEndpoints.cs`, `DashboardService.cs`; web `dashboard/*`, route `/dashboard` | test host `DashboardTests`; Vitest `DashboardPage.test.tsx`; e2e `dashboard.spec.ts` | coperto (orizzonte `upcoming` di 90 giorni: scelta documentata, DEC-021) |
 | REQ-037 dettaglio attività | host `MatchEndpoints.cs` (`/activities/{id}/match`); web sezione «Allenamento abbinato» | Vitest `ActivityMatch.test.tsx`; e2e `dashboard.spec.ts` (AC-027) | coperto |
 | REQ-038 accessibilità, stati, i18n, responsive | web (tabelle alternative, tastiera, it/en) | Vitest per pagina, `i18nKeys.test.ts`; e2e a 375 e 1280 px, `journey.spec.ts` | **parziale**: vedi *Non provato / non fatto* |
 | REQ-039 isolamento per utente, 404 identico | host `UserScope.cs`, filtri su `user_id` in ogni query | test host `IsolationTests`, `UserIsolationTests`; IT `Ac022_AnotherUser_SeesNothingOf...` | coperto |
@@ -65,7 +65,7 @@ Ultimi totali registrati in `context.md` (non rieseguiti): test host 870/870, te
 | REQ-042 limiti (500, 200, 50, 104, 5000) | Core `WorkoutLimits.cs`, `PlanLimits.cs`; host `ApiProblems.cs` | test host `LimitsTests`, `TemplateEndpointsTests` (limite 500), `CalendarEndpointsTests` (limite 5000) | coperto |
 | REQ-043 concorrenza ottimistica, 409 | host `ApiETag.cs` | test host `ConcurrencyTests`, `VersionTests`, `TemplateEndpointsTests` (`ConcurrentPuts_WithTheSameETag_ExactlyOneSucceeds_TheOtherIs409`) | coperto |
 | REQ-044 prestazioni | host `CalendarRangeQuery.cs`, `PlanService.cs` | test host `PerformanceTests` (`AMonthWith100Entries_IsReadInUnder300Ms_AtTheP95`, `APlanOf52Weeks_IsReadInUnder300Ms_AtTheP95`) | coperto (campione di 10 misure, vedi sotto) |
-| REQ-045 solo dati sintetici | tutti i test | revisione dei dati di test in T18, T19, T24 | coperto |
+| REQ-045 solo dati sintetici | tutti i test | revisione manuale dei dati di test in T18, T19, T20–T25 (nessun test automatico) e grep mirato in T27 | coperto |
 | REQ-046 schema, ruolo, migrazioni approvate | `TrainingPlanDbContext.cs`, migrazione `InitialTrainingPlanSchema` | test host `SchemaTests`, `ModelTests`; IT `SchemaIsolationTests` (`Ac022_TrainingPlanRoleIsIsolated_InBothDirections`, inventario delle migrazioni) | coperto |
 | REQ-047 documentazione | ADR 0012, `ARCHITECTURE/00...08`, README dei servizi, `README.md`, `docs/getting-started.md`, questo file | controllo dei link relativi a mano (T26); nessun test automatico | coperto |
 
@@ -119,12 +119,22 @@ Ultimi totali registrati in `context.md` (non rieseguiti): test host 870/870, te
 - **Stabilità dei test e2e**: l'instabilità vista in T25 (server di sviluppo con compilazione a freddo dei moduli lazy) è risolta eseguendo i test sulla build di produzione (tre esecuzioni verdi, 269/269, `retries: 1`). Resta non spiegata un'instabilità isolata in IntegrationTests registrata in T19 (105/106, poi 106/106 senza modifiche).
 - **Eseguire i test**: questo file non rilancia nulla; i totali sopra sono quelli di `context.md`.
 
-## Questioni APERTE
+## Questioni chiuse
 
-In attesa di una decisione dell'utente; documentate come sono nel codice.
+Decise dall'utente il 2026-12-22.
 
-1. **Orizzonte `upcoming` della Dashboard di 90 giorni** (`DashboardService.UpcomingHorizonDays`): il codice lo applica, ma il testo di DEC-021 non lo dice. È descritto così com'è in ADR 0012; da decidere se tenerlo, renderlo configurabile o toglierlo.
-2. **Campo facoltativo `plannedUntilToday`** nella risposta della Dashboard: non aggiunto, da decidere.
-3. **Degradazione per riga** quando il documento di una voce è corrotto: oggi lista e Dashboard rispondono 500 (`stored-document-invalid`) invece di segnalare la sola voce. Proposta: rimandare.
-4. **File di problemi separati** (`MatchApiProblems.cs`, `FitExportProblems.cs`) da unire in `ApiProblems.cs`: non fatto; `ApiProblems.cs` è in codifica ISO-8859 e non è stato toccato.
-5. **Note non bloccanti della revisione di T18**: tetto di chiusura transitiva a 16; test deboli per il limite del corpo e per la gara concorrente; manca il test 415→401 senza autenticazione; cache statica in `FallbackEndpoint`; nessun massimo su `Analytics:TimeoutSeconds` (il validatore controlla solo `> 0`); test di prestazione con soli 10 campioni.
+1. **Orizzonte `upcoming` di 90 giorni** (`DashboardService.UpcomingHorizonDays`): si tiene e si documenta (DEC-021, ADR 0012). Un allenamento oltre 90 giorni non compare tra i prossimi.
+2. **Campo facoltativo `plannedUntilToday`**: non si aggiunge. A inizio settimana il rapporto di carico resta poco leggibile; la nota «non è una percentuale di aderenza» resta.
+3. **Degradazione per riga** di un documento corrotto: rinviata. Lista, calendario, Dashboard ed esportazione ICS continuano a rispondere 500 `stored-document-invalid`; limite noto.
+4. **File di problemi separati** (`MatchApiProblems.cs`, `FitExportProblems.cs`): restano separati da `ApiProblems.cs` (ISO-8859, non toccato).
+5. **Note non bloccanti della revisione di T18**: accettate come limiti noti, senza interventi: tetto di chiusura transitiva a 16; test deboli per il limite del corpo e per la gara concorrente; manca il test 415→401 senza autenticazione; cache statica in `FallbackEndpoint`; nessun massimo su `Analytics:TimeoutSeconds` (il validatore controlla solo `> 0`); test di prestazione con soli 10 campioni.
+
+
+## Note della revisione finale (T27)
+
+- Revisione indipendente dell'intero sviluppo: nessun difetto funzionale o di sicurezza bloccante; i tre bloccanti erano di documentazione e sono corretti.
+- `retries: 1` anche in locale: un test che passa al secondo tentativo risulta verde; nelle tre esecuzioni del 2026-12-21 e nell'esecuzione finale di T27 (269 passati, 19 saltati) non è stato segnalato alcun test instabile.
+- IntegrationTests: l'instabilità isolata di T19 resta non spiegata; in T27 la suite è 106/106. Prima del merge conviene rilanciarla più volte.
+- Non c'è un test mirato su «voce spostata a mano e piano riapplicato» (`PlanService.cs`, slot del giorno originale): REQ-019 e AC-012 sono coperti senza questo caso.
+- Commenti nel codice con numeri di requisito sbagliati: `UserScope.cs` cita REQ-043 per l'isolamento (è REQ-039); `PrivacyTests.cs` cita REQ-034 per la privacy dei log (è REQ-041). Non corretti (solo commenti).
+- Nessun vincolo composito tra `matches.user_id` e gli utenti di voce e fatto: l'isolamento dipende dal codice (`ForUser`), come difesa in profondità basta.

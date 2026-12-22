@@ -37,7 +37,7 @@ Un nuovo servizio `training-plan` conserva template di allenamento, allenamenti 
 | 018 | Feature web `training-plan` con solo `index.ts` pubblico, composta in `app` e caricata in lazy; client generato (`gen:api:training-plan`); otto voci di navigazione |
 | 019 | Un piano può avere sport principale `multisport`; è ancorato a date relative alla gara (`goal_date`) o a una data di inizio (`start_date`) |
 | 020 | Abbinamento manuale: stesso sport (mai multisport), attività entro ±3 giorni UTC; correzioni con la versione della voce; la coppia sostituita passa a `dissolved` |
-| 021 | `GET /dashboard` con la settimana UTC corrente, carichi, aderenza, prossimi cinque allenamenti e piano attivo (regola deterministica); orizzonte di `upcoming` di 90 giorni (**da confermare**, vedi sotto) |
+| 021 | `GET /dashboard` con la settimana UTC corrente, carichi, aderenza, prossimi cinque allenamenti e piano attivo (regola deterministica); orizzonte di `upcoming` di 90 giorni (confermato dall'utente il 2026-12-22, vedi sotto) |
 | 022 | `ChartFigure` e `TableDisclosure` passano in `shared/ui`; `analytics` esporta `FitnessCurveSection`, che `app` inietta nella Dashboard (nessun import tra feature) |
 | 023 | Forma del documento del piano: `StartWeek`, `TaperDays`, `TaperReductionPercent`, durate di fase come convenzione, ancoraggio all'ultimo giorno del piano |
 | 024 | Alla rimozione dell'attività l'abbinamento è **eliminato**, non sciolto: `dissolved` resta riservato ai rifiuti e alle sostituzioni |
@@ -123,7 +123,7 @@ Un nuovo servizio `training-plan` conserva template di allenamento, allenamenti 
 
 **Conseguenze.** Il rapporto di carico è «svolto fino a oggi su pianificato dell'intera settimana»: a inizio settimana è basso per costruzione e **non** va presentato come percentuale di aderenza (il web lo dice). La settimana corrente mescola giorni svolti e giorni pianificati. Al più 3 chiamate ad `analytics` in parallelo e 3 query SQL a prescindere dal numero di voci. Un piano illeggibile è saltato (un solo piano illeggibile dà `activePlan: null`); una voce illeggibile dà invece 500 (vedi limiti).
 
-**Orizzonte di 90 giorni (punto aperto).** Il campo `upcoming` guarda al massimo 90 giorni in avanti (`DashboardService.UpcomingHorizonDays`): questo numero **non era in DEC-021** ed è stato introdotto in T29. È documentato qui com'è; **l'utente non ha ancora deciso** se tenerlo così, precisarlo in DEC-021 con un altro valore o toglierlo.
+**Orizzonte di 90 giorni (confermato).** Il campo `upcoming` guarda al massimo 90 giorni in avanti (`DashboardService.UpcomingHorizonDays`): questo numero **non era in DEC-021** ed è stato introdotto in T29. È documentato qui com'è; l'utente il 2026-12-22 ha deciso di **tenerlo e documentarlo** (DEC-021); non è configurabile.
 
 **Alternative scartate.** Composizione nel web con più chiamate (richieste e logica duplicate); piano «attivo» scelto dall'utente (stato in più non richiesto).
 
@@ -151,8 +151,8 @@ Un nuovo servizio `training-plan` conserva template di allenamento, allenamenti 
 - **Nessun ruolo allenatore** (un solo atleta per piano) e **nessuna cancellazione dell'account**: `UserDeleted` non esiste, quindi template, voci, piani e abbinamenti restano (come in `analytics`).
 - **FIT non provato su dispositivo** (vedi DEC-016).
 - **Soglie correnti, non storiche.** Il carico pianificato e i target esportati usano le soglie di oggi.
-- **Documento illeggibile.** Una voce, un template o un piano il cui documento salvato non si legge fa rispondere 500 `stored-document-invalid` all'intera lettura (elenco del calendario, dashboard, esportazione ICS); l'elenco dei template legge fino a 500 documenti completi. È **aperta** (decisione dell'utente pendente) la degradazione per riga; una proposta di rinvio è in `coverage.md`.
-- **Orizzonte `upcoming` di 90 giorni** e campo opzionale `plannedUntilToday` (carico pianificato fino a oggi, per dare un rapporto di carico confrontabile a inizio settimana): **aperti**, non ancora decisi dall'utente.
+- **Documento illeggibile.** Una voce, un template o un piano il cui documento salvato non si legge fa rispondere 500 `stored-document-invalid` all'intera lettura (elenco del calendario, dashboard, esportazione ICS); l'elenco dei template legge fino a 500 documenti completi. Decisione dell'utente (2026-12-22): **si rinvia**, resta il 500 come limite noto; la degradazione per riga non è realizzata.
+- **Orizzonte `upcoming` di 90 giorni** (decisione dell'utente 2026-12-22: **si tiene e si documenta**, vedi DEC-021): i prossimi allenamenti della Dashboard (massimo 5) guardano solo i 90 giorni successivi a oggi. Il campo opzionale `plannedUntilToday` (carico pianificato fino a oggi) **non** è aggiunto, per decisione dell'utente (2026-12-22).
 - **Nessuna retention** dei fatti con lapide, delle righe `dissolved` e dell'`inbox`.
 - Le gare tra eventi e scritture sono evitate dall'ordine dei lock di `TrainingPlanLocks.cs`; i test di gara (`MatchingRaceTests`, `MatchLifecycleTests`) coprono alcune finestre sovrapposte ma non tutte le combinazioni (vedi `coverage.md`).
 

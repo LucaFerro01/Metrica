@@ -102,8 +102,8 @@ Le migrazioni si applicano da sole **solo in `Development`** (`MigrateUnderLock`
 - **Nessun ruolo allenatore**; **nessuna cancellazione dell'account** (`UserDeleted` non esiste): template, voci, piani e abbinamenti restano.
 - **FIT non provato su dispositivo reale**; il comportamento dei dispositivi sulle ripetizioni annidate, sui limiti di testo e di step non è verificato.
 - **Soglie correnti, non storiche** per il carico pianificato e per i target esportati.
-- **Un documento illeggibile** fa rispondere 500 all'intera lettura che lo include (elenco del calendario, Dashboard, esportazione ICS, elenco dei template): la degradazione per riga è una decisione aperta dell'utente (vedi `coverage.md`).
-- **Orizzonte di 90 giorni** dei prossimi allenamenti della Dashboard: valore introdotto in T29, non ancora confermato dall'utente.
+- **Un documento illeggibile** fa rispondere 500 all'intera lettura che lo include (elenco del calendario, Dashboard, esportazione ICS, elenco dei template): la degradazione per riga è rinviata per decisione dell'utente (limite noto, vedi `coverage.md`).
+- **Orizzonte di 90 giorni** dei prossimi allenamenti della Dashboard: valore introdotto in T29 e confermato dall'utente il 2026-12-22 (DEC-021).
 - **Nessuna retention** dei fatti con lapide, delle righe `dissolved` e dell'`inbox`.
 - `HEAD` e `OPTIONS` non sono gestiti sugli endpoint di esportazione.
 - Le sessioni aperte prima dell'aggiunta dello scope `training-plan` devono rifare l'accesso.
