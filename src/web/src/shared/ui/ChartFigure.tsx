@@ -43,14 +43,14 @@ export function ChartFigure({ label, description, legend, children }: ChartFigur
   return (
     <figure className="m-0 flex min-w-0 flex-col gap-3">
       <div role="img" aria-label={label} aria-describedby={descriptionId} className="h-72 w-full min-w-0 sm:h-80">
-        <Suspense fallback={<LoadingStatus label={t('analytics.chart.loading')} />}>{children}</Suspense>
+        <Suspense fallback={<LoadingStatus label={t('common.chart.loading')} />}>{children}</Suspense>
       </div>
       <span id={descriptionId} className="sr-only">
         {description}
       </span>
       {legend && legend.length > 0 ? (
         <figcaption>
-          <ul aria-label={t('analytics.chart.legend')} className="flex min-w-0 flex-wrap gap-x-5 gap-y-1 text-sm">
+          <ul aria-label={t('common.chart.legend')} className="flex min-w-0 flex-wrap gap-x-5 gap-y-1 text-sm">
             {legend.map((item) => (
               <li key={item.label} className="flex items-center gap-2">
                 <Swatch item={item} />

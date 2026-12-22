@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Servizio training-plan: host web. Per ora solo scheletro (autenticazione, health, errori, OpenAPI); persistenza, messaggistica e
+       API di dominio arrivano nei task successivi. Nessun log di contenuto del piano (dati sulla salute). -->
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="EFCore.NamingConventions" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <!-- Codificatore dei FIT workout (T17); solo nell'host: il Core resta puro (CoreDependencyTests). -->
+    <PackageReference Include="Garmin.FIT.Sdk" />
+    <!-- Solo strumenti di progettazione (dotnet ef): non deve propagarsi ai progetti che referenziano il servizio. -->
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Metrica.TrainingPlan.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Metrica.TrainingPlan.Core\Metrica.TrainingPlan.Core.csproj" />
+    <ProjectReference Include="..\..\..\..\shared\contracts\Metrica.Contracts\Metrica.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\..\shared\ServiceDefaults\Metrica.ServiceDefaults\Metrica.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\..\..\shared\Messaging\Metrica.Messaging\Metrica.Messaging.csproj" />
+  </ItemGroup>
+
+</Project>

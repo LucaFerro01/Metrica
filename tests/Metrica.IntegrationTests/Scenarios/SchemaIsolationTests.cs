@@ -164,6 +164,47 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
     }
 
     /// <summary>
+    /// training-plan T19, AC-022 (REQ-046): <c>training_plan_svc</c> non legge ne' scrive negli schemi <c>identity</c>, <c>ingestion</c>,
+    /// <c>activities</c> e <c>analytics</c> (tabelle vere, cronologia delle migrazioni compresa) e gli altri quattro ruoli non toccano lo schema
+    /// <c>training_plan</c> (nemmeno creandovi tabelle); <c>training_plan_svc</c> opera invece sul proprio schema (controllo positivo con le stesse
+    /// istruzioni). Il servizio vero ha migrato il proprio schema: le sei tabelle ci sono davvero e la matrice le prova tutte.
+    /// </summary>
+    [Fact]
+    [Trait("Category", TrainingPlanSupport.Category)]
+    public async Task Ac022_TrainingPlanRoleIsIsolated_InBothDirections()
+    {
+        await using var system = await EndToEndSystem.StartAsync(db, nats, TrainingPlanSupport.Options);
+        await DropProbeTablesAsync(system);
+
+        string[] others = ["identity", "ingestion", "activities", "analytics"];
+        var tables = new Dictionary<string, IReadOnlyList<string>>();
+        foreach (var service in others.Append("training_plan"))
+        {
+            tables[service] = await TablesOfAsync(system, service);
+        }
+
+        Assert.All(others, service => Assert.NotEmpty(tables[service]));   // gli schemi veri hanno tabelle: la matrice non prova il vuoto
+        Assert.Superset(
+            new HashSet<string>(["workout_templates", "plans", "calendar_entries", "activity_facts", "matches", "inbox", "__EFMigrationsHistory"]),
+            tables["training_plan"].ToHashSet());   // training-plan e' partito e ha migrato: anche il suo schema ha le tabelle vere
+
+        // Positivo: sul proprio schema training_plan_svc legge e scrive (e toglie la tabella di prova).
+        await AssertAllowedAsync("training_plan", "training_plan", tables["training_plan"]);
+
+        // Negativo: training_plan_svc, su ogni tabella degli altri schemi (e per crearvene una), e gli altri ruoli su training_plan.
+        foreach (var other in others)
+        {
+            await AssertDeniedOnOneConnectionAsync("training_plan", await StatementsAsync(other, tables[other]));
+            await AssertDeniedOnOneConnectionAsync(other, await StatementsAsync("training_plan", tables["training_plan"]));
+        }
+
+        await AssertDeniedAsync("training_plan", "CREATE SCHEMA it_isolation_escape");
+        await AssertDeniedAsync("training_plan", "SET ROLE activities_svc");
+        await AssertDeniedAsync("training_plan", "SET ROLE analytics_svc");
+        await AssertDeniedAsync("activities", "SET ROLE training_plan_svc");
+    }
+
+    /// <summary>
     /// strava-sync T15, AC-016: le migrazioni della feature sono esattamente le tre approvate, e nessun'altra: i file nel repository e la
     /// cronologia applicata dai servizi veri nel database coincidono con l'elenco (le iniziali piu' le tre). Con la feature analytics
     /// l'elenco di <c>activities</c> comprende anche <c>AddOutboxAndRepublishState</c> (outbox, stato di ripubblicazione e orologio degli eventi).
@@ -185,6 +226,8 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
             ["ingestion"] = ["20261113123204_InitialIngestionSchema", "20261202153614_AddStravaSyncSchema"],
             // analytics (T07, integrata in T16): una sola migrazione approvata, applicata dal servizio vero.
             ["analytics"] = ["20261209112345_InitialAnalyticsSchema"],
+            // training-plan (T10, integrata in T19): una sola migrazione approvata, applicata dal servizio vero nello schema training_plan.
+            ["training_plan"] = ["20261214150158_InitialTrainingPlanSchema"],
         };
         var expectedFiles = expected;
 
@@ -192,8 +235,10 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
         var root = RepositoryRoot();
         foreach (var (service, ids) in expectedFiles)
         {
-            var project = $"Metrica.{char.ToUpperInvariant(service[0])}{service[1..]}";
-            var folder = Path.Combine(root, "src", "services", service, "src", project, "Migrations");
+            // Schema e ruolo usano il trattino basso (training_plan), la cartella e il progetto il nome del servizio (training-plan, Metrica.TrainingPlan).
+            var words = service.Split('_').Select(w => char.ToUpperInvariant(w[0]) + w[1..]);
+            var project = "Metrica." + string.Concat(words);
+            var folder = Path.Combine(root, "src", "services", service.Replace('_', '-'), "src", project, "Migrations");
             Assert.True(Directory.Exists(folder), $"cartella delle migrazioni non trovata: {folder}");
             var found = Directory.GetFiles(folder, "*.cs")
                 .Select(f => Path.GetFileNameWithoutExtension(f))
@@ -204,7 +249,7 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
         }
 
         // Database: la cronologia applicata dai servizi, per schema, e' la stessa (nessuna migrazione applicata in piu', nessuna in meno).
-        await using var system = await EndToEndSystem.StartAsync(db, nats, StravaSyncSupport.Options with { Analytics = true });
+        await using var system = await EndToEndSystem.StartAsync(db, nats, StravaSyncSupport.Options with { Analytics = true, TrainingPlan = true });
         foreach (var (service, ids) in expected)
         {
             var applied = new List<string>();
@@ -252,6 +297,7 @@ public sealed class SchemaIsolationTests(TimescaleFixture db, NatsFixture nats)
         await system.Db.ExecuteAsync("DROP TABLE IF EXISTS ingestion.it_isolation_probe");
         await system.Db.ExecuteAsync("DROP TABLE IF EXISTS activities.it_isolation_probe");
         await system.Db.ExecuteAsync("DROP TABLE IF EXISTS analytics.it_isolation_probe");
+        await system.Db.ExecuteAsync("DROP TABLE IF EXISTS training_plan.it_isolation_probe");
     }
 
     private async Task AssertAllowedAsync(string role, string schema, IReadOnlyList<string> tables)

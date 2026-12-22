@@ -65,6 +65,10 @@ flowchart LR
 - Un aumento di `AlgorithmInfo.Version` crea all'avvio (e ogni ora) un lavoro per ogni utente con risultati di una versione precedente: lo stesso meccanismo.
 - Le attività salvate prima della feature arrivano ad `analytics` con la ripubblicazione dello storico di `activities` (`Republish:Enabled=true`, vedi [`docs/getting-started.md`](../docs/getting-started.md)).
 
+## Uso da parte di `training-plan`
+
+`training-plan` ([ADR 0012](adr/0012-programmazione-e-matching.md)) non ricalcola nulla: legge soglie e zone da `GET /profile` e `GET /zones`, il TSS svolto di più attività da `GET /activities/load?ids=` (da 1 a 100 id; TSS e metodo identici a `/activities/{id}/metrics`) e i riepiloghi settimanali da `GET /summaries`, con il token dell'utente. Il TSS **pianificato** di uno step costante si calcola con funzioni pure aggiunte a `Metrica.Analytics.Formulas` (stessi metodi ed esponenti del TSS da serie temporali, test di parità in `PlannedLoadTests`; `AlgorithmInfo.Version` e il golden non cambiano), così pianificato e svolto sono confrontabili; il carico di un allenamento a sola FC usa il TRIMP di Banister come in `HeartRateLoad`. Soglie e zone sono quelle **di oggi**, non quelle di una data passata. Le letture di `analytics` rifiutano un `to` nel futuro: per i giorni futuri `training-plan` mostra solo il pianificato.
+
 ## Principi
 
 1. **Funzioni pure** per le formule: ingressi → uscite, senza accesso a database. Sono nel progetto `Metrica.Analytics.Formulas`, senza alcun riferimento a progetti o pacchetti (lo verifica il compilatore e un test).

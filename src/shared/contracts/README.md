@@ -23,7 +23,7 @@ Implementati: `ActivityImported` (versione 1, con i campi opzionali `SourceUpdat
 | `ActivityStored`, `ActivityUpdated` | activities | **Implementati** (subject `activities.activity.stored` e `activities.activity.updated`; stesso payload `ActivitySnapshot`: id di `activities`, fonte (al massimo 32 caratteri), id esterno, sport, inizio, durate, distanza, dislivello, sintesi, giri, stream a colonne con altitudine, `SourceUpdatedAt`; il tipo sta in `EventEnvelope.Type`, non esiste un record separato; consumati da analytics) |
 | `ActivityRemoved` | activities | **Implementato** (subject `activities.activity.deleted`; payload: id di `activities`, fonte, id esterno; è distinto da `ActivityDeleted` di `ingestion`; uno per attività cancellata, anche per purga; consumato da analytics) |
 | `MetricsUpdated`, `ThresholdsChanged` | analytics | Non esistono (`analytics` non pubblica eventi; previsti dal disegno iniziale, non decisi) |
-| `WorkoutMatched`, `PlanChanged` | training-plan | Previsto |
+| `WorkoutMatched`, `PlanChanged` | training-plan | Non esistono (`training-plan` non pubblica eventi, DEC-008 della feature `training-plan`, [ADR 0012](../../../ARCHITECTURE/adr/0012-programmazione-e-matching.md)); consuma `ActivityStored`, `ActivityUpdated` e `ActivityRemoved` |
 
 ### Identificatori degli eventi di `activities`
 

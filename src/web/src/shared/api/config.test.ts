@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { activitiesBaseUrl, analyticsBaseUrl, DEFAULT_API_BASE, ingestionBaseUrl, normalizeApiBase } from './config';
+import { activitiesBaseUrl, analyticsBaseUrl, DEFAULT_API_BASE, ingestionBaseUrl, normalizeApiBase, trainingPlanBaseUrl } from './config';
 
 describe('normalizeApiBase', () => {
   it('usa /api se la variabile manca o è vuota', () => {
@@ -40,6 +40,11 @@ describe('basi dei client', () => {
   it('analytics aggiunge /analytics (i percorsi OpenAPI sono /profile, /zones, /load, /status…)', () => {
     expect(analyticsBaseUrl('/api')).toBe('/api/analytics');
     expect(analyticsBaseUrl('')).toBe('/analytics');
+  });
+
+  it('training-plan aggiunge /training-plan (i percorsi OpenAPI sono /templates, /calendar, /plans, /dashboard…)', () => {
+    expect(trainingPlanBaseUrl('/api')).toBe('/api/training-plan');
+    expect(trainingPlanBaseUrl('')).toBe('/training-plan');
   });
 });
 

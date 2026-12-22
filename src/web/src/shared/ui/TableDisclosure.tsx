@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@/shared/ui';
+import { Button } from './Button';
 
 /**
  * Pulsante che mostra o nasconde la tabella dei valori (l'alternativa testuale di un grafico). La tabella non è nel DOM finché
@@ -13,7 +13,7 @@ export function TableDisclosure({ children }: { children: ReactNode }) {
   return (
     <div className="min-w-0">
       <Button variant="secondary" aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen((current) => !current)}>
-        {open ? t('analytics.chart.hideTable') : t('analytics.chart.showTable')}
+        {open ? t('common.chart.hideTable') : t('common.chart.showTable')}
       </Button>
       {open ? (
         <div id={panelId} className="mt-3 min-w-0">

@@ -13,9 +13,12 @@ import { LoginPage, parseLoginSearch, parseProfileSearch, ProfilePage, RegisterP
 import { AppShell } from './layout/AppShell';
 import { analisiPageExport, loadAnalytics } from './analyticsLoader';
 import { ActivityMetricsSectionLazy, AnalisiPageFallback } from './lazyAnalytics';
+import { loadDashboardPage } from './dashboardLoader';
+import { ActivityMatchSectionLazy, TrainingPlanPageFallback } from './lazyTrainingPlan';
 import { PublicShell } from './layout/PublicShell';
 import { NotFoundPage } from './NotFoundPage';
 import { RootRouteError, RouteError } from './RouteError';
+import { loadTrainingPlan, trainingPlanPageExports } from './trainingPlanLoader';
 
 // Instradamento a codice, servito dalla radice (nessun basepath: serve anche al guscio nativo, DEC-015).
 //
@@ -98,7 +101,8 @@ const activityDetailRoute = createRoute({
     const { activityId } = activityDetailRoute.useParams();
     const backSearch = activityDetailRoute.useSearch();
     // Zone e carico vengono da `analytics`: la composizione le passa al dettaglio (caricata a richiesta), che non importa dalla loro feature.
-    return <ActivityDetailPage activityId={activityId} backSearch={backSearch} metricsSection={ActivityMetricsSectionLazy} />;
+    // L'abbinamento all'allenamento viene da `training-plan`: stessa composizione, caricata a richiesta.
+    return <ActivityDetailPage activityId={activityId} backSearch={backSearch} metricsSection={ActivityMetricsSectionLazy} matchSection={ActivityMatchSectionLazy} />;
   },
 });
 
@@ -115,6 +119,27 @@ const analisiRoute = createRoute({
   component: lazyRouteComponent(loadAnalytics, analisiPageExport),
   pendingComponent: AnalisiPageFallback,
 });
+
+// Dashboard, Libreria, Calendario e Piani (feature `training-plan`, DEC-018): caricate a richiesta come Analisi; se il chunk non arriva, `RouteError` con «Riprova».
+function trainingPlanRoute<const Path extends string>(path: Path, page: keyof typeof trainingPlanPageExports) {
+  return createRoute({
+    getParentRoute: () => appRoute,
+    path,
+    component: lazyRouteComponent(loadTrainingPlan, trainingPlanPageExports[page]),
+    pendingComponent: TrainingPlanPageFallback,
+  });
+}
+
+// La Dashboard riceve la curva di forma di `analytics` come proprietà (composizione qui, nessun import tra feature, DEC-022).
+const dashboardRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: 'dashboard',
+  component: lazyRouteComponent(loadDashboardPage, 'DashboardPage'),
+  pendingComponent: TrainingPlanPageFallback,
+});
+const libraryRoute = trainingPlanRoute('libreria', 'library');
+const calendarRoute = trainingPlanRoute('calendario', 'calendar');
+const plansRoute = trainingPlanRoute('piani', 'plans');
 
 const profileRoute = createRoute({
   getParentRoute: () => appRoute,
@@ -134,7 +159,19 @@ const notFoundRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   publicRoute.addChildren([loginRoute, registerRoute]),
-  appRoute.addChildren([indexRoute, activitiesRoute, activityDetailRoute, uploadRoute, analisiRoute, profileRoute, notFoundRoute]),
+  appRoute.addChildren([
+    indexRoute,
+    dashboardRoute,
+    libraryRoute,
+    calendarRoute,
+    plansRoute,
+    activitiesRoute,
+    activityDetailRoute,
+    uploadRoute,
+    analisiRoute,
+    profileRoute,
+    notFoundRoute,
+  ]),
 ]);
 
 /** `queryClient` è lo stesso dei provider: la guardia legge e scrive la sessione nella sua cache. */

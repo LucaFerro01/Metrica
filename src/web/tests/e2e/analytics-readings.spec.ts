@@ -214,7 +214,7 @@ test.describe('italiano', () => {
     await region.getByLabel('Dal', { exact: true }).fill(addDays(today, -1829));
     await region.getByRole('button', { name: 'Applica' }).click();
     await expect(region.getByRole('img', { name: /^Curva di forma dal/ })).toBeVisible();
-    expect(loadRanges.at(-1)).toBe(`${addDays(today, -1829)}..${today}`);
+    await expect.poll(() => loadRanges.at(-1)).toBe(`${addDays(today, -1829)}..${today}`);
     const toggle = region.getByRole('button', { name: 'Mostra la tabella dei valori' });
     await toggle.focus();
     await page.keyboard.press('Enter');

@@ -13,18 +13,23 @@ export default defineConfig({
   testDir: 'tests/e2e',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  retries: 1,
   reporter: [['list']],
+  // I test girano sulla build di produzione (vite preview), non sul dev server: questo compila a freddo i moduli al primo
+  // accesso (grafici e sezioni lazy) e, con molti worker in parallelo, faceva scadere asserzioni di test altrimenti corretti.
+  // Un tentativo in più (retries: 1) resta come rete di sicurezza.
+  expect: { timeout: 10_000 },
   use: {
     baseURL: BASE_URL,
     trace: 'retain-on-failure',
   },
-  // Avvia (o riusa) il dev server di Vite sulla porta 5173. Senza `--host`: non si espone sulla rete (DEC-015).
+  // Compila e serve la build di produzione sulla porta 5173. Senza `--host`: non si espone sulla rete (DEC-015).
+  // Se un server e' gia' acceso su 5173 viene riusato (fuori dalla CI): spegnere un eventuale `pnpm dev` prima di lanciare i test.
   webServer: {
-    command: 'pnpm dev',
+    command: 'pnpm build && pnpm preview --port 5173 --strictPort',
     url: BASE_URL,
-    reuseExistingServer: true,
-    timeout: 60_000,
+    reuseExistingServer: !process.env.CI,
+    timeout: 180_000,
   },
   projects: [
     {

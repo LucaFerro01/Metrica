@@ -4,6 +4,7 @@ import {
   createAnalyticsClient,
   createIdentityClient,
   createIngestionClient,
+  createTrainingPlanClient,
   resolveApiBase,
 } from './client';
 import { CSRF_HEADER, CSRF_VALUE, csrfMiddleware } from './csrf';
@@ -117,6 +118,48 @@ describe('client analytics', () => {
     expect(fetchMock.mock.calls.at(-1)?.[0].headers.get('X-Metrica-Csrf')).toBe('1');
     await client.GET('/status', { fetch: fetchMock });
     expect(fetchMock.mock.calls.at(-1)?.[0].headers.has('X-Metrica-Csrf')).toBe(false);
+  });
+});
+
+describe('client training-plan', () => {
+  it('calendario: GET <base>/training-plan/calendar con from e to', async () => {
+    const fetchMock = fakeFetch({ entries: [] });
+    await createTrainingPlanClient(BASE).GET('/calendar', { params: { query: { from: '2026-12-14', to: '2026-12-20' } }, fetch: fetchMock });
+    const url = new URL(lastUrl(fetchMock));
+    expect(url.origin + url.pathname).toBe('http://gateway.test/api/training-plan/calendar');
+    expect(url.searchParams.get('from')).toBe('2026-12-14');
+  });
+
+  it('sostituzione di un template: PUT con If-Match e intestazione anti-CSRF', async () => {
+    const fetchMock = fakeFetch({});
+    const id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+    await createTrainingPlanClient(BASE).PUT('/templates/{id}', {
+      params: { path: { id }, header: { 'If-Match': '"3"' } },
+      body: { name: 'Fondo', sport: 'run', description: null, document: {} },
+      fetch: fetchMock,
+    });
+    const request = fetchMock.mock.calls.at(-1)?.[0];
+    expect(request?.url).toBe(`http://gateway.test/api/training-plan/templates/${id}`);
+    expect(request?.method).toBe('PUT');
+    expect(request?.headers.get('If-Match')).toBe('"3"');
+    expect(request?.headers.get('X-Metrica-Csrf')).toBe('1');
+  });
+
+  it('GET non porta l\'intestazione anti-CSRF', async () => {
+    const fetchMock = fakeFetch({});
+    await createTrainingPlanClient(BASE).GET('/dashboard', { fetch: fetchMock });
+    expect(fetchMock.mock.calls.at(-1)?.[0].headers.has('X-Metrica-Csrf')).toBe(false);
+  });
+
+  it('un 401 segnala la sessione non più valida (REQ-023)', async () => {
+    const unauthorized = vi.fn();
+    const stop = onUnauthorized(unauthorized);
+    try {
+      await createTrainingPlanClient(BASE).GET('/dashboard', { fetch: fakeFetch({}, 401) });
+      expect(unauthorized).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
   });
 });
 

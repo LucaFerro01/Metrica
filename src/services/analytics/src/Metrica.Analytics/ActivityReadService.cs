@@ -93,6 +93,25 @@ internal sealed class ActivityReadService(AnalyticsDbContext db, IRecomputeStatu
     }
 
     /// <summary>
+    /// Carico (TSS e metodo) delle attivita' indicate che appartengono all'utente e ne hanno uno, con una sola query. Le altre (sconosciute,
+    /// di un altro utente, senza risultato o con carico omesso) non compaiono: l'esito e' lo stesso e non rivela nulla. Come in
+    /// <see cref="GetMetricsAsync"/> il valore e' quello salvato (nessun arrotondamento), il metodo e' decodificato con
+    /// <see cref="MethodCodes.Decode"/> e c'e' un solo risultato per attivita'. L'ordine e' quello di <paramref name="activityIds"/>
+    /// (distinti, gia' nell'ordine della prima comparsa).
+    /// </summary>
+    public async Task<IReadOnlyList<ActivityLoadBatchEntry>> GetLoadBatchAsync(Guid userId, IReadOnlyList<Guid> activityIds, CancellationToken ct)
+    {
+        var rows = await (
+            from a in db.Activities.AsNoTracking()
+            join m in db.ActivityMetrics.AsNoTracking() on a.Id equals m.ActivityId
+            where a.UserId == userId && m.UserId == userId && activityIds.Contains(a.ActivityId) && m.Tss != null && m.TssMethod != null
+            select new { a.ActivityId, Tss = m.Tss!.Value, Method = m.TssMethod! }).ToListAsync(ct);
+        var byId = rows.ToDictionary(r => r.ActivityId);
+
+        return [.. activityIds.Where(byId.ContainsKey).Select(id => new ActivityLoadBatchEntry(id, byId[id].Tss, MethodCodes.Decode(byId[id].Method)))];
+    }
+
+    /// <summary>
     /// Record personali: per ogni finestra di ogni sport (run, ride, swim) il migliore tra le righe di <c>best_efforts</c> dell'utente
     /// (potenza piu' alta, tempo piu' basso; a parita' l'attivita' piu' vecchia, poi l'id), con attivita' e giorno di provenienza. Una
     /// finestra senza dati e' presente con <c>insufficient-data</c>.

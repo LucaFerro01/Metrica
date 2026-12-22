@@ -67,7 +67,8 @@ describe('bici con potenza e frequenza cardiaca', () => {
 
     expect(within(section).getByRole('heading', { level: 3, name: 'Tempo nelle zone: Potenza' })).toBeInTheDocument();
     expect(within(section).getByRole('heading', { level: 3, name: 'Tempo nelle zone: Frequenza cardiaca' })).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // Solo questa sezione: il dettaglio ospita anche «Abbinamento», che qui non ha un'API e prima o poi mostra il suo errore.
+    expect(within(section).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('la tabella della potenza ha intestazioni, nomi di zona dalle traduzioni, limiti, tempi e quote', async () => {

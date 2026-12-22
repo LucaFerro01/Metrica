@@ -181,4 +181,14 @@ public sealed class ActivityEventsTests(ITestOutputHelper output)
             new[] { ApiAudiences.Ingestion, ApiAudiences.Activities, ApiAudiences.Identity, ApiAudiences.Analytics }
                 .Distinct().Count());
     }
+
+    [Fact]
+    public void ApiAudiences_TrainingPlan_IsDistinct()
+    {
+        Assert.Equal("metrica-training-plan", ApiAudiences.TrainingPlan);
+        Assert.Equal(
+            5,
+            new[] { ApiAudiences.Ingestion, ApiAudiences.Activities, ApiAudiences.Identity, ApiAudiences.Analytics, ApiAudiences.TrainingPlan }
+                .Distinct().Count());
+    }
 }

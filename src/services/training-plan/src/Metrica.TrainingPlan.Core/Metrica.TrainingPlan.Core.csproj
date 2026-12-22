@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Dominio del piano di allenamento: logica pura, senza infrastruttura (DEC-005). L'unico riferimento e' la libreria delle formule di
+       analytics (carico pianificato); nessun pacchetto. Lo prova un test (Metrica.TrainingPlan.Core.Tests). -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\analytics\src\Metrica.Analytics.Formulas\Metrica.Analytics.Formulas.csproj" />
+  </ItemGroup>
+
+</Project>

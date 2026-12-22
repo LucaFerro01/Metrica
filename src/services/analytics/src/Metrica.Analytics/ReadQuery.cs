@@ -40,6 +40,49 @@ internal static class ReadQuery
         return true;
     }
 
+    /// <summary>Massimo di identificativi di <c>GET /activities/load</c> (doppioni compresi).</summary>
+    public const int MaxLoadIds = 100;
+
+    private const int GuidTextLength = 36;
+
+    /// <summary>
+    /// Elenco obbligatorio di GUID: il parametro compare una sola volta, con da 1 a <paramref name="max"/> elementi separati da virgola. Ogni
+    /// elemento e' un GUID nel formato canonico con trattini (maiuscole o minuscole), senza spazi ne' parentesi; un elemento vuoto o malformato
+    /// invalida l'intero elenco. I doppioni sono ammessi e restituiti una volta, nell'ordine della prima comparsa. Il numero degli elementi si
+    /// verifica prima di leggerli.
+    /// </summary>
+    public static bool TryRequiredGuidList(HttpRequest request, string name, int max, out List<Guid> values)
+    {
+        values = [];
+        if (!request.Query.TryGetValue(name, out var parameter) || parameter.Count != 1 || string.IsNullOrEmpty(parameter[0]))
+        {
+            return false;
+        }
+
+        var items = parameter[0]!.Split(',');
+        if (items.Length > max)
+        {
+            return false;
+        }
+
+        var seen = new HashSet<Guid>();
+        foreach (var item in items)
+        {
+            // La lunghezza e' verificata a parte: TryParseExact ignora gli spazi attorno al GUID.
+            if (item.Length != GuidTextLength || !Guid.TryParseExact(item, "D", out var id))
+            {
+                return false;
+            }
+
+            if (seen.Add(id))
+            {
+                values.Add(id);
+            }
+        }
+
+        return true;
+    }
+
     /// <summary>Periodo obbligatorio: <c>week</c> o <c>month</c>, una sola volta.</summary>
     public static bool TryPeriod(HttpRequest request, out SummaryPeriod period)
     {

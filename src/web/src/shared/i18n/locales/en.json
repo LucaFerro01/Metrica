@@ -5,10 +5,21 @@
   "nav": {
     "bottomLabel": "Bottom navigation",
     "sideLabel": "Sidebar",
+    "dashboard": "Dashboard",
+    "library": "Library",
+    "calendar": "Calendar",
+    "plans": "Plans",
     "activities": "Activities",
     "upload": "Upload",
     "analysis": "Analysis",
-    "profile": "Profile"
+    "profile": "Profile",
+    "short": {
+      "dashboard": "Home",
+      "calendar": "Agenda",
+      "activities": "Activity",
+      "analysis": "Stats"
+    },
+    "shortName": "{{short}}, {{full}}"
   },
   "settings": {
     "label": "Settings",
@@ -30,7 +41,15 @@
     }
   },
   "common": {
-    "unavailable": "not available"
+    "unavailable": "not available",
+    "chart": {
+      "loading": "Loading the chart…",
+      "showTable": "Show the table of values",
+      "hideTable": "Hide the table of values",
+      "legend": "Legend",
+      "tableHint": "The values are also in the table: use “Show the table of values”.",
+      "day": "Day (UTC)"
+    }
   },
   "notFound": {
     "title": "Page not found",
@@ -617,14 +636,6 @@
         "tooLarge": "The range is too large: {{max}} days at most."
       }
     },
-    "chart": {
-      "loading": "Loading the chart…",
-      "showTable": "Show the table of values",
-      "hideTable": "Hide the table of values",
-      "legend": "Legend",
-      "tableHint": "The values are also in the table: use “Show the table of values”.",
-      "day": "Day (UTC)"
-    },
     "fitness": {
       "description": "CTL (fitness), ATL (fatigue) and TSB (freshness) day by day, calculated from the load of your activities. Dates are in UTC.",
       "loading": "Loading the fitness curve…",
@@ -1094,6 +1105,938 @@
           "heart-rate-above-max": "Heart rate above the maximum in your profile: the load uses the maximum.",
           "position-jump": "Implausible GPS jumps: intervals discarded.",
           "unknown": "Anomaly not described."
+        }
+      }
+    }
+  },
+  "trainingPlan": {
+    "pageLoading": "Loading the page…",
+    "dashboard": {
+      "title": "Dashboard",
+      "description": "Your training week, plan adherence and fitness curve.",
+      "loading": "Loading the Dashboard…",
+      "errorLabel": "Dashboard unavailable",
+      "error": "The Dashboard could not be loaded.",
+      "retry": "Retry",
+      "week": {
+        "title": "Current week",
+        "range": "From {{from}} to {{to}} (UTC days). Today is {{today}}.",
+        "empty": "No workouts planned this week.",
+        "listLabel": "Workouts of the week"
+      },
+      "upcoming": {
+        "title": "Upcoming workouts",
+        "scope": "The first 5 workouts still to do from today onwards, within 90 days.",
+        "empty": "No workouts to do in the next 90 days.",
+        "listLabel": "List of upcoming workouts"
+      },
+      "load": {
+        "title": "Weekly load",
+        "planned": "Planned load (whole week)",
+        "plannedValue_one": "{{count}} workout: duration {{duration}}, distance {{distance}}, load {{load}}",
+        "plannedValue_other": "{{count}} workouts: duration {{duration}}, distance {{distance}}, load {{load}}",
+        "performed": "Load done (up to today)",
+        "performedValue_one": "{{tss}} TSS in {{count}} activity (duration {{duration}}, distance {{distance}})",
+        "performedValue_other": "{{tss}} TSS in {{count}} activities (duration {{duration}}, distance {{distance}})",
+        "performedUnavailable": "The load done is not available right now: {{reason}}. You only see the planned load.",
+        "ratio": "Done/planned load ratio",
+        "ratioValue": "{{performed}} TSS done up to today out of {{planned}} TSS planned for the whole week: ratio {{ratio}}.",
+        "ratioNote": "This is not an adherence percentage: it compares what was done up to today with the whole week, future days included, so early in the week it is low by construction and it is not a target to reach.",
+        "ratioZeroPlanned": "The planned load for the week is zero: no ratio to show.",
+        "ratioUnavailable": "Ratio not available: {{reason}}.",
+        "volume": "Volume adherence (matched workouts only)",
+        "volumeValue": "Matched workouts: {{count}}. Volume done over planned for these workouts only: {{value}}.",
+        "volumeNone": "No workout matched yet: volume adherence appears after the first match."
+      },
+      "curve": {
+        "title": "Fitness curve (CTL, ATL, TSB)",
+        "scope": "Last {{days}} days up to today (UTC days): future days have no load done and are not part of the curve."
+      },
+      "plan": {
+        "title": "Active plan",
+        "none": "No active plan today. A plan appears here during its weeks, once it has been applied to the calendar.",
+        "goToPlans": "Go to plans",
+        "open": "Open plans",
+        "progress": "Week {{week}} of {{total}} · Phase: {{phase}}",
+        "phaseOther": "not described",
+        "goalNameDate": "Goal: {{name}}, {{date}}",
+        "goalName": "Goal: {{name}}",
+        "goalDate": "Goal date: {{date}}",
+        "period": "From {{from}} to {{to}} (UTC days)"
+      },
+      "limits": {
+        "title": "Limits to be aware of",
+        "utc": "Days and weeks are in UTC (Monday to Sunday): close to midnight a workout can fall on the day before or after according to your clock.",
+        "multisport": "Multisport workouts can be planned but are never matched to an activity: they stay \"not matchable\".",
+        "mixed": "The current week mixes days already gone and days still to do: the load done runs up to today, the planned load is for the whole week.",
+        "analytics": "The load done and the fitness curve come from analytics and only go up to today: if the service does not respond you only see the planned load."
+      }
+    },
+    "loadReasons": {
+      "timeout": "the analytics service did not respond in time",
+      "network": "the analytics service could not be reached",
+      "unauthorized": "access to the analytics service was not authorised",
+      "server-error": "the analytics service had an error",
+      "no-token": "the session is not valid for the analytics service",
+      "bad-request": "the request to the analytics service was not valid",
+      "not-found": "the analytics service did not find the requested data",
+      "invalid-response": "the analytics service response was not valid",
+      "thresholds-missing": "the athlete's thresholds or zones are missing to compute the planned load",
+      "planned-load-unavailable": "the planned load cannot be computed or is partial",
+      "not-computed": "analytics has not computed the load yet",
+      "other": "reason not recognised"
+    },
+    "match": {
+      "title": "Matched workout",
+      "loading": "Loading the match…",
+      "errorLabel": "Match unavailable",
+      "error": "The match could not be loaded.",
+      "notReady": "The activity is not yet available for matching: processing can take a few moments. Try again shortly.",
+      "retry": "Retry",
+      "none": "No workout is matched to this activity.",
+      "rules": "It is matched automatically to a workout of the same sport on the same UTC day whose duration or distance is within {{percent}}% of the plan. By hand you can pick one of the same sport within {{days}} UTC days.",
+      "noCandidates": "No workout of the same sport within {{days}} UTC days: nothing to match.",
+      "unknownEntry": "Planned workout",
+      "cancel": "Cancel",
+      "explanation": {
+        "automatic": "Matched automatically: same sport and same UTC day as the workout, and the {{criterion}} differs by less than {{tolerance}} from the planned one.",
+        "score": "Score {{score}} out of 1.",
+        "criteria": {
+          "duration": "duration",
+          "distance": "distance",
+          "either": "duration or distance"
+        },
+        "manual": "Matched by you: you chose or confirmed it. By hand you can match an activity of the same sport within {{days}} UTC days of the workout.",
+        "automaticBare": "Matched automatically: same sport and same UTC day as the workout."
+      },
+      "load": {
+        "value": "Load: {{performed}} TSS done out of {{planned}} TSS planned for this workout (ratio {{ratio}}).",
+        "valueNoRatio": "Load: {{performed}} TSS done out of {{planned}} TSS planned for this workout.",
+        "unavailable": "Load not available: {{reason}}."
+      },
+      "actions": {
+        "confirm": "Confirm the match",
+        "change": "Change workout",
+        "choose": "Match a workout",
+        "dissolve": "Dissolve the match"
+      },
+      "choose": {
+        "legend": "Choose the workout to match",
+        "score": "Score {{score}}",
+        "noScore": "no automatic score",
+        "alreadyMatched": "It already has another activity matched: that match will be dissolved.",
+        "required": "Choose a workout to match.",
+        "submit": "Match to this workout"
+      },
+      "dissolve": {
+        "question": "Dissolve the match with “{{title}}”? The workout will go back to not done and the pair will no longer be proposed automatically.",
+        "confirm": "Yes, dissolve"
+      },
+      "done": {
+        "confirmed": "Match confirmed: from now on it is a manual match.",
+        "changed": "Match updated: it is now “{{title}}” (manual). The workout “{{previous}}” no longer counts as done.",
+        "created": "Match created: “{{title}}” (manual).",
+        "dissolved": "Match dissolved. The workout “{{title}}” no longer counts as done and will not be proposed again automatically."
+      },
+      "errors": {
+        "network": "The service could not be reached. Try again.",
+        "server": "The service had an error. Try again later.",
+        "conflict": "The workout was changed elsewhere: I reloaded the data and unsaved changes were discarded. Repeat the action if needed.",
+        "entryGone": "The workout no longer exists: I reloaded the data.",
+        "activityGone": "The activity is not available for matching.",
+        "noActiveMatch": "There is no longer a match to dissolve: I reloaded the data.",
+        "unexpected": "The operation could not be completed.",
+        "notCandidate": {
+          "sport-mismatch": "It cannot be matched: the workout and the activity are of different sports.",
+          "outside-window": "It cannot be matched: the activity is more than {{days}} UTC days from the workout.",
+          "multisport": "It cannot be matched: multisport workouts are never matched."
+        }
+      },
+      "notFound": "Activity not found: it is no longer available for matching. Go back to the activity list."
+    },
+    "library": {
+      "title": "Workout library",
+      "description": "Your workout templates, with their steps and export.",
+      "backToList": "Back to the list",
+      "moveUp": "Move up: {{name}}",
+      "moveDown": "Move down: {{name}}",
+      "remove": "Remove: {{name}}",
+      "up": "Up",
+      "down": "Down",
+      "removeShort": "Remove",
+      "moved": "{{name}} moved to position {{position}} of {{total}}.",
+      "removed": "{{name}} removed.",
+      "sports": {
+        "run": "Run",
+        "ride": "Ride",
+        "swim": "Swim",
+        "multisport": "Multisport"
+      },
+      "kinds": {
+        "warmup": "Warm-up",
+        "work": "Work",
+        "recovery": "Recovery",
+        "cooldown": "Cool-down",
+        "other": "Other"
+      },
+      "units": {
+        "watt": "Watts (W)",
+        "bpm": "Beats per minute (bpm)",
+        "s/km": "Seconds per km (s/km)",
+        "s/100m": "Seconds per 100 m (s/100m)",
+        "m/s": "Metres per second (m/s)"
+      },
+      "unitShort": {
+        "watt": "W",
+        "bpm": "bpm",
+        "s/km": "s/km",
+        "s/100m": "s/100m",
+        "m/s": "m/s"
+      },
+      "metrics": {
+        "hr": "Heart rate",
+        "power": "Power",
+        "run_pace": "Run pace",
+        "swim_pace": "Swim pace"
+      },
+      "step": {
+        "name": "Step {{number}}",
+        "add": "Add step",
+        "addTo": "Add step to: {{owner}}",
+        "addShort": "Add step",
+        "added": "Step added.",
+        "none": "No steps.",
+        "kind": "Step type",
+        "note": "Note (optional)"
+      },
+      "repeat": {
+        "name": "Repeat {{number}}",
+        "add": "Add repeat",
+        "addTo": "Add repeat to: {{owner}}",
+        "addShort": "Add repeat",
+        "added": "Repeat added.",
+        "tooDeep": "Repeats can be nested two levels deep at most.",
+        "repetitions": "Number of repetitions",
+        "hint": "From {{min}} to {{max}}."
+      },
+      "segment": {
+        "name": "Segment {{number}}",
+        "scoped": "Segment {{segment}}, {{name}}",
+        "sportName": "Segment {{number}}: {{sport}}",
+        "transitionName": "Segment {{number}}: transition",
+        "moveUp": "Move up: {{name}}",
+        "moveDown": "Move down: {{name}}",
+        "remove": "Remove: {{name}}",
+        "removed": "{{name}} removed.",
+        "moved": "Segment moved to position {{position}} of {{total}}.",
+        "added": "Segment added.",
+        "sport": "Segment sport",
+        "transitionSeconds": "Transition duration (seconds)",
+        "addSport": "Add sport segment",
+        "addTransition": "Add transition"
+      },
+      "duration": {
+        "kind": "Step duration",
+        "kinds": {
+          "time": "By time",
+          "distance": "By distance",
+          "open": "Open"
+        },
+        "seconds": "Time (seconds)",
+        "meters": "Distance (metres)"
+      },
+      "target": {
+        "legend": "Intensity target",
+        "relative": "Relative target",
+        "absolute": "Absolute target",
+        "none": "None",
+        "zone": "Zone",
+        "percent": "Percentage of threshold",
+        "range": "Range",
+        "metric": "Measure",
+        "zoneNumber": "Zone",
+        "zoneOption": "Zone {{zone}}",
+        "percentMin": "Minimum percentage",
+        "percentMax": "Maximum percentage",
+        "percentHint": "For a single value, repeat the same number. Maximum {{max}}.",
+        "unit": "Unit",
+        "min": "Minimum",
+        "max": "Maximum",
+        "rangeHint": "For a single value, repeat the same number. For paces these are just numeric limits.",
+        "notAllowed": "{{name}} (not allowed for this sport)"
+      },
+      "fieldErrors": {
+        "required": "This field is required.",
+        "invalid-type": "The value is not of the right type.",
+        "invalid-format": "The format is not valid.",
+        "out-of-range": "The value is outside the allowed limits.",
+        "incompatible-unit": "This unit or measure is not allowed for this sport.",
+        "nesting-too-deep": "Repeats can be nested two levels deep at most.",
+        "too-many-steps": "There are too many steps: the maximum is 200 (repetitions are not counted twice).",
+        "min-greater-than-max": "The minimum is above the maximum.",
+        "not-finite": "The value is not a valid number.",
+        "sport-mismatch": "The sport does not match the sport of the steps.",
+        "unknown-value": "The value is not one of the allowed ones.",
+        "unknown-field": "Unrecognised field.",
+        "exclusive-fields": "These fields cannot be used together.",
+        "other": "The value is not valid."
+      },
+      "errors": {
+        "network": "Cannot reach the server. Check your connection and try again.",
+        "server": "The service is not responding right now. Try again shortly.",
+        "unexpected": "The operation failed. Try again.",
+        "templateNotFound": "This template no longer exists.",
+        "templateLimit": "You have reached the maximum number of templates: delete some before creating more.",
+        "entryLimit": "You have reached the maximum number of calendar entries: delete some before adding more.",
+        "tooManySteps": "The workout has too many steps, repetitions included, for a FIT file: reduce the steps or repetitions.",
+        "retry": "Try again",
+        "load": "The data could not be loaded. Try again.",
+        "notNumber": "Enter a number."
+      },
+      "conflict": {
+        "message": "The template was changed elsewhere after you opened it, so it was not saved. Reload the saved version: unsaved changes on this page will be lost.",
+        "reload": "Reload the saved version",
+        "reloaded": "Saved version reloaded."
+      },
+      "editor": {
+        "titleNew": "New template",
+        "titleEdit": "Edit template",
+        "loading": "Loading the template…",
+        "created": "Template created.",
+        "saved": "Template saved.",
+        "name": "Name",
+        "sport": "Sport",
+        "description": "Description (optional)",
+        "steps": "Steps",
+        "segments": "Segments",
+        "stepCount": "Steps: {{current}} of {{max}} (repetitions are not counted twice).",
+        "invalid_one": "The template was not saved: fix the highlighted field.",
+        "invalid_other": "The template was not saved: fix the {{count}} highlighted fields.",
+        "invalidOther": "Some errors are not about a field you can edit here.",
+        "save": "Save",
+        "unsaved": "Unsaved changes",
+        "savedVersion": "Saved version",
+        "savedVersionHint": "Preview, totals, export and planning refer to the last saved version, not to unsaved changes.",
+        "saveFirst": "Save the template to see the preview and totals and to use export and “Plan”.",
+        "sportChange": {
+          "title": "Replace the steps?",
+          "message": "Switching between a single sport and multisport replaces the current steps with the starting ones: the changes made to the steps will be lost.",
+          "confirm": "Replace the steps",
+          "cancel": "Keep the steps"
+        }
+      },
+      "list": {
+        "filter": "Filter by sport",
+        "allSports": "All sports",
+        "new": "New template",
+        "empty": "You have no templates yet: create one to get started.",
+        "emptyFiltered": "No templates for this sport.",
+        "label": "Template list",
+        "loading": "Loading templates…",
+        "duration": "Duration",
+        "distance": "Distance",
+        "partial": "at least {{value}} (partial)",
+        "open": "Open the template: {{name}}",
+        "openShort": "Open"
+      },
+      "preview": {
+        "title": "Intensity profile preview",
+        "chartLabel": "Template intensity profile: the intensity of each step over time, relative to threshold.",
+        "series": "Intensity (1 = threshold)",
+        "axisX": "Time (minutes)",
+        "axisY": "Intensity (1 = threshold)",
+        "noIntensity": "Intensity is not available: targets and thresholds that can be resolved are needed. Each step's data is in the table.",
+        "gaps_one": "{{count}} step has no intensity available: it is a gap in the chart.",
+        "gaps_other": "{{count}} steps have no intensity available: they are gaps in the chart.",
+        "hidden_one": "{{count}} step with no known duration is not drawn.",
+        "hidden_other": "{{count}} steps with no known duration are not drawn.",
+        "collapsed": "Repetitions are not expanded in the chart (too many steps): each block appears once. The table lists the number of repetitions.",
+        "tableLabel": "Template steps with duration, target and intensity",
+        "columns": {
+          "step": "Step",
+          "kind": "Type",
+          "duration": "Duration",
+          "distance": "Distance",
+          "repetitions": "Repetitions",
+          "target": "Resolved target",
+          "intensity": "Intensity",
+          "status": "Status"
+        },
+        "transition": "Transition",
+        "resolved": "Resolved",
+        "openValue": "open"
+      },
+      "totals": {
+        "title": "Totals",
+        "duration": "Duration",
+        "distance": "Distance",
+        "load": "Load (TSS)",
+        "notComputable": "not computable",
+        "atLeast": "at least {{value}}",
+        "partial": "Partial total: some steps have no known value.",
+        "why_one": "Why it is partial ({{count}} step)",
+        "why_other": "Why it is partial ({{count}} steps)",
+        "analyticsDown": "Thresholds and zones are not available right now: relative targets are not resolved and the load may be partial or missing.",
+        "method": "Load method:",
+        "noMethod": "no applicable method."
+      },
+      "reasons": {
+        "missing-threshold": "an athlete threshold is missing",
+        "invalid-threshold": "the threshold cannot be used",
+        "missing-zone": "an athlete zone is missing",
+        "invalid-zone": "the zone cannot be used",
+        "no-target": "the step has no target",
+        "invalid-target": "the target is not valid",
+        "open-step": "open duration",
+        "invalid-duration": "invalid duration",
+        "duration-unknown": "unknown duration",
+        "distance-unknown": "unknown distance",
+        "open-ended-target": "target with an open limit",
+        "no-power-target": "no power target",
+        "no-speed-target": "no pace or speed target",
+        "unsupported-sport": "sport without a load method",
+        "other": "reason not described"
+      },
+      "methods": {
+        "power-np-coggan": "power (normalised power, Coggan)",
+        "pace-run-rtss": "run pace (rTSS)",
+        "pace-swim-stss": "swim pace (sTSS)",
+        "hr-banister-trimp": "heart rate (Banister TRIMP)",
+        "hr-banister-trimp-male": "heart rate (Banister TRIMP, male)",
+        "hr-banister-trimp-female": "heart rate (Banister TRIMP, female)",
+        "other": "method not described"
+      },
+      "export": {
+        "title": "Export to FIT",
+        "help": "Download a FIT workout file of the last saved version. Relative targets are converted using today's thresholds and zones.",
+        "helpMultisport": "A FIT file holds a single sport: download one file for each sport segment. Transitions have no file. Relative targets are converted using today's thresholds and zones.",
+        "download": "Download FIT",
+        "segment": "Download FIT: segment {{number}} ({{sport}})",
+        "done": "File downloaded: {{filename}}.",
+        "warningsTitle": "The file was downloaded, with these warnings:",
+        "warnings": {
+          "unresolved-target": "Some steps have a target that could not be converted: in the file they have no target (open).",
+          "thresholds-missing": "An athlete threshold or zone needed to convert relative targets is missing.",
+          "analytics-unavailable": "Thresholds and zones were not available right now, so relative targets were not converted.",
+          "unknown": "The service reported a warning that is not described."
+        }
+      },
+      "plan": {
+        "title": "Plan",
+        "day": "Day",
+        "utcHint": "The day is in UTC.",
+        "action": "Plan",
+        "done": "Workout planned for {{day}}.",
+        "goToCalendar": "Go to the calendar"
+      },
+      "delete": {
+        "action": "Delete the template",
+        "title": "Delete the template?",
+        "prompt": "\"{{name}}\" will be deleted. Calendar entries already created stay (they are copies of the template); plans that use it will need fixing.",
+        "confirm": "Delete",
+        "cancel": "Cancel",
+        "done": "Template deleted.",
+        "conflict": "The template was changed elsewhere: reopen it to see the updated version, then try deleting it again."
+      }
+    },
+    "calendar": {
+      "title": "Calendar",
+      "description": "Planned and completed workouts, by week and by month. Days are in UTC.",
+      "view": {
+        "label": "View",
+        "week": "Week",
+        "month": "Month"
+      },
+      "nav": {
+        "label": "Calendar navigation",
+        "previous": "Previous period",
+        "next": "Next period",
+        "today": "Today"
+      },
+      "range": {
+        "week": "Week {{week}}: {{from}} – {{to}}"
+      },
+      "utc": {
+        "note": "All calendar days are UTC days (Coordinated Universal Time), not days in your own time zone: a workout close to midnight may fall on the day before or after your local clock. Today (UTC): {{day}}."
+      },
+      "loading": "Loading the calendar…",
+      "empty": "No workouts planned in this period.",
+      "emptyDay": "No workouts.",
+      "count_one": "{{count}} workout",
+      "count_other": "{{count}} workouts",
+      "today": "today",
+      "close": "Cancel",
+      "addToDay": "Add workout",
+      "addToDayNamed": "Add workout: {{day}}",
+      "selectedDay": "Selected day: {{day}}",
+      "month": {
+        "group": "Days of the month",
+        "cell_one": "{{day}}: {{count}} workout",
+        "cell_other": "{{day}}: {{count}} workouts",
+        "cellNone": "{{day}}: no workouts"
+      },
+      "value": {
+        "atLeast": "at least {{value}} (partial)",
+        "unknownPartial": "cannot be computed",
+        "tss": "{{value}} TSS"
+      },
+      "plannedLine": "Planned: duration {{duration}}, distance {{distance}}, load {{load}}",
+      "totalLine": "Total: duration {{duration}}, distance {{distance}}, load {{load}}",
+      "state": {
+        "planned": "Planned",
+        "missed": "Not done",
+        "notMatchable": "Cannot be matched (multisport)",
+        "matchedAutomatic": "Completed, matched automatically",
+        "matchedManual": "Completed, matched manually",
+        "dissolved": "Match dissolved: {{reason}}"
+      },
+      "dissolvedReasons": {
+        "athlete-dissolved": "you dissolved it",
+        "manual-replaced": "it was replaced by a manual match",
+        "activity-reassigned": "the activity was matched to another workout",
+        "entry-moved": "the workout was moved more than {{days}} days from the activity",
+        "sport-changed": "the sport of the workout changed",
+        "activity-removed": "the activity was removed",
+        "reevaluated": "after recalculation it was no longer proposed",
+        "other": "reason not described"
+      },
+      "adherence": {
+        "line": "Volume adherence: {{value}}",
+        "values": "duration {{duration}}, distance {{distance}}",
+        "unavailable": "Volume adherence not available."
+      },
+      "actions": {
+        "move": "Move",
+        "moveNamed": "Move: {{title}}",
+        "copy": "Copy",
+        "copyNamed": "Copy: {{title}}",
+        "edit": "Edit",
+        "editNamed": "Edit: {{title}}",
+        "delete": "Delete",
+        "deleteNamed": "Delete: {{title}}"
+      },
+      "move": {
+        "day": "New day",
+        "hint": "UTC day (not the day in your time zone).",
+        "confirm": "Confirm the move",
+        "done": "“{{title}}” moved to {{day}}."
+      },
+      "copy": {
+        "day": "Day of the copy",
+        "hint": "UTC day (not the day in your time zone). The copy is a new workout, with no match.",
+        "confirm": "Confirm the copy",
+        "done": "“{{title}}” copied to {{day}}."
+      },
+      "edit": {
+        "title": "Title",
+        "hint": "Change the title, the sport or the steps of this workout.",
+        "loading": "Reading the workout…",
+        "save": "Save",
+        "done": "Workout saved.",
+        "scope": "Changes apply only to this workout: the template it was created from does not change. The entry will be marked as edited by hand.",
+        "matchNote": "This workout is matched to an activity: saving re-evaluates the match. A manual match is kept only if the sport does not change and the activity is within {{days}} UTC days of the workout; automatic ones are recalculated.",
+        "invalid_one": "The workout was not saved: fix the highlighted field.",
+        "invalid_other": "The workout was not saved: fix the {{count}} highlighted fields."
+      },
+      "delete": {
+        "question": "Delete “{{title}}” on {{day}}? This cannot be undone.",
+        "confirm": "Confirm the deletion",
+        "done": "“{{title}}” deleted."
+      },
+      "add": {
+        "open": "Plan a workout",
+        "template": "Template",
+        "choose": "Choose a template",
+        "chooseError": "Choose a template.",
+        "day": "Day",
+        "utcHint": "UTC day (not the day in your time zone).",
+        "submit": "Plan",
+        "loadingTemplates": "Loading the templates…",
+        "none": "You do not have any template yet: create one in the Library.",
+        "goToLibrary": "Go to the Library",
+        "done": "“{{title}}” planned for {{day}}."
+      },
+      "export": {
+        "title": "Export to ICS",
+        "help": "Download an ICS file with the workouts of the chosen range (at most 366 days), to import into another calendar. Dates are in UTC.",
+        "from": "From",
+        "to": "To",
+        "action": "Download ICS",
+        "done": "File downloaded: {{filename}}.",
+        "errors": {
+          "invalid-query": "Enter the start and end dates.",
+          "invalid-range": "The start date cannot be after the end date.",
+          "range-too-large": "The range can last at most 366 days."
+        }
+      },
+      "totals": {
+        "title": "Planned load by week",
+        "week": "Week {{week}}: {{from}} – {{to}}",
+        "none": "no workouts"
+      },
+      "table": {
+        "title": "Table equivalent to the grid",
+        "entriesLabel": "Workouts of the period, with day, state, adherence and planned load",
+        "day": "Day (UTC)",
+        "entry": "Workout",
+        "sport": "Sport",
+        "state": "State",
+        "adherence": "Adherence",
+        "duration": "Duration",
+        "distance": "Distance",
+        "load": "Load (TSS)",
+        "week": "Week",
+        "entries": "Workouts",
+        "daysLabel": "Planned load by day",
+        "noDays": "No day with workouts in this period."
+      },
+      "errors": {
+        "network": "Cannot reach the server. Check your connection and try again.",
+        "server": "The service is not responding right now. Try again shortly.",
+        "unexpected": "Unexpected response from the server. Try again.",
+        "conflict": "The entry was changed elsewhere. Reload the calendar: unsaved changes are discarded.",
+        "notFound": "This workout no longer exists: reload the calendar.",
+        "templateNotFound": "This template no longer exists: choose another one.",
+        "entryLimit": "You have reached the limit of 5000 workouts in the calendar: delete some.",
+        "retry": "Try again",
+        "reload": "Reload the calendar",
+        "reloaded": "Calendar reloaded."
+      },
+      "edited": "Edited by hand",
+      "refreshing": "Updating…"
+    },
+    "plans": {
+      "title": "Training plans",
+      "description": "Periodized plans with macrocycle, mesocycles and microcycles.",
+      "back": "Back to the list",
+      "phases": {
+        "base": "Base",
+        "build": "Build",
+        "peak": "Peak",
+        "taper": "Taper",
+        "race": "Race",
+        "recovery": "Recovery"
+      },
+      "list": {
+        "label": "Plan list",
+        "loading": "Loading plans…",
+        "empty": "You have no plans yet: create one or start from a draft.",
+        "count_one": "{{count}} plan out of a maximum of {{limit}}",
+        "count_other": "{{count}} plans out of a maximum of {{limit}}",
+        "new": "New plan",
+        "newDraft": "Create from a draft",
+        "open": "Open the plan: {{name}}",
+        "openShort": "Open",
+        "weeks_one": "{{count}} week",
+        "weeks_other": "{{count}} weeks",
+        "noGoal": "No goal",
+        "goal": "Goal: {{goal}}",
+        "applied": "Applied from {{date}}",
+        "notApplied": "Not applied yet"
+      },
+      "errors": {
+        "load": "The plans could not be loaded.",
+        "loadPlan": "The plan could not be loaded.",
+        "retry": "Try again",
+        "notFound": "The plan no longer exists.",
+        "unexpected": "The operation could not be completed.",
+        "network": "I cannot reach the service: check your connection and try again.",
+        "server": "The plans service had a problem: try again shortly.",
+        "format": "The service response is not in the expected format.",
+        "planLimit": "You have reached the maximum number of plans: delete one before creating another.",
+        "entryLimit": "The calendar has reached the maximum number of entries: delete some workouts and try again.",
+        "applyInvalid": "The plan cannot be applied: check the start date and that the workout templates still exist and match the plan's sport."
+      },
+      "fieldErrors": {
+        "required": "This field is required.",
+        "invalid-type": "The value is not of the expected type.",
+        "invalid-format": "The format is not valid.",
+        "out-of-range": "Value outside the allowed range.",
+        "not-finite": "Enter a valid number.",
+        "sport-mismatch": "The sport does not match the plan's sport.",
+        "template-not-found": "The template no longer exists.",
+        "unknown-value": "Unrecognised value.",
+        "unknown-field": "Unrecognised field.",
+        "exclusive-fields": "These fields cannot be used together.",
+        "invalid-document": "The plan document is not valid.",
+        "phase-order": "The order of the phases is not valid.",
+        "taper-not-at-race": "The taper does not end on race day.",
+        "gap": "There is a gap of weeks before this mesocycle.",
+        "overlap": "This mesocycle overlaps the previous one.",
+        "other": "Invalid value."
+      },
+      "coherence": {
+        "title": "The plan is not consistent",
+        "phase-order": "{{where}}: the order of the phases is not valid (the race comes last, the taper comes before it).",
+        "taper-not-at-race": "The taper does not end on race day: check the race date and the structure of the weeks.",
+        "gap": "{{where}}: there is a gap of weeks between this mesocycle and the previous one.",
+        "overlap": "{{where}}: this mesocycle overlaps the previous one."
+      },
+      "where": {
+        "week": "Week {{number}}",
+        "mesocycle": "Mesocycle {{number}}"
+      },
+      "editor": {
+        "titleNew": "New plan",
+        "titleEdit": "Edit the plan",
+        "titleDraft": "Draft to confirm",
+        "loading": "Loading the plan…",
+        "name": "Plan name",
+        "sport": "Sport",
+        "goalName": "Goal name",
+        "goalDate": "Race date",
+        "goalDateHint": "UTC day. With the race date, the last day of the plan is race day.",
+        "goalType": "Race type",
+        "startKnown": "Start date: {{date}}",
+        "startUnknown": "Start date: not set yet (it is set by applying the plan to the calendar).",
+        "save": "Save the plan",
+        "saveDraft": "Confirm and save the plan",
+        "unsaved": "Unsaved changes",
+        "created": "Plan created.",
+        "saved": "Plan saved.",
+        "reloaded": "Plan reloaded.",
+        "invalid_one": "The plan was not saved: fix the highlighted field.",
+        "invalid_other": "The plan was not saved: fix the {{count}} highlighted fields.",
+        "invalidOther": "Some errors are not about a field you can edit here: try again or reload the plan.",
+        "conflict": "The plan was changed elsewhere. Reload to see the updated version: unsaved changes are discarded.",
+        "reload": "Reload the plan",
+        "draftNoteLabel": "Unsaved draft",
+        "draftNote": "This draft is not saved yet: edit it if you like, then confirm it with “Confirm and save the plan”. Until you confirm it, no plan exists.",
+        "sportChange": {
+          "title": "Sport changed",
+          "message_one": "The plan already has {{count}} workout: if its template is for another sport it needs checking, otherwise the service flags it. The sport change is not saved yet.",
+          "message_other": "The plan already has {{count}} workouts: those whose template is for another sport need checking, otherwise the service flags them. The sport change is not saved yet."
+        },
+        "startDraft": "Start date: not set yet (it is set by applying the plan to the calendar). The date chosen for the draft ({{date}}) will be suggested when applying."
+      },
+      "structure": {
+        "title": "Plan structure",
+        "total": "Total weeks: {{count}} out of a maximum of {{max}}",
+        "maxReached": "You have reached the maximum of {{max}} weeks.",
+        "perMesocycle": "A mesocycle has 1 to 6 weeks.",
+        "mesocycle": "Mesocycle {{number}}: {{phase}}",
+        "week": "Week {{number}}",
+        "phase": "Phase of mesocycle {{number}}",
+        "mesoName": "Name of mesocycle {{number}} (optional)",
+        "phaseWeeks": "Indicative length of the phase: {{min}}–{{max}} weeks (service convention: the service decides).",
+        "moveUp": "Move up mesocycle {{number}}",
+        "moveDown": "Move down mesocycle {{number}}",
+        "removeMeso": "Remove mesocycle {{number}}",
+        "addWeek": "Add a week to mesocycle {{number}}",
+        "removeWeek": "Remove week {{number}}",
+        "tss": "Target TSS, week {{number}}",
+        "hours": "Target hours, week {{number}}",
+        "recovery": "Recovery week, week {{number}}",
+        "taperDays": "Taper length of mesocycle {{number}} (days)",
+        "taperReduction": "Volume reduction of mesocycle {{number}} (%)",
+        "newPhase": "Phase of the new mesocycle",
+        "addMeso": "Add the mesocycle",
+        "loadHint": "Each week needs at least one target load: TSS, hours or both.",
+        "recoveryShort": "Recovery week",
+        "addWeekShort": "Add a week"
+      },
+      "workouts": {
+        "group": "Workouts, week {{week}}",
+        "add": "Add a workout to week {{week}}",
+        "day": "Day of workout {{number}}, week {{week}}",
+        "template": "Template of workout {{number}}, week {{week}}",
+        "remove": "Remove workout {{number}}, week {{week}}",
+        "dayOption": "Day {{day}}",
+        "dayOptionDate": "Day {{day}} ({{date}})",
+        "choose": "Choose a template",
+        "missing": "Template no longer available",
+        "noTemplates": "There are no templates for this sport: create one in the Library to place it on the days.",
+        "none": "No workouts in this week.",
+        "loading": "Loading templates…",
+        "error": "The templates could not be loaded: the list is not available.",
+        "addShort": "Add a workout",
+        "unknown": "Template (list not available)",
+        "templateWithSport": "{{name}} ({{sport}})"
+      },
+      "warnings": {
+        "title": "Convention warnings",
+        "intro": "They are training conventions, not safety thresholds or medical advice: they do not block saving.",
+        "none": "No warnings on the last saved version.",
+        "dirty": "Warnings refer to the last saved version, not to the changes in progress.",
+        "convention": "This is a training convention, not a safety threshold.",
+        "fromService": "Service text:",
+        "codes": {
+          "load-increase-over-10-percent": "{{where}}: the load rises by more than 10% compared with the reference week.",
+          "no-recovery-week-over-4": "{{where}}: more than 4 consecutive weeks without a recovery week.",
+          "taper-shorter-than-7-days": "{{where}}: the taper is shorter than 7 days.",
+          "goal-date-past": "The goal date has already passed.",
+          "other": "Service warning."
+        }
+      },
+      "preview": {
+        "title": "Load preview",
+        "metric": "Preview measure",
+        "tss": "Target TSS",
+        "hours": "Target hours",
+        "chartHours": "Weekly target load in hours, by plan week",
+        "chartTss": "Weekly target load in TSS, by plan week",
+        "legendLoad": "Load weeks",
+        "legendRecovery": "Recovery weeks",
+        "axisX": "Plan week",
+        "axisHours": "Hours",
+        "axisTss": "TSS",
+        "gaps_one": "{{count}} week without this value: it is empty in the chart.",
+        "gaps_other": "{{count}} weeks without this value: they are empty in the chart.",
+        "none": "No week has a target load: enter TSS or hours to see the preview.",
+        "tableLabel": "Target load by week",
+        "datesDeduced": "Dates deduced from the race date: the last day of the plan is race day.",
+        "yes": "Yes",
+        "no": "No",
+        "columns": {
+          "week": "Week",
+          "dates": "Dates (UTC)",
+          "phase": "Phase",
+          "recovery": "Recovery",
+          "tss": "Target TSS",
+          "hours": "Target hours"
+        }
+      },
+      "apply": {
+        "title": "Apply to the calendar",
+        "intro": "Generates the plan's calendar entries from a start date: each plan week is a 7-day window from that date, in UTC days. It uses the saved version of the plan.",
+        "day": "Start date of the application",
+        "dayHint": "First day of the first week (UTC day).",
+        "action": "Apply to the calendar",
+        "reapply": "Re-apply to the calendar",
+        "reapplyWarning": "Re-applying replaces only the plan's entries that are in the future, not matched and not edited by hand: past entries, entries matched to an activity and entries edited by hand stay where they are.",
+        "confirm": "Confirm the re-application",
+        "cancel": "Cancel",
+        "dirty": "Save your changes before applying: the application uses the saved version of the plan.",
+        "resultTitle": "Application result",
+        "replaced": "Replaced: {{count}}",
+        "added": "Added: {{count}}",
+        "unchanged": "Unchanged: {{count}}",
+        "preserved": "Preserved: {{count}}",
+        "preservedWithReasons": "Preserved: {{count}} ({{reasons}})",
+        "reasons": {
+          "past_one": "{{count}} already past",
+          "past_other": "{{count}} already past",
+          "matched_one": "{{count}} matched to an activity",
+          "matched_other": "{{count}} matched to an activity",
+          "modified_one": "{{count}} edited by hand",
+          "modified_other": "{{count}} edited by hand",
+          "unknown": "{{count}} for another reason"
+        },
+        "goToCalendar": "Go to the calendar"
+      },
+      "comparison": {
+        "title": "Weekly comparison: planned and performed",
+        "notApplied": "Apply the plan to the calendar to compare it with what you did.",
+        "loading": "Loading the comparison…",
+        "error": "The comparison could not be loaded.",
+        "errorLabel": "Comparison unavailable",
+        "retry": "Try again",
+        "scope": "Weeks are 7-day windows from the plan's start date (not necessarily Monday to Sunday), in UTC days. Performed load comes from analytics up to today. The current week is partial and future weeks show only the plan.",
+        "summaryPast_one": "{{count}} past week",
+        "summaryPast_other": "{{count}} past weeks",
+        "summaryCurrent": "{{count}} current",
+        "summaryFuture_one": "{{count}} future",
+        "summaryFuture_other": "{{count}} future",
+        "noteLabel": "How to read the ratio",
+        "note": "The performed/planned ratio divides the load performed by the load planned for the same week: it does not measure workout quality or adherence to individual sessions, and it is not a target to reach or exceed.",
+        "statusLabel": "Performed load status",
+        "unavailable": "Performed load is not available right now: {{reason}}. You only see the plan.",
+        "partial": "Analytics reported a problem ({{reason}}): some values may be missing or partial.",
+        "reasons": {
+          "timeout": "the analytics service did not answer in time",
+          "unauthorized": "access to the analytics service was not authorized",
+          "server-error": "the analytics service had an error",
+          "no-token": "the session is not valid for the analytics service",
+          "bad-request": "the request to the analytics service was not valid",
+          "other": "unrecognised reason",
+          "network": "the analytics service could not be reached",
+          "not-found": "the analytics service did not find the requested data"
+        },
+        "metric": "Comparison measure",
+        "metricTss": "TSS",
+        "metricHours": "Hours",
+        "chartTss": "Weekly comparison of planned and performed load in TSS",
+        "chartHours": "Weekly comparison of planned and performed load in hours",
+        "legendPlanned": "Planned",
+        "legendPerformed": "Performed",
+        "axisX": "Plan week",
+        "tableLabel": "Weekly comparison of planned and performed load",
+        "columns": {
+          "week": "Week",
+          "dates": "Dates (UTC)",
+          "state": "Status",
+          "phase": "Phase",
+          "plannedTss": "Planned TSS",
+          "performedTss": "Performed TSS",
+          "ratioTss": "Performed / planned TSS",
+          "plannedHours": "Planned hours",
+          "performedHours": "Performed hours",
+          "ratioHours": "Performed / planned hours"
+        },
+        "states": {
+          "past": "Past",
+          "current": "Current: performed up to today (partial)",
+          "future": "Future: planned only"
+        },
+        "sources": {
+          "target": "target",
+          "entries": "plan entries"
+        },
+        "planned": "{{value}} ({{source}})",
+        "plannedPartial": "at least {{value}} ({{source}}, partial)",
+        "notSet": "not set",
+        "unavailableValue": "not available",
+        "ratio": "{{value}} %",
+        "summary": "{{past}}, {{current}}, {{future}}.",
+        "chartDescription": "The same values are in the comparison table below."
+      },
+      "delete": {
+        "action": "Delete the plan",
+        "prompt": "Delete “{{name}}”? The calendar entries already generated stay in the calendar, without plan or phase. This cannot be undone.",
+        "confirm": "Confirm the deletion",
+        "cancel": "Cancel",
+        "done": "Plan “{{name}}” deleted."
+      },
+      "draft": {
+        "title": "Create from a draft",
+        "intro": "Enter the race details and the hours you have available: the service derives a draft with fixed rules. The draft is not saved until you confirm it, and you can edit it.",
+        "raceName": "Race name (optional)",
+        "raceType": "Race type (optional)",
+        "raceDate": "Race date",
+        "raceDateHint": "UTC day: it is the last day of the plan.",
+        "sport": "Sport",
+        "weeklyHours": "Available hours per week",
+        "weeklyHoursHint": "From 1 to 100.",
+        "days": "Available training days",
+        "dayNames": {
+          "monday": "Monday",
+          "tuesday": "Tuesday",
+          "wednesday": "Wednesday",
+          "thursday": "Thursday",
+          "friday": "Friday",
+          "saturday": "Saturday",
+          "sunday": "Sunday"
+        },
+        "startDate": "Start date (optional)",
+        "startDateHint": "UTC day. Without a date the service anchors the plan to the race.",
+        "submit": "Generate the draft",
+        "assumptionsTitle": "Assumptions used for the draft",
+        "assumptionsIntro": "The assumptions are training conventions, not prescriptions or medical advice.",
+        "assumptionsLanguage": "The assumption texts are written by the service, in Italian.",
+        "assumptionsLabel": "Draft assumptions",
+        "defaultName": "Training plan"
+      },
+      "discard": {
+        "keep": "Keep editing",
+        "draft": {
+          "title": "Discard the draft?",
+          "message": "The draft has not been saved: if you leave, it will be lost and you will have to generate it again.",
+          "confirm": "Discard the draft"
+        },
+        "changes": {
+          "title": "Discard the changes?",
+          "message": "The changes to the plan have not been saved: if you leave, they will be lost.",
+          "confirm": "Discard the changes"
         }
       }
     }

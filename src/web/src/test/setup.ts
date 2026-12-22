@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
+
+// La prima apertura di una pagina con sezioni caricate in lazy compila a freddo i moduli (grafici compresi): il secondo
+// predefinito di `findBy*`/`waitFor` non basta quando il file gira con gli altri in parallelo. Si aspetta di piu', senza
+// rallentare i test che passano: l'attesa termina appena l'elemento compare.
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom non implementa `scrollTo` e TanStack Router lo chiama a ogni navigazione (ripristino dello scorrimento):
 // senza questo finto stampa "Not implemented" a ogni test.

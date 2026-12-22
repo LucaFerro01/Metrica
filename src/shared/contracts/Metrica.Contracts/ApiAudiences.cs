@@ -14,6 +14,9 @@ public static class ApiAudiences
     /// <summary>Audience dell'API di analytics.</summary>
     public const string Analytics = "metrica-analytics";
 
+    /// <summary>Audience dell'API di training-plan.</summary>
+    public const string TrainingPlan = "metrica-training-plan";
+
     /// <summary>
     /// Audience degli endpoint INTERNI di identity (<c>/internal/*</c>): solo il token di servizio di <c>ingestion</c>
     /// (<c>client_credentials</c>, scope <c>identity-internal</c>) la porta; nessun token utente.

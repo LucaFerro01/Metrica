@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
+import { LoadingStatus } from '@/shared/ui';
 import { analyticsKeys, fetchProfile, type ProfileKindState, type ProfileResponse } from '../data/analyticsApi';
 import { isStaticKind, PROFILE_KINDS } from '../data/profileRules';
-import { LoadingStatus } from '../display/LoadingStatus';
 import { Notice } from '../display/Notice';
 import { RequestError } from '../display/RequestError';
 import { useAnalyticsFormat } from '../display/useAnalyticsFormat';

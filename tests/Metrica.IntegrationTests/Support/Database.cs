@@ -45,6 +45,7 @@ internal sealed class Database(TimescaleFixture fixture)
             DROP TABLE IF EXISTS ingestion.it_isolation_probe;
             DROP TABLE IF EXISTS activities.it_isolation_probe;
             DROP TABLE IF EXISTS analytics.it_isolation_probe;
+            DROP TABLE IF EXISTS training_plan.it_isolation_probe;
             IF to_regclass('ingestion.outbox') IS NOT NULL THEN
                 TRUNCATE ingestion.outbox, ingestion.uploads;
             END IF;
@@ -74,6 +75,11 @@ internal sealed class Database(TimescaleFixture fixture)
                 TRUNCATE analytics.activity_metrics, analytics.best_efforts, analytics.activity_tombstones, analytics.inbox,
                     analytics.profile_values, analytics.zone_overrides, analytics.load_settings, analytics.threshold_proposals,
                     analytics.recompute_jobs, analytics.activities;
+            END IF;
+            -- Schema training_plan (migrazione InitialTrainingPlanSchema): esiste solo se un servizio training-plan ha migrato questo database.
+            IF to_regclass('training_plan.matches') IS NOT NULL THEN
+                TRUNCATE training_plan.matches, training_plan.activity_facts, training_plan.calendar_entries, training_plan.plans,
+                    training_plan.workout_templates, training_plan.inbox;
             END IF;
         END
         $$;

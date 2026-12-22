@@ -144,6 +144,39 @@ public sealed class SessionRoutesTests
         Assert.DoesNotContain("token-ostile-del-client", string.Join('\n', received.Headers.Select(h => h.Key + ": " + h.Value)), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("GET", "/api/training-plan/plans")]
+    [InlineData("PUT", "/api/training-plan/plans/" + Id)]
+    public async Task WithoutASession_TheTrainingPlanRouteAnswers401_AndNoBackendIsContacted(string method, string path)
+    {
+        await using var scenario = await Scenario.StartAsync();
+        var content = method is "PUT" ? new StringContent("{}") : null;
+
+        using var response = await scenario.Raw.SendAsync(Request(new HttpMethod(method), path, csrf: true, content: content));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        Assert.Equal(string.Empty, await response.Content.ReadAsStringAsync());
+        scenario.AssertNoBackendReached();
+    }
+
+    [Fact]
+    public async Task WithASession_TheTrainingPlanBackendReceivesTheGatewayBearer_AndNotTheClientCookie()
+    {
+        await using var scenario = await Scenario.StartAsync();
+        var session = await scenario.SignInAsync();
+        using var request = Request(HttpMethod.Get, "/api/training-plan/plans", $"{session}; tracking=abc", csrf: true);
+        request.Headers.TryAddWithoutValidation("Authorization", "Bearer token-ostile-del-client");
+
+        using var response = await scenario.Raw.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var received = scenario.AssertReachedOnly(scenario.TrainingPlan);
+        Assert.Equal("Bearer " + scenario.Provider.LastAccessToken, received.Header("Authorization"));
+        Assert.Single(received.Headers, h => h.Key.Equals("Authorization", StringComparison.OrdinalIgnoreCase));
+        Assert.False(received.HasHeader("Cookie"));
+        Assert.DoesNotContain("token-ostile-del-client", string.Join('\n', received.Headers.Select(h => h.Key + ": " + h.Value)), StringComparison.Ordinal);
+    }
+
     // ---------------------------------------------------------------------------------- con la sessione: ingestion e activities
 
     [Theory]

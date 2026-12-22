@@ -1,18 +1,19 @@
 import createClient, { type Middleware } from 'openapi-fetch';
 import type { paths as ActivitiesPaths } from './activities';
-import { activitiesBaseUrl, analyticsBaseUrl, API_BASE, identityBaseUrl, ingestionBaseUrl } from './config';
+import { activitiesBaseUrl, analyticsBaseUrl, API_BASE, identityBaseUrl, ingestionBaseUrl, trainingPlanBaseUrl } from './config';
 import type { paths as AnalyticsPaths } from './analytics';
 import { csrfMiddleware } from './csrf';
 import type { paths as IdentityPaths } from './identity';
 import type { paths as IngestionPaths } from './ingestion';
+import type { paths as TrainingPlanPaths } from './training-plan';
 import { notifyUnauthorized } from './sessionEvents';
 
-// Quattro istanze di openapi-fetch, una per servizio, con i tipi generati da `pnpm gen:api`
+// Cinque istanze di openapi-fetch, una per servizio, con i tipi generati da `pnpm gen:api`
 // (REQ-029). Il web dialoga solo con il gateway (REQ-025). Le factory accettano la base dell'API
 // (non quella del singolo servizio) per poter essere provate con un URL assoluto.
 //
 // Tutte aggiungono l'intestazione anti-CSRF ai metodi non sicuri (DEC-011). Un 401 di `activities`, di
-// `ingestion` e di `analytics` vuol dire sessione non più valida e si segnala (REQ-023); quello di `identity` NO: lì il 401
+// `ingestion`, di `analytics` e di `training-plan` vuol dire sessione non più valida e si segnala (REQ-023); quello di `identity` NO: lì il 401
 // `unauthenticated` (cookie di identity scaduto) lo gestisce ogni pagina, e `invalid-credentials` non è un 401.
 
 /**
@@ -59,6 +60,12 @@ export function createAnalyticsClient(apiBase: string = API_BASE, fetchImpl: typ
   return client;
 }
 
+export function createTrainingPlanClient(apiBase: string = API_BASE, fetchImpl: typeof fetch = globalFetch) {
+  const client = createClient<TrainingPlanPaths>({ baseUrl: resolveApiBase(trainingPlanBaseUrl(apiBase)), fetch: fetchImpl });
+  client.use(csrfMiddleware, unauthorizedMiddleware);
+  return client;
+}
+
 export function createIdentityClient(apiBase: string = API_BASE, fetchImpl: typeof fetch = globalFetch) {
   const client = createClient<IdentityPaths>({ baseUrl: resolveApiBase(identityBaseUrl(apiBase)), fetch: fetchImpl });
   client.use(csrfMiddleware);
@@ -68,4 +75,5 @@ export function createIdentityClient(apiBase: string = API_BASE, fetchImpl: type
 export const activitiesClient = createActivitiesClient();
 export const ingestionClient = createIngestionClient();
 export const analyticsClient = createAnalyticsClient();
+export const trainingPlanClient = createTrainingPlanClient();
 export const identityClient = createIdentityClient();

@@ -5,10 +5,21 @@
   "nav": {
     "bottomLabel": "Navigazione in basso",
     "sideLabel": "Barra laterale",
+    "dashboard": "Dashboard",
+    "library": "Libreria",
+    "calendar": "Calendario",
+    "plans": "Piani",
     "activities": "Attività",
     "upload": "Carica",
     "analysis": "Analisi",
-    "profile": "Profilo"
+    "profile": "Profilo",
+    "short": {
+      "dashboard": "Home",
+      "calendar": "Agenda",
+      "activities": "Attività",
+      "analysis": "Analisi"
+    },
+    "shortName": "{{short}}, {{full}}"
   },
   "settings": {
     "label": "Impostazioni",
@@ -30,7 +41,15 @@
     }
   },
   "common": {
-    "unavailable": "non disponibile"
+    "unavailable": "non disponibile",
+    "chart": {
+      "loading": "Caricamento del grafico…",
+      "showTable": "Mostra la tabella dei valori",
+      "hideTable": "Nascondi la tabella dei valori",
+      "legend": "Legenda",
+      "tableHint": "I valori sono anche nella tabella: usa «Mostra la tabella dei valori».",
+      "day": "Giorno (UTC)"
+    }
   },
   "notFound": {
     "title": "Pagina non trovata",
@@ -617,14 +636,6 @@
         "tooLarge": "L'intervallo è troppo ampio: al massimo {{max}} giorni."
       }
     },
-    "chart": {
-      "loading": "Caricamento del grafico…",
-      "showTable": "Mostra la tabella dei valori",
-      "hideTable": "Nascondi la tabella dei valori",
-      "legend": "Legenda",
-      "tableHint": "I valori sono anche nella tabella: usa «Mostra la tabella dei valori».",
-      "day": "Giorno (UTC)"
-    },
     "fitness": {
       "description": "CTL (forma), ATL (fatica) e TSB (freschezza) giorno per giorno, calcolati dal carico delle tue attività. Le date sono in UTC.",
       "loading": "Caricamento della curva di forma…",
@@ -1094,6 +1105,938 @@
           "heart-rate-above-max": "Frequenza cardiaca sopra la FC massima del profilo: nel carico si usa la FC massima.",
           "position-jump": "Spostamenti GPS implausibili: intervalli scartati.",
           "unknown": "Anomalia non descritta."
+        }
+      }
+    }
+  },
+  "trainingPlan": {
+    "pageLoading": "Caricamento della pagina…",
+    "dashboard": {
+      "title": "Dashboard",
+      "description": "La tua settimana di allenamento, l'aderenza al piano e la curva di forma.",
+      "loading": "Caricamento della Dashboard…",
+      "errorLabel": "Dashboard non disponibile",
+      "error": "Non è stato possibile caricare la Dashboard.",
+      "retry": "Riprova",
+      "week": {
+        "title": "Settimana corrente",
+        "range": "Da {{from}} a {{to}} (giorni UTC). Oggi è {{today}}.",
+        "empty": "Nessun allenamento pianificato questa settimana.",
+        "listLabel": "Allenamenti della settimana"
+      },
+      "upcoming": {
+        "title": "Prossimi allenamenti",
+        "scope": "I primi 5 allenamenti ancora da svolgere da oggi in poi, entro 90 giorni.",
+        "empty": "Nessun allenamento da svolgere nei prossimi 90 giorni.",
+        "listLabel": "Elenco dei prossimi allenamenti"
+      },
+      "load": {
+        "title": "Carico della settimana",
+        "planned": "Carico pianificato (intera settimana)",
+        "plannedValue_one": "{{count}} allenamento: durata {{duration}}, distanza {{distance}}, carico {{load}}",
+        "plannedValue_other": "{{count}} allenamenti: durata {{duration}}, distanza {{distance}}, carico {{load}}",
+        "performed": "Carico svolto (fino a oggi)",
+        "performedValue_one": "{{tss}} TSS in {{count}} attività (durata {{duration}}, distanza {{distance}})",
+        "performedValue_other": "{{tss}} TSS in {{count}} attività (durata {{duration}}, distanza {{distance}})",
+        "performedUnavailable": "Il carico svolto non è disponibile in questo momento: {{reason}}. Vedi solo il pianificato.",
+        "ratio": "Rapporto carico svolto/pianificato",
+        "ratioValue": "{{performed}} TSS svolti fino a oggi su {{planned}} TSS pianificati per l'intera settimana: rapporto {{ratio}}.",
+        "ratioNote": "Non è una percentuale di aderenza: confronta quanto svolto fino a oggi con l'intera settimana, giorni futuri compresi, quindi a inizio settimana è basso per costruzione e non è un obiettivo da raggiungere.",
+        "ratioZeroPlanned": "Il carico pianificato della settimana è zero: nessun rapporto da mostrare.",
+        "ratioUnavailable": "Rapporto non calcolabile: {{reason}}.",
+        "volume": "Aderenza di volume (solo voci abbinate)",
+        "volumeValue": "Voci abbinate: {{count}}. Volume svolto sul pianificato di queste sole voci: {{value}}.",
+        "volumeNone": "Nessuna voce abbinata finora: l'aderenza di volume compare dopo il primo abbinamento."
+      },
+      "curve": {
+        "title": "Curva di forma (CTL, ATL, TSB)",
+        "scope": "Ultimi {{days}} giorni fino a oggi (giorni UTC): i giorni futuri non hanno un carico svolto e non fanno parte della curva."
+      },
+      "plan": {
+        "title": "Piano attivo",
+        "none": "Nessun piano attivo oggi. Un piano compare qui durante le sue settimane, dopo averlo applicato al calendario.",
+        "goToPlans": "Vai ai piani",
+        "open": "Apri i piani",
+        "progress": "Settimana {{week}} di {{total}} · Fase: {{phase}}",
+        "phaseOther": "non descritta",
+        "goalNameDate": "Obiettivo: {{name}}, {{date}}",
+        "goalName": "Obiettivo: {{name}}",
+        "goalDate": "Data dell'obiettivo: {{date}}",
+        "period": "Dal {{from}} al {{to}} (giorni UTC)"
+      },
+      "limits": {
+        "title": "Limiti da conoscere",
+        "utc": "I giorni e le settimane sono in UTC (da lunedì a domenica): vicino alla mezzanotte un allenamento può cadere nel giorno prima o dopo rispetto al tuo orologio.",
+        "multisport": "Gli allenamenti multisport si pianificano ma non vengono mai abbinati a un'attività: restano «non abbinabili».",
+        "mixed": "La settimana in corso mescola giorni già passati e giorni ancora da svolgere: il carico svolto arriva fino a oggi, quello pianificato è dell'intera settimana.",
+        "analytics": "Il carico svolto e la curva di forma vengono da analytics e arrivano solo fino a oggi: se il servizio non risponde vedi solo il pianificato."
+      }
+    },
+    "loadReasons": {
+      "timeout": "il servizio di analisi non ha risposto in tempo",
+      "network": "non è stato possibile raggiungere il servizio di analisi",
+      "unauthorized": "l'accesso al servizio di analisi non è stato autorizzato",
+      "server-error": "il servizio di analisi ha avuto un errore",
+      "no-token": "la sessione non è valida per il servizio di analisi",
+      "bad-request": "la richiesta al servizio di analisi non era valida",
+      "not-found": "il servizio di analisi non ha trovato i dati richiesti",
+      "invalid-response": "la risposta del servizio di analisi non era valida",
+      "thresholds-missing": "mancano le soglie o le zone dell'atleta per calcolare il carico pianificato",
+      "planned-load-unavailable": "il carico pianificato non è calcolabile o è parziale",
+      "not-computed": "analytics non ha ancora calcolato il carico",
+      "other": "motivo non riconosciuto"
+    },
+    "match": {
+      "title": "Allenamento abbinato",
+      "loading": "Caricamento dell'abbinamento…",
+      "errorLabel": "Abbinamento non disponibile",
+      "error": "Non è stato possibile caricare l'abbinamento.",
+      "notReady": "L'attività non è ancora disponibile per l'abbinamento: l'elaborazione può richiedere qualche istante. Riprova tra poco.",
+      "retry": "Riprova",
+      "none": "Nessun allenamento abbinato a questa attività.",
+      "rules": "Si abbina in automatico a un allenamento dello stesso sport e dello stesso giorno (UTC) con durata o distanza entro il {{percent}}% del previsto. A mano puoi sceglierne uno dello stesso sport entro {{days}} giorni UTC.",
+      "noCandidates": "Nessun allenamento dello stesso sport entro {{days}} giorni UTC: non c'è nulla da abbinare.",
+      "unknownEntry": "Allenamento pianificato",
+      "cancel": "Annulla",
+      "explanation": {
+        "automatic": "Abbinato in automatico: stesso sport e stesso giorno (UTC) dell'allenamento, e la {{criterion}} differisce meno del {{tolerance}} da quella pianificata.",
+        "score": "Punteggio {{score}} su 1.",
+        "criteria": {
+          "duration": "durata",
+          "distance": "distanza",
+          "either": "durata o la distanza"
+        },
+        "manual": "Abbinato da te: l'hai scelto o confermato tu. A mano si abbina un'attività dello stesso sport entro {{days}} giorni UTC dall'allenamento.",
+        "automaticBare": "Abbinato in automatico: stesso sport e stesso giorno (UTC) dell'allenamento."
+      },
+      "load": {
+        "value": "Carico: {{performed}} TSS svolti su {{planned}} TSS pianificati per questo allenamento (rapporto {{ratio}}).",
+        "valueNoRatio": "Carico: {{performed}} TSS svolti su {{planned}} TSS pianificati per questo allenamento.",
+        "unavailable": "Carico non calcolabile: {{reason}}."
+      },
+      "actions": {
+        "confirm": "Conferma l'abbinamento",
+        "change": "Cambia allenamento",
+        "choose": "Abbina un allenamento",
+        "dissolve": "Sciogli l'abbinamento"
+      },
+      "choose": {
+        "legend": "Scegli l'allenamento da abbinare",
+        "score": "Punteggio {{score}}",
+        "noScore": "nessun punteggio automatico",
+        "alreadyMatched": "Ha già un'altra attività abbinata: quell'abbinamento verrà sciolto.",
+        "required": "Scegli un allenamento da abbinare.",
+        "submit": "Abbina a questo allenamento"
+      },
+      "dissolve": {
+        "question": "Sciogliere l'abbinamento con «{{title}}»? L'allenamento tornerà non svolto e la coppia non verrà più riproposta in automatico.",
+        "confirm": "Sì, sciogli"
+      },
+      "done": {
+        "confirmed": "Abbinamento confermato: da ora è un abbinamento a mano.",
+        "changed": "Abbinamento aggiornato: ora è «{{title}}» (a mano). L'allenamento «{{previous}}» non risulta più svolto.",
+        "created": "Abbinamento creato: «{{title}}» (a mano).",
+        "dissolved": "Abbinamento sciolto. L'allenamento «{{title}}» non risulta più svolto e non verrà riproposto in automatico."
+      },
+      "errors": {
+        "network": "Non è stato possibile raggiungere il servizio. Riprova.",
+        "server": "Il servizio ha avuto un errore. Riprova più tardi.",
+        "conflict": "L'allenamento è stato modificato altrove: ho ricaricato i dati e le modifiche non salvate sono state scartate. Ripeti l'azione se serve.",
+        "entryGone": "L'allenamento non esiste più: ho ricaricato i dati.",
+        "activityGone": "L'attività non è disponibile per l'abbinamento.",
+        "noActiveMatch": "Non c'è più un abbinamento da sciogliere: ho ricaricato i dati.",
+        "unexpected": "Non è stato possibile completare l'operazione.",
+        "notCandidate": {
+          "sport-mismatch": "Non si può abbinare: l'allenamento e l'attività sono di sport diversi.",
+          "outside-window": "Non si può abbinare: l'attività è a più di {{days}} giorni UTC dall'allenamento.",
+          "multisport": "Non si può abbinare: gli allenamenti multisport non si abbinano mai."
+        }
+      },
+      "notFound": "Attività non trovata: non è più disponibile per l'abbinamento. Torna all'elenco delle attività."
+    },
+    "library": {
+      "title": "Libreria allenamenti",
+      "description": "I tuoi modelli di allenamento, con gli step e l'esportazione.",
+      "backToList": "Torna all'elenco",
+      "moveUp": "Sposta su: {{name}}",
+      "moveDown": "Sposta giù: {{name}}",
+      "remove": "Rimuovi: {{name}}",
+      "up": "Su",
+      "down": "Giù",
+      "removeShort": "Rimuovi",
+      "moved": "{{name}} spostato in posizione {{position}} di {{total}}.",
+      "removed": "{{name}} rimosso.",
+      "sports": {
+        "run": "Corsa",
+        "ride": "Bici",
+        "swim": "Nuoto",
+        "multisport": "Multisport"
+      },
+      "kinds": {
+        "warmup": "Riscaldamento",
+        "work": "Lavoro",
+        "recovery": "Recupero",
+        "cooldown": "Defaticamento",
+        "other": "Altro"
+      },
+      "units": {
+        "watt": "Watt (W)",
+        "bpm": "Battiti al minuto (bpm)",
+        "s/km": "Secondi per km (s/km)",
+        "s/100m": "Secondi per 100 m (s/100m)",
+        "m/s": "Metri al secondo (m/s)"
+      },
+      "unitShort": {
+        "watt": "W",
+        "bpm": "bpm",
+        "s/km": "s/km",
+        "s/100m": "s/100m",
+        "m/s": "m/s"
+      },
+      "metrics": {
+        "hr": "Frequenza cardiaca",
+        "power": "Potenza",
+        "run_pace": "Ritmo di corsa",
+        "swim_pace": "Ritmo di nuoto"
+      },
+      "step": {
+        "name": "Step {{number}}",
+        "add": "Aggiungi step",
+        "addTo": "Aggiungi step a: {{owner}}",
+        "addShort": "Aggiungi step",
+        "added": "Step aggiunto.",
+        "none": "Nessuno step.",
+        "kind": "Tipo di step",
+        "note": "Nota (facoltativa)"
+      },
+      "repeat": {
+        "name": "Ripetizione {{number}}",
+        "add": "Aggiungi ripetizione",
+        "addTo": "Aggiungi ripetizione a: {{owner}}",
+        "addShort": "Aggiungi ripetizione",
+        "added": "Ripetizione aggiunta.",
+        "tooDeep": "Le ripetizioni si annidano al massimo su due livelli.",
+        "repetitions": "Numero di ripetizioni",
+        "hint": "Da {{min}} a {{max}}."
+      },
+      "segment": {
+        "name": "Segmento {{number}}",
+        "scoped": "Segmento {{segment}}, {{name}}",
+        "sportName": "Segmento {{number}}: {{sport}}",
+        "transitionName": "Segmento {{number}}: transizione",
+        "moveUp": "Sposta su: {{name}}",
+        "moveDown": "Sposta giù: {{name}}",
+        "remove": "Rimuovi: {{name}}",
+        "removed": "{{name}} rimosso.",
+        "moved": "Segmento spostato in posizione {{position}} di {{total}}.",
+        "added": "Segmento aggiunto.",
+        "sport": "Sport del segmento",
+        "transitionSeconds": "Durata della transizione (secondi)",
+        "addSport": "Aggiungi segmento di sport",
+        "addTransition": "Aggiungi transizione"
+      },
+      "duration": {
+        "kind": "Durata dello step",
+        "kinds": {
+          "time": "A tempo",
+          "distance": "A distanza",
+          "open": "Aperta"
+        },
+        "seconds": "Tempo (secondi)",
+        "meters": "Distanza (metri)"
+      },
+      "target": {
+        "legend": "Target di intensità",
+        "relative": "Target relativo",
+        "absolute": "Target assoluto",
+        "none": "Nessuno",
+        "zone": "Zona",
+        "percent": "Percentuale della soglia",
+        "range": "Intervallo",
+        "metric": "Grandezza",
+        "zoneNumber": "Zona",
+        "zoneOption": "Zona {{zone}}",
+        "percentMin": "Percentuale minima",
+        "percentMax": "Percentuale massima",
+        "percentHint": "Per un valore singolo ripeti lo stesso numero. Massimo {{max}}.",
+        "unit": "Unità",
+        "min": "Minimo",
+        "max": "Massimo",
+        "rangeHint": "Per un valore singolo ripeti lo stesso numero. Per i ritmi sono solo limiti numerici.",
+        "notAllowed": "{{name}} (non ammessa per questo sport)"
+      },
+      "fieldErrors": {
+        "required": "Questo campo è obbligatorio.",
+        "invalid-type": "Il valore non è del tipo giusto.",
+        "invalid-format": "Il formato non è valido.",
+        "out-of-range": "Il valore è fuori dai limiti ammessi.",
+        "incompatible-unit": "L'unità o la grandezza non è ammessa per questo sport.",
+        "nesting-too-deep": "Le ripetizioni si annidano al massimo su due livelli.",
+        "too-many-steps": "Ci sono troppi step: il massimo è 200 (le ripetizioni non si contano due volte).",
+        "min-greater-than-max": "Il minimo supera il massimo.",
+        "not-finite": "Il valore non è un numero valido.",
+        "sport-mismatch": "Lo sport non corrisponde a quello degli step.",
+        "unknown-value": "Il valore non è tra quelli ammessi.",
+        "unknown-field": "Campo non riconosciuto.",
+        "exclusive-fields": "Questi campi non si possono usare insieme.",
+        "other": "Il valore non è valido."
+      },
+      "errors": {
+        "network": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
+        "server": "Il servizio non risponde in questo momento. Riprova tra poco.",
+        "unexpected": "Operazione non riuscita. Riprova.",
+        "templateNotFound": "Questo template non esiste più.",
+        "templateLimit": "Hai raggiunto il numero massimo di template: eliminane qualcuno prima di crearne altri.",
+        "entryLimit": "Hai raggiunto il numero massimo di voci di calendario: cancellane qualcuna prima di aggiungerne altre.",
+        "tooManySteps": "L'allenamento ha troppi passi, ripetizioni comprese, per un file FIT: riduci gli step o le ripetizioni.",
+        "retry": "Riprova",
+        "load": "Non è stato possibile caricare i dati. Riprova.",
+        "notNumber": "Inserisci un numero."
+      },
+      "conflict": {
+        "message": "Il template è stato modificato altrove dopo che lo hai aperto, quindi non è stato salvato. Ricarica la versione salvata: le modifiche non salvate di questa pagina andranno perse.",
+        "reload": "Ricarica la versione salvata",
+        "reloaded": "Versione salvata ricaricata."
+      },
+      "editor": {
+        "titleNew": "Nuovo template",
+        "titleEdit": "Modifica template",
+        "loading": "Caricamento del template…",
+        "created": "Template creato.",
+        "saved": "Template salvato.",
+        "name": "Nome",
+        "sport": "Sport",
+        "description": "Descrizione (facoltativa)",
+        "steps": "Step",
+        "segments": "Segmenti",
+        "stepCount": "Step: {{current}} su {{max}} (le ripetizioni non si contano due volte).",
+        "invalid_one": "Il template non è stato salvato: correggi il campo evidenziato.",
+        "invalid_other": "Il template non è stato salvato: correggi i {{count}} campi evidenziati.",
+        "invalidOther": "Alcuni errori non riguardano un campo che puoi modificare qui.",
+        "save": "Salva",
+        "unsaved": "Modifiche non salvate",
+        "savedVersion": "Versione salvata",
+        "savedVersionHint": "Anteprima, totali, esportazione e pianificazione si riferiscono all'ultima versione salvata, non alle modifiche non salvate.",
+        "saveFirst": "Salva il template per vedere l'anteprima, i totali e usare esportazione e «Pianifica».",
+        "sportChange": {
+          "title": "Sostituire gli step?",
+          "message": "Passando tra sport singolo e multisport gli step attuali vengono sostituiti da quelli di partenza: le modifiche fatte agli step andranno perse.",
+          "confirm": "Sostituisci gli step",
+          "cancel": "Mantieni gli step"
+        }
+      },
+      "list": {
+        "filter": "Filtra per sport",
+        "allSports": "Tutti gli sport",
+        "new": "Nuovo template",
+        "empty": "Non hai ancora nessun template: creane uno per iniziare.",
+        "emptyFiltered": "Nessun template per questo sport.",
+        "label": "Elenco dei template",
+        "loading": "Caricamento dei template…",
+        "duration": "Durata",
+        "distance": "Distanza",
+        "partial": "almeno {{value}} (parziale)",
+        "open": "Apri il template: {{name}}",
+        "openShort": "Apri"
+      },
+      "preview": {
+        "title": "Anteprima del profilo di intensità",
+        "chartLabel": "Profilo di intensità del template: intensità di ogni step nel tempo, relativa alla soglia.",
+        "series": "Intensità (1 = soglia)",
+        "axisX": "Tempo (minuti)",
+        "axisY": "Intensità (1 = soglia)",
+        "noIntensity": "L'intensità non è disponibile: servono target e soglie risolvibili. I dati di ogni step sono nella tabella.",
+        "gaps_one": "{{count}} step non ha un'intensità disponibile: nel grafico è un vuoto.",
+        "gaps_other": "{{count}} step non hanno un'intensità disponibile: nel grafico sono vuoti.",
+        "hidden_one": "{{count}} step senza durata nota non è disegnato.",
+        "hidden_other": "{{count}} step senza durata nota non sono disegnati.",
+        "collapsed": "Le ripetizioni non sono espanse nel grafico (troppi step): ogni blocco compare una volta sola. La tabella riporta il numero di ripetizioni.",
+        "tableLabel": "Step del template con durata, target e intensità",
+        "columns": {
+          "step": "Step",
+          "kind": "Tipo",
+          "duration": "Durata",
+          "distance": "Distanza",
+          "repetitions": "Ripetizioni",
+          "target": "Target risolto",
+          "intensity": "Intensità",
+          "status": "Stato"
+        },
+        "transition": "Transizione",
+        "resolved": "Risolto",
+        "openValue": "libera"
+      },
+      "totals": {
+        "title": "Totali",
+        "duration": "Durata",
+        "distance": "Distanza",
+        "load": "Carico (TSS)",
+        "notComputable": "non calcolabile",
+        "atLeast": "almeno {{value}}",
+        "partial": "Totale parziale: alcuni step non hanno un valore noto.",
+        "why_one": "Perché è parziale ({{count}} step)",
+        "why_other": "Perché è parziale ({{count}} step)",
+        "analyticsDown": "Le soglie e le zone non sono disponibili in questo momento: i target relativi non sono risolti e il carico può essere parziale o assente.",
+        "method": "Metodo del carico:",
+        "noMethod": "nessun metodo applicabile."
+      },
+      "reasons": {
+        "missing-threshold": "manca una soglia dell'atleta",
+        "invalid-threshold": "la soglia non è utilizzabile",
+        "missing-zone": "manca una zona dell'atleta",
+        "invalid-zone": "la zona non è utilizzabile",
+        "no-target": "lo step non ha un target",
+        "invalid-target": "il target non è valido",
+        "open-step": "durata libera",
+        "invalid-duration": "durata non valida",
+        "duration-unknown": "durata non nota",
+        "distance-unknown": "distanza non nota",
+        "open-ended-target": "target con un limite aperto",
+        "no-power-target": "manca un target di potenza",
+        "no-speed-target": "manca un target di ritmo o velocità",
+        "unsupported-sport": "sport senza metodo di carico",
+        "other": "motivo non descritto"
+      },
+      "methods": {
+        "power-np-coggan": "potenza (potenza normalizzata, Coggan)",
+        "pace-run-rtss": "ritmo di corsa (rTSS)",
+        "pace-swim-stss": "ritmo di nuoto (sTSS)",
+        "hr-banister-trimp": "frequenza cardiaca (TRIMP di Banister)",
+        "hr-banister-trimp-male": "frequenza cardiaca (TRIMP di Banister, uomo)",
+        "hr-banister-trimp-female": "frequenza cardiaca (TRIMP di Banister, donna)",
+        "other": "metodo non descritto"
+      },
+      "export": {
+        "title": "Esporta in FIT",
+        "help": "Scarica un file FIT workout dell'ultima versione salvata. I target relativi sono convertiti con le soglie e le zone di oggi.",
+        "helpMultisport": "Un file FIT contiene un solo sport: scarica un file per ogni segmento di sport. Le transizioni non hanno un file. I target relativi sono convertiti con le soglie e le zone di oggi.",
+        "download": "Scarica FIT",
+        "segment": "Scarica FIT: segmento {{number}} ({{sport}})",
+        "done": "File scaricato: {{filename}}.",
+        "warningsTitle": "Il file è stato scaricato, ma con queste avvertenze:",
+        "warnings": {
+          "unresolved-target": "Alcuni step hanno un target che non è stato possibile convertire: nel file sono senza target (aperti).",
+          "thresholds-missing": "Manca una soglia o una zona dell'atleta, necessaria a convertire i target relativi.",
+          "analytics-unavailable": "Soglie e zone non erano disponibili in questo momento, quindi i target relativi non sono stati convertiti.",
+          "unknown": "Il servizio ha segnalato un'avvertenza non descritta."
+        }
+      },
+      "plan": {
+        "title": "Pianifica",
+        "day": "Giorno",
+        "utcHint": "Il giorno è in UTC.",
+        "action": "Pianifica",
+        "done": "Allenamento pianificato per il {{day}}.",
+        "goToCalendar": "Vai al calendario"
+      },
+      "delete": {
+        "action": "Elimina il template",
+        "title": "Eliminare il template?",
+        "prompt": "«{{name}}» verrà eliminato. Le voci di calendario già create restano (sono copie del template); i piani che lo usano andranno corretti.",
+        "confirm": "Elimina",
+        "cancel": "Annulla",
+        "done": "Template eliminato.",
+        "conflict": "Il template è stato modificato altrove: riaprilo per vedere la versione aggiornata e poi riprova a eliminarlo."
+      }
+    },
+    "calendar": {
+      "title": "Calendario",
+      "description": "Gli allenamenti pianificati e svolti, per settimana e per mese. I giorni sono in UTC.",
+      "view": {
+        "label": "Vista",
+        "week": "Settimana",
+        "month": "Mese"
+      },
+      "nav": {
+        "label": "Navigazione del calendario",
+        "previous": "Periodo precedente",
+        "next": "Periodo successivo",
+        "today": "Oggi"
+      },
+      "range": {
+        "week": "Settimana {{week}}: {{from}} – {{to}}"
+      },
+      "utc": {
+        "note": "Tutti i giorni del calendario sono giorni UTC (tempo coordinato universale), non quelli del tuo fuso orario: un allenamento vicino alla mezzanotte può cadere nel giorno prima o dopo rispetto al tuo orologio. Oggi (UTC): {{day}}."
+      },
+      "loading": "Caricamento del calendario…",
+      "empty": "Nessun allenamento pianificato in questo periodo.",
+      "emptyDay": "Nessun allenamento.",
+      "count_one": "{{count}} allenamento",
+      "count_other": "{{count}} allenamenti",
+      "today": "oggi",
+      "close": "Annulla",
+      "addToDay": "Aggiungi allenamento",
+      "addToDayNamed": "Aggiungi allenamento: {{day}}",
+      "selectedDay": "Giorno selezionato: {{day}}",
+      "month": {
+        "group": "Giorni del mese",
+        "cell_one": "{{day}}: {{count}} allenamento",
+        "cell_other": "{{day}}: {{count}} allenamenti",
+        "cellNone": "{{day}}: nessun allenamento"
+      },
+      "value": {
+        "atLeast": "almeno {{value}} (parziale)",
+        "unknownPartial": "non calcolabile",
+        "tss": "{{value}} TSS"
+      },
+      "plannedLine": "Previsto: durata {{duration}}, distanza {{distance}}, carico {{load}}",
+      "totalLine": "Totale: durata {{duration}}, distanza {{distance}}, carico {{load}}",
+      "state": {
+        "planned": "Pianificato",
+        "missed": "Non svolto",
+        "notMatchable": "Non abbinabile (multisport)",
+        "matchedAutomatic": "Svolto, abbinato automaticamente",
+        "matchedManual": "Svolto, abbinato a mano",
+        "dissolved": "Abbinamento sciolto: {{reason}}"
+      },
+      "dissolvedReasons": {
+        "athlete-dissolved": "lo hai sciolto tu",
+        "manual-replaced": "è stato sostituito da un abbinamento manuale",
+        "activity-reassigned": "l'attività è stata abbinata a un altro allenamento",
+        "entry-moved": "l'allenamento è stato spostato oltre {{days}} giorni dall'attività",
+        "sport-changed": "lo sport dell'allenamento è cambiato",
+        "activity-removed": "l'attività è stata rimossa",
+        "reevaluated": "dopo il ricalcolo non era più proposto",
+        "other": "motivo non descritto"
+      },
+      "adherence": {
+        "line": "Aderenza di volume: {{value}}",
+        "values": "durata {{duration}}, distanza {{distance}}",
+        "unavailable": "Aderenza di volume non disponibile."
+      },
+      "actions": {
+        "move": "Sposta",
+        "moveNamed": "Sposta: {{title}}",
+        "copy": "Copia",
+        "copyNamed": "Copia: {{title}}",
+        "edit": "Modifica",
+        "editNamed": "Modifica: {{title}}",
+        "delete": "Elimina",
+        "deleteNamed": "Elimina: {{title}}"
+      },
+      "move": {
+        "day": "Nuovo giorno",
+        "hint": "Giorno UTC (non quello del tuo fuso orario).",
+        "confirm": "Conferma lo spostamento",
+        "done": "«{{title}}» spostato al {{day}}."
+      },
+      "copy": {
+        "day": "Giorno della copia",
+        "hint": "Giorno UTC (non quello del tuo fuso orario). La copia è un allenamento nuovo, senza abbinamento.",
+        "confirm": "Conferma la copia",
+        "done": "«{{title}}» copiato al {{day}}."
+      },
+      "edit": {
+        "title": "Titolo",
+        "hint": "Cambia il titolo, lo sport o gli step di questo allenamento.",
+        "loading": "Lettura dell'allenamento…",
+        "save": "Salva",
+        "done": "Allenamento salvato.",
+        "scope": "Le modifiche valgono solo per questo allenamento: il template da cui è stato creato non cambia. La voce risulterà modificata a mano.",
+        "matchNote": "Questa voce è abbinata a un'attività: salvando, l'abbinamento viene rivalutato. Un abbinamento manuale resta solo se lo sport non cambia e l'attività è entro {{days}} giorni UTC dall'allenamento; quelli automatici si ricalcolano.",
+        "invalid_one": "L'allenamento non è stato salvato: correggi il campo evidenziato.",
+        "invalid_other": "L'allenamento non è stato salvato: correggi i {{count}} campi evidenziati."
+      },
+      "delete": {
+        "question": "Eliminare «{{title}}» del {{day}}? L'operazione non si può annullare.",
+        "confirm": "Conferma l'eliminazione",
+        "done": "«{{title}}» eliminato."
+      },
+      "add": {
+        "open": "Pianifica un allenamento",
+        "template": "Template",
+        "choose": "Scegli un template",
+        "chooseError": "Scegli un template.",
+        "day": "Giorno",
+        "utcHint": "Giorno UTC (non quello del tuo fuso orario).",
+        "submit": "Pianifica",
+        "loadingTemplates": "Caricamento dei template…",
+        "none": "Non hai ancora nessun template: creane uno nella Libreria.",
+        "goToLibrary": "Vai alla Libreria",
+        "done": "«{{title}}» pianificato per il {{day}}."
+      },
+      "export": {
+        "title": "Esporta in ICS",
+        "help": "Scarica un file ICS con gli allenamenti dell'intervallo scelto (al massimo 366 giorni), da importare in un altro calendario. Le date sono in UTC.",
+        "from": "Dal",
+        "to": "Al",
+        "action": "Scarica ICS",
+        "done": "File scaricato: {{filename}}.",
+        "errors": {
+          "invalid-query": "Indica la data iniziale e quella finale.",
+          "invalid-range": "La data iniziale non può essere dopo quella finale.",
+          "range-too-large": "L'intervallo può durare al massimo 366 giorni."
+        }
+      },
+      "totals": {
+        "title": "Carico pianificato per settimana",
+        "week": "Settimana {{week}}: {{from}} – {{to}}",
+        "none": "nessun allenamento"
+      },
+      "table": {
+        "title": "Tabella equivalente alla griglia",
+        "entriesLabel": "Allenamenti del periodo, con giorno, stato, aderenza e carico pianificato",
+        "day": "Giorno (UTC)",
+        "entry": "Allenamento",
+        "sport": "Sport",
+        "state": "Stato",
+        "adherence": "Aderenza",
+        "duration": "Durata",
+        "distance": "Distanza",
+        "load": "Carico (TSS)",
+        "week": "Settimana",
+        "entries": "Allenamenti",
+        "daysLabel": "Carico pianificato per giorno",
+        "noDays": "Nessun giorno con allenamenti in questo periodo."
+      },
+      "errors": {
+        "network": "Impossibile raggiungere il server. Controlla la connessione e riprova.",
+        "server": "Il servizio non risponde in questo momento. Riprova tra poco.",
+        "unexpected": "Risposta inattesa dal server. Riprova.",
+        "conflict": "La voce è stata modificata altrove. Ricarica il calendario: le modifiche non salvate vengono scartate.",
+        "notFound": "Questo allenamento non esiste più: ricarica il calendario.",
+        "templateNotFound": "Questo template non esiste più: scegline un altro.",
+        "entryLimit": "Hai raggiunto il limite di 5000 allenamenti nel calendario: eliminane qualcuno.",
+        "retry": "Riprova",
+        "reload": "Ricarica il calendario",
+        "reloaded": "Calendario ricaricato."
+      },
+      "edited": "Modificato a mano",
+      "refreshing": "Aggiornamento in corso…"
+    },
+    "plans": {
+      "title": "Piani di allenamento",
+      "description": "Piani periodizzati con macrociclo, mesocicli e microcicli.",
+      "back": "Torna all'elenco",
+      "phases": {
+        "base": "Base",
+        "build": "Sviluppo",
+        "peak": "Picco",
+        "taper": "Taper",
+        "race": "Gara",
+        "recovery": "Recupero"
+      },
+      "list": {
+        "label": "Elenco dei piani",
+        "loading": "Caricamento dei piani…",
+        "empty": "Non hai ancora nessun piano: creane uno o parti da una bozza.",
+        "count_one": "{{count}} piano su un massimo di {{limit}}",
+        "count_other": "{{count}} piani su un massimo di {{limit}}",
+        "new": "Nuovo piano",
+        "newDraft": "Crea da una bozza",
+        "open": "Apri il piano: {{name}}",
+        "openShort": "Apri",
+        "weeks_one": "{{count}} settimana",
+        "weeks_other": "{{count}} settimane",
+        "noGoal": "Nessun obiettivo",
+        "goal": "Obiettivo: {{goal}}",
+        "applied": "Applicato dal {{date}}",
+        "notApplied": "Non ancora applicato"
+      },
+      "errors": {
+        "load": "Non è stato possibile caricare i piani.",
+        "loadPlan": "Non è stato possibile caricare il piano.",
+        "retry": "Riprova",
+        "notFound": "Il piano non esiste più.",
+        "unexpected": "Non è stato possibile completare l'operazione.",
+        "network": "Non riesco a raggiungere il servizio: controlla la connessione e riprova.",
+        "server": "Il servizio dei piani ha avuto un problema: riprova tra poco.",
+        "format": "La risposta del servizio non è nel formato atteso.",
+        "planLimit": "Hai raggiunto il numero massimo di piani: eliminane uno prima di crearne un altro.",
+        "entryLimit": "Il calendario ha raggiunto il numero massimo di voci: elimina qualche allenamento e riprova.",
+        "applyInvalid": "Il piano non può essere applicato: controlla la data di inizio e che i template degli allenamenti esistano ancora e siano dello sport del piano."
+      },
+      "fieldErrors": {
+        "required": "Il campo è obbligatorio.",
+        "invalid-type": "Il valore non è del tipo atteso.",
+        "invalid-format": "Il formato non è valido.",
+        "out-of-range": "Valore fuori dall'intervallo consentito.",
+        "not-finite": "Scrivi un numero valido.",
+        "sport-mismatch": "Lo sport non corrisponde a quello del piano.",
+        "template-not-found": "Il template non esiste più.",
+        "unknown-value": "Valore non riconosciuto.",
+        "unknown-field": "Campo non riconosciuto.",
+        "exclusive-fields": "Questi campi non si possono usare insieme.",
+        "invalid-document": "Il documento del piano non è valido.",
+        "phase-order": "L'ordine delle fasi non è valido.",
+        "taper-not-at-race": "Il taper non termina il giorno della gara.",
+        "gap": "C'è un buco di settimane prima di questo mesociclo.",
+        "overlap": "Questo mesociclo si sovrappone al precedente.",
+        "other": "Valore non valido."
+      },
+      "coherence": {
+        "title": "Il piano non è coerente",
+        "phase-order": "{{where}}: l'ordine delle fasi non è valido (la gara è in coda, il taper la precede).",
+        "taper-not-at-race": "Il taper non termina il giorno della gara: controlla la data della gara e la struttura delle settimane.",
+        "gap": "{{where}}: tra questo mesociclo e il precedente c'è un buco di settimane.",
+        "overlap": "{{where}}: questo mesociclo si sovrappone al precedente."
+      },
+      "where": {
+        "week": "Settimana {{number}}",
+        "mesocycle": "Mesociclo {{number}}"
+      },
+      "editor": {
+        "titleNew": "Nuovo piano",
+        "titleEdit": "Modifica il piano",
+        "titleDraft": "Bozza da confermare",
+        "loading": "Caricamento del piano…",
+        "name": "Nome del piano",
+        "sport": "Sport",
+        "goalName": "Nome dell'obiettivo",
+        "goalDate": "Data della gara",
+        "goalDateHint": "Giorno UTC. Con la data della gara l'ultimo giorno del piano è il giorno di gara.",
+        "goalType": "Tipo di gara",
+        "startKnown": "Data di inizio: {{date}}",
+        "startUnknown": "Data di inizio: non ancora impostata (si imposta applicando il piano al calendario).",
+        "save": "Salva il piano",
+        "saveDraft": "Conferma e salva il piano",
+        "unsaved": "Modifiche non salvate",
+        "created": "Piano creato.",
+        "saved": "Piano salvato.",
+        "reloaded": "Piano ricaricato.",
+        "invalid_one": "Il piano non è stato salvato: correggi il campo evidenziato.",
+        "invalid_other": "Il piano non è stato salvato: correggi i {{count}} campi evidenziati.",
+        "invalidOther": "Alcuni errori non riguardano un campo che puoi modificare qui: riprova o ricarica il piano.",
+        "conflict": "Il piano è stato modificato altrove. Ricarica per vedere la versione aggiornata: le modifiche non salvate vengono scartate.",
+        "reload": "Ricarica il piano",
+        "draftNoteLabel": "Bozza non salvata",
+        "draftNote": "Questa bozza non è ancora salvata: modificala se vuoi e poi confermala con «Conferma e salva il piano». Finché non la confermi non esiste nessun piano.",
+        "sportChange": {
+          "title": "Sport cambiato",
+          "message_one": "Il piano ha già {{count}} allenamento: se il suo template è di un altro sport va controllato, altrimenti il servizio lo segnala. La modifica dello sport non è ancora salvata.",
+          "message_other": "Il piano ha già {{count}} allenamenti: quelli con un template di un altro sport vanno controllati, altrimenti il servizio li segnala. La modifica dello sport non è ancora salvata."
+        },
+        "startDraft": "Data di inizio: non ancora impostata (si imposta applicando il piano al calendario). La data scelta per la bozza ({{date}}) sarà proposta all'applicazione."
+      },
+      "structure": {
+        "title": "Struttura del piano",
+        "total": "Settimane totali: {{count}} su un massimo di {{max}}",
+        "maxReached": "Hai raggiunto il massimo di {{max}} settimane.",
+        "perMesocycle": "Un mesociclo ha da 1 a 6 settimane.",
+        "mesocycle": "Mesociclo {{number}}: {{phase}}",
+        "week": "Settimana {{number}}",
+        "phase": "Fase del mesociclo {{number}}",
+        "mesoName": "Nome del mesociclo {{number}} (facoltativo)",
+        "phaseWeeks": "Durata indicativa della fase: {{min}}–{{max}} settimane (convenzione del servizio: il servizio decide).",
+        "moveUp": "Sposta su il mesociclo {{number}}",
+        "moveDown": "Sposta giù il mesociclo {{number}}",
+        "removeMeso": "Rimuovi il mesociclo {{number}}",
+        "addWeek": "Aggiungi una settimana al mesociclo {{number}}",
+        "removeWeek": "Rimuovi la settimana {{number}}",
+        "tss": "TSS obiettivo, settimana {{number}}",
+        "hours": "Ore obiettivo, settimana {{number}}",
+        "recovery": "Settimana di scarico, settimana {{number}}",
+        "taperDays": "Durata del taper del mesociclo {{number}} (giorni)",
+        "taperReduction": "Riduzione del volume del mesociclo {{number}} (%)",
+        "newPhase": "Fase del nuovo mesociclo",
+        "addMeso": "Aggiungi il mesociclo",
+        "loadHint": "Serve almeno un carico obiettivo per settimana: TSS, ore o entrambi.",
+        "recoveryShort": "Settimana di scarico",
+        "addWeekShort": "Aggiungi una settimana"
+      },
+      "workouts": {
+        "group": "Allenamenti, settimana {{week}}",
+        "add": "Aggiungi un allenamento alla settimana {{week}}",
+        "day": "Giorno dell'allenamento {{number}}, settimana {{week}}",
+        "template": "Template dell'allenamento {{number}}, settimana {{week}}",
+        "remove": "Rimuovi l'allenamento {{number}}, settimana {{week}}",
+        "dayOption": "Giorno {{day}}",
+        "dayOptionDate": "Giorno {{day}} ({{date}})",
+        "choose": "Scegli un template",
+        "missing": "Template non più disponibile",
+        "noTemplates": "Non ci sono template di questo sport: creane uno nella Libreria per inserirlo nei giorni.",
+        "none": "Nessun allenamento in questa settimana.",
+        "loading": "Caricamento dei template…",
+        "error": "Non è stato possibile caricare i template: l'elenco non è disponibile.",
+        "addShort": "Aggiungi un allenamento",
+        "unknown": "Template (elenco non disponibile)",
+        "templateWithSport": "{{name}} ({{sport}})"
+      },
+      "warnings": {
+        "title": "Avvisi di convenzione",
+        "intro": "Sono convenzioni di allenamento, non soglie di sicurezza né indicazioni mediche: non bloccano il salvataggio.",
+        "none": "Nessun avviso sull'ultima versione salvata.",
+        "dirty": "Gli avvisi si riferiscono all'ultima versione salvata, non alle modifiche in corso.",
+        "convention": "È una convenzione di allenamento, non una soglia di sicurezza.",
+        "fromService": "Testo del servizio:",
+        "codes": {
+          "load-increase-over-10-percent": "{{where}}: il carico sale di oltre il 10% rispetto alla settimana di riferimento.",
+          "no-recovery-week-over-4": "{{where}}: più di 4 settimane consecutive senza una settimana di scarico.",
+          "taper-shorter-than-7-days": "{{where}}: il taper dura meno di 7 giorni.",
+          "goal-date-past": "La data dell'obiettivo è già passata.",
+          "other": "Avviso del servizio."
+        }
+      },
+      "preview": {
+        "title": "Anteprima del carico",
+        "metric": "Grandezza dell'anteprima",
+        "tss": "TSS obiettivo",
+        "hours": "Ore obiettivo",
+        "chartHours": "Carico settimanale obiettivo in ore, per settimana del piano",
+        "chartTss": "Carico settimanale obiettivo in TSS, per settimana del piano",
+        "legendLoad": "Settimane di carico",
+        "legendRecovery": "Settimane di scarico",
+        "axisX": "Settimana del piano",
+        "axisHours": "Ore",
+        "axisTss": "TSS",
+        "gaps_one": "{{count}} settimana senza questo valore: nel grafico è vuota.",
+        "gaps_other": "{{count}} settimane senza questo valore: nel grafico sono vuote.",
+        "none": "Nessuna settimana ha un carico obiettivo: inserisci TSS o ore per vedere l'anteprima.",
+        "tableLabel": "Carico obiettivo per settimana",
+        "datesDeduced": "Date dedotte dalla data della gara: l'ultimo giorno del piano è il giorno di gara.",
+        "yes": "Sì",
+        "no": "No",
+        "columns": {
+          "week": "Settimana",
+          "dates": "Date (UTC)",
+          "phase": "Fase",
+          "recovery": "Scarico",
+          "tss": "TSS obiettivo",
+          "hours": "Ore obiettivo"
+        }
+      },
+      "apply": {
+        "title": "Applica al calendario",
+        "intro": "Genera le voci di calendario del piano a partire da una data di inizio: ogni settimana del piano è una finestra di 7 giorni da quella data, in giorni UTC. Usa la versione salvata del piano.",
+        "day": "Data di inizio dell'applicazione",
+        "dayHint": "Primo giorno della prima settimana (giorno UTC).",
+        "action": "Applica al calendario",
+        "reapply": "Riapplica al calendario",
+        "reapplyWarning": "Riapplicare sostituisce solo le voci del piano future, non abbinate e non modificate a mano: le voci passate, abbinate a un'attività o modificate a mano restano dove sono.",
+        "confirm": "Conferma la riapplicazione",
+        "cancel": "Annulla",
+        "dirty": "Salva le modifiche prima di applicare: l'applicazione usa la versione salvata del piano.",
+        "resultTitle": "Esito dell'applicazione",
+        "replaced": "Sostituite: {{count}}",
+        "added": "Aggiunte: {{count}}",
+        "unchanged": "Rimaste uguali: {{count}}",
+        "preserved": "Preservate: {{count}}",
+        "preservedWithReasons": "Preservate: {{count}} ({{reasons}})",
+        "reasons": {
+          "past_one": "{{count}} già passata",
+          "past_other": "{{count}} già passate",
+          "matched_one": "{{count}} abbinata a un'attività",
+          "matched_other": "{{count}} abbinate a un'attività",
+          "modified_one": "{{count}} modificata a mano",
+          "modified_other": "{{count}} modificate a mano",
+          "unknown": "{{count}} per un altro motivo"
+        },
+        "goToCalendar": "Vai al calendario"
+      },
+      "comparison": {
+        "title": "Confronto settimanale: pianificato e svolto",
+        "notApplied": "Applica il piano al calendario per confrontarlo con quanto svolto.",
+        "loading": "Caricamento del confronto…",
+        "error": "Non è stato possibile caricare il confronto.",
+        "errorLabel": "Confronto non disponibile",
+        "retry": "Riprova",
+        "scope": "Le settimane sono finestre di 7 giorni dalla data di inizio del piano (non necessariamente da lunedì a domenica), in giorni UTC. Il carico svolto viene da analytics fino a oggi. La settimana in corso è parziale e le settimane future mostrano solo il pianificato.",
+        "summaryPast_one": "{{count}} settimana passata",
+        "summaryPast_other": "{{count}} settimane passate",
+        "summaryCurrent": "{{count}} in corso",
+        "summaryFuture_one": "{{count}} futura",
+        "summaryFuture_other": "{{count}} future",
+        "noteLabel": "Come leggere il rapporto",
+        "note": "Il rapporto svolto/pianificato divide il carico svolto per quello pianificato della stessa settimana: non misura la qualità dell'allenamento né l'aderenza alle singole sedute, e non è un obiettivo da raggiungere o superare.",
+        "statusLabel": "Stato del carico svolto",
+        "unavailable": "Il carico svolto non è disponibile in questo momento: {{reason}}. Vedi solo il pianificato.",
+        "partial": "Analytics ha segnalato un problema ({{reason}}): alcuni valori possono mancare o essere parziali.",
+        "reasons": {
+          "timeout": "il servizio di analisi non ha risposto in tempo",
+          "unauthorized": "l'accesso al servizio di analisi non è stato autorizzato",
+          "server-error": "il servizio di analisi ha avuto un errore",
+          "no-token": "la sessione non è valida per il servizio di analisi",
+          "bad-request": "la richiesta al servizio di analisi non era valida",
+          "other": "motivo non riconosciuto",
+          "network": "non è stato possibile raggiungere il servizio di analisi",
+          "not-found": "il servizio di analisi non ha trovato i dati richiesti"
+        },
+        "metric": "Grandezza del confronto",
+        "metricTss": "TSS",
+        "metricHours": "Ore",
+        "chartTss": "Confronto settimanale tra carico pianificato e svolto in TSS",
+        "chartHours": "Confronto settimanale tra carico pianificato e svolto in ore",
+        "legendPlanned": "Pianificato",
+        "legendPerformed": "Svolto",
+        "axisX": "Settimana del piano",
+        "tableLabel": "Confronto settimanale tra carico pianificato e svolto",
+        "columns": {
+          "week": "Settimana",
+          "dates": "Date (UTC)",
+          "state": "Stato",
+          "phase": "Fase",
+          "plannedTss": "TSS pianificato",
+          "performedTss": "TSS svolto",
+          "ratioTss": "TSS svolto / pianificato",
+          "plannedHours": "Ore pianificate",
+          "performedHours": "Ore svolte",
+          "ratioHours": "Ore svolte / pianificate"
+        },
+        "states": {
+          "past": "Passata",
+          "current": "In corso: svolto fino a oggi (parziale)",
+          "future": "Futura: solo pianificato"
+        },
+        "sources": {
+          "target": "obiettivo",
+          "entries": "voci del piano"
+        },
+        "planned": "{{value}} ({{source}})",
+        "plannedPartial": "almeno {{value}} ({{source}}, parziale)",
+        "notSet": "non impostato",
+        "unavailableValue": "non disponibile",
+        "ratio": "{{value}} %",
+        "summary": "{{past}}, {{current}}, {{future}}.",
+        "chartDescription": "Gli stessi valori sono nella tabella del confronto, qui sotto."
+      },
+      "delete": {
+        "action": "Elimina il piano",
+        "prompt": "Eliminare «{{name}}»? Le voci di calendario già generate restano nel calendario, senza piano né fase. L'azione non si può annullare.",
+        "confirm": "Conferma l'eliminazione",
+        "cancel": "Annulla",
+        "done": "Piano «{{name}}» eliminato."
+      },
+      "draft": {
+        "title": "Crea da una bozza",
+        "intro": "Inserisci i dati della gara e le ore che hai a disposizione: il servizio ricava una bozza con regole fisse. La bozza non è salvata finché non la confermi e puoi modificarla.",
+        "raceName": "Nome della gara (facoltativo)",
+        "raceType": "Tipo di gara (facoltativo)",
+        "raceDate": "Data della gara",
+        "raceDateHint": "Giorno UTC: è l'ultimo giorno del piano.",
+        "sport": "Sport",
+        "weeklyHours": "Ore settimanali disponibili",
+        "weeklyHoursHint": "Da 1 a 100.",
+        "days": "Giorni di allenamento disponibili",
+        "dayNames": {
+          "monday": "lunedì",
+          "tuesday": "martedì",
+          "wednesday": "mercoledì",
+          "thursday": "giovedì",
+          "friday": "venerdì",
+          "saturday": "sabato",
+          "sunday": "domenica"
+        },
+        "startDate": "Data di inizio (facoltativa)",
+        "startDateHint": "Giorno UTC. Senza data il servizio ancora il piano alla gara.",
+        "submit": "Genera la bozza",
+        "assumptionsTitle": "Ipotesi usate per la bozza",
+        "assumptionsIntro": "Le ipotesi sono convenzioni di allenamento, non prescrizioni né indicazioni mediche.",
+        "assumptionsLanguage": "I testi delle ipotesi sono scritti dal servizio.",
+        "assumptionsLabel": "Ipotesi della bozza",
+        "defaultName": "Piano di allenamento"
+      },
+      "discard": {
+        "keep": "Continua a modificare",
+        "draft": {
+          "title": "Scartare la bozza?",
+          "message": "La bozza non è stata salvata: se esci, andrà persa e dovrai generarla di nuovo.",
+          "confirm": "Scarta la bozza"
+        },
+        "changes": {
+          "title": "Scartare le modifiche?",
+          "message": "Le modifiche al piano non sono state salvate: se esci, andranno perse.",
+          "confirm": "Scarta le modifiche"
         }
       }
     }

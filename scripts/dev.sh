@@ -3,8 +3,8 @@
 #
 # Stessa interfaccia e stessi messaggi di scripts/dev.ps1 (DEC-009):
 #   1. infrastruttura (PostgreSQL/TimescaleDB e NATS) con "compose -f deploy/compose.yaml up -d";
-#   2. compilazione, una volta sola e in sequenza, di identity, ingestion, activities, analytics e gateway;
-#   3. i cinque servizi, uno alla volta (identity per primo, il gateway per ultimo: ha bisogno di identity
+#   2. compilazione, una volta sola e in sequenza, di identity, ingestion, activities, analytics, training-plan e gateway;
+#   3. i sei servizi, uno alla volta (identity per primo, il gateway per ultimo: ha bisogno di identity
 #      in salute), con "dotnet run --no-build" in ambiente Development;
 #   4. il web (Vite) su http://localhost:5173.
 # Resta in primo piano: Ctrl+C ferma i servizi e il web (l'infrastruttura resta attiva).
@@ -36,12 +36,13 @@ PID_FILE="$LOG_DIR/pids"
 WEB_DIR="$ROOT/src/web"
 
 # L'ordine è quello di avvio: identity prima di tutti (il gateway, che parte per ultimo, ha bisogno di identity).
-SERVICE_NAMES=(identity ingestion activities analytics gateway)
+SERVICE_NAMES=(identity ingestion activities analytics training-plan gateway)
 SERVICE_CSPROJ=(
   "src/services/identity/src/Metrica.Identity/Metrica.Identity.csproj"
   "src/services/ingestion/src/Metrica.Ingestion/Metrica.Ingestion.csproj"
   "src/services/activities/src/Metrica.Activities/Metrica.Activities.csproj"
   "src/services/analytics/src/Metrica.Analytics/Metrica.Analytics.csproj"
+  "src/services/training-plan/src/Metrica.TrainingPlan/Metrica.TrainingPlan.csproj"
   "src/services/gateway/src/Metrica.Gateway/Metrica.Gateway.csproj"
 )
 SERVICE_HEALTH=(
@@ -49,11 +50,12 @@ SERVICE_HEALTH=(
   "http://127.0.0.1:5081/health/live"
   "http://127.0.0.1:5082/health/live"
   "http://127.0.0.1:5084/health/live"
+  "http://127.0.0.1:5085/health/live"
   "http://localhost:5080/health/live"
 )
 WEB_URL="http://localhost:5173"
 NATS_HEALTH="http://127.0.0.1:8222/healthz"
-APP_PORTS=(5080 5081 5082 5083 5084 5173)
+APP_PORTS=(5080 5081 5082 5083 5084 5085 5173)
 INFRA_PORTS=(4222 5432 8222)
 
 NO_INFRA=0
@@ -84,7 +86,7 @@ show_help() {
   cat <<'EOF'
 Uso: scripts/dev.sh [opzioni]
 
-Avvia l'infrastruttura (PostgreSQL e NATS), compila identity, ingestion, activities, analytics e gateway,
+Avvia l'infrastruttura (PostgreSQL e NATS), compila identity, ingestion, activities, analytics, training-plan e gateway,
 li avvia in sviluppo e avvia il web su http://localhost:5173. Resta in primo piano:
 Ctrl+C ferma i servizi e il web (l'infrastruttura resta attiva).
 
@@ -322,7 +324,7 @@ show_remaining_listeners() {
       busy=1
     fi
   done
-  [ "$busy" = 0 ] && ok "Nessuna delle porte 5080-5084 e 5173 è in ascolto."
+  [ "$busy" = 0 ] && ok "Nessuna delle porte 5080-5085 e 5173 è in ascolto."
   return 0
 }
 
@@ -465,11 +467,12 @@ show_summary() {
   echo
   ok "Tutto avviato."
   [ "$NO_WEB" = 1 ] || echo "  Web:         $WEB_URL   (apri questo indirizzo; /api è inoltrato al gateway)"
-  echo "  Gateway:     http://localhost:5080   (/api/bff, /api/identity, /api/ingestion, /api/activities, /api/analytics)"
+  echo "  Gateway:     http://localhost:5080   (/api/bff, /api/identity, /api/ingestion, /api/activities, /api/analytics, /api/training-plan)"
   echo "  Identity:    http://127.0.0.1:5083"
   echo "  Ingestion:   http://127.0.0.1:5081"
   echo "  Activities:  http://127.0.0.1:5082"
   echo "  Analytics:   http://127.0.0.1:5084"
+  echo "  TrainingPlan: http://127.0.0.1:5085"
   echo "  NATS:        nats://127.0.0.1:4222   (monitor http://127.0.0.1:8222)"
   echo "  PostgreSQL:  127.0.0.1:5432"
   echo "  Log:         $LOG_DIR  (un file per servizio)"
@@ -547,7 +550,7 @@ if [ "$NO_WEB" = 1 ]; then need_web=0; else need_web=1; fi
 check_prerequisites "$need_containers" "$need_web"
 
 if [ "$NO_WEB" = 1 ]; then
-  assert_ports_free "Chiudi i processi che le occupano (o fermali con scripts/dev.sh --stop se li ha avviati questo script) e riprova." 5080 5081 5082 5083 5084
+  assert_ports_free "Chiudi i processi che le occupano (o fermali con scripts/dev.sh --stop se li ha avviati questo script) e riprova." 5080 5081 5082 5083 5084 5085
 else
   assert_ports_free "Chiudi i processi che le occupano (o fermali con scripts/dev.sh --stop se li ha avviati questo script) e riprova." "${APP_PORTS[@]}"
 fi

@@ -1,7 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { cn } from '@/shared/ui';
-import { LoadingStatus } from './LoadingStatus';
+import { cn, LoadingStatus } from '@/shared/ui';
 import { RequestError } from './RequestError';
 
 interface QueryBodyProps<T> {

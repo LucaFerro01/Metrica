@@ -6,7 +6,7 @@ Punto d'ingresso unico verso i servizi (YARP). **Non contiene logica di business
 - **Dati posseduti:** nessuno.
 - **Eventi:** nessuno (nessuna dipendenza da NATS né da `Metrica.Messaging`).
 - **Dipendenze:** solo `Yarp.ReverseProxy`, `Microsoft.AspNetCore.Authentication.OpenIdConnect` (client OIDC del BFF, T08) e `Metrica.ServiceDefaults` (correlationId, `/health/live`, telemetria, log JSON).
-- **Stato:** walking skeleton implementato (T14) e, con la feature `identity`, BFF, rotte protette dalla sessione e CSRF (T08, T09); decisione in [ADR 0009](../../../ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md). Con la feature `strava-sync` (T04): rotta pubblica del webhook di Strava e blocco dei percorsi interni di `identity`, decisioni DEC-003 e DEC-016 di [ADR 0010](../../../ARCHITECTURE/adr/0010-sincronizzazione-strava.md). In sviluppo il tunnel per il webhook punta a questo gateway (porta 5080), non a Vite (`docs/getting-started.md`). Con la feature `analytics` ([ADR 0011](../../../ARCHITECTURE/adr/0011-analisi-e-metriche.md), DEC-012): rotta `/api/analytics/{**remainder}` (policy `session`, prefisso tolto) e cluster `analytics` verso `127.0.0.1:5084`, scope `analytics` richiesto dal BFF; le sessioni già aperte richiedono un nuovo accesso.
+- **Stato:** walking skeleton implementato (T14) e, con la feature `identity`, BFF, rotte protette dalla sessione e CSRF (T08, T09); decisione in [ADR 0009](../../../ARCHITECTURE/adr/0009-autenticazione-identity-openiddict.md). Con la feature `strava-sync` (T04): rotta pubblica del webhook di Strava e blocco dei percorsi interni di `identity`, decisioni DEC-003 e DEC-016 di [ADR 0010](../../../ARCHITECTURE/adr/0010-sincronizzazione-strava.md). In sviluppo il tunnel per il webhook punta a questo gateway (porta 5080), non a Vite (`docs/getting-started.md`). Con la feature `analytics` ([ADR 0011](../../../ARCHITECTURE/adr/0011-analisi-e-metriche.md), DEC-012): rotta `/api/analytics/{**remainder}` (policy `session`, prefisso tolto) e cluster `analytics` verso `127.0.0.1:5084`, scope `analytics` richiesto dal BFF; le sessioni già aperte richiedono un nuovo accesso. Con la feature `training-plan` ([ADR 0012](../../../ARCHITECTURE/adr/0012-programmazione-e-matching.md), DEC-009): rotta `/api/training-plan/{**remainder}` (policy `session`, prefisso tolto, `ActivityTimeout` 100 s) e cluster `training-plan` verso `127.0.0.1:5085`, scope `training-plan` richiesto dal BFF; anche qui le sessioni già aperte richiedono un nuovo accesso.
 
 Vedi [`ARCHITECTURE/01-services.md`](../../../ARCHITECTURE/01-services.md).
 
@@ -22,11 +22,12 @@ un metodo inconsueto (TRACE, PROPFIND…) su un percorso valido arriva al backen
 | `/api/ingestion/{**remainder}` | `ingestion` (`http://127.0.0.1:5081`) | `/{**remainder}` (es. `POST /api/ingestion/uploads` → `POST /uploads`) |
 | `/api/activities` e `/api/activities/{**remainder}` | `activities` (`http://127.0.0.1:5082`) | `/activities/{**remainder}` (es. `/api/activities` → `/activities`, `/api/activities/{id}` → `/activities/{id}`) |
 | `/api/analytics/{**remainder}` | `analytics` (`http://127.0.0.1:5084`) | `/{**remainder}` (prefisso `/api/analytics` tolto, come per ingestion; es. `GET /api/analytics/profile` → `GET /profile`) |
+| `/api/training-plan/{**remainder}` | `training-plan` (`http://127.0.0.1:5085`) | `/{**remainder}` (prefisso `/api/training-plan` tolto; es. `GET /api/training-plan/calendar` → `GET /calendar`); policy `session`, `ActivityTimeout` 100 s |
 | `/webhooks/strava/{**remainder}` (pubblica, fuori da `/api`) | `ingestion` | lo stesso percorso e la stessa query, **senza** togliere alcun prefisso (vedi «Webhook di Strava») |
 
 - Un'unica rotta per servizio: `/api/activities/{**remainder}` accetta anche `/api/activities` senza resto. Il prefisso si toglie con
   `PathRemovePrefix` (per activities solo `/api`, così `/activities` resta nel percorso).
-- `/api/activitiesXYZ`, `/api/ingestionXYZ` e `/api/analyticsXYZ` **non** corrispondono (il confine è il segmento): 404 dal gateway.
+- `/api/activitiesXYZ`, `/api/ingestionXYZ`, `/api/analyticsXYZ` e `/api/training-planXYZ` **non** corrispondono (il confine è il segmento): 404 dal gateway.
 - **Barra finale** (conservata, mai raddoppiata): `/api/activities/` → il backend riceve `/activities/`; `/api/activities/{id}/` →
   `/activities/{id}/`; `/api/ingestion/uploads/` → `/uploads/`. ASP.NET Core ignora la barra finale nelle rotte (verificato con un
   test su una minimal API vera), quindi `GET /activities/` risponde come `GET /activities`.
@@ -124,9 +125,9 @@ contattare identity** per i percorsi che, dopo la rimozione del prefisso `/api/i
 ## Configurazione
 
 `appsettings.json`: Kestrel **solo** su `http://localhost:5080` (DEC-009: il gateway ascolta su `localhost`, i servizi su `127.0.0.1`;
-mai `0.0.0.0`), `Gateway:MaxRequestBodyBytes` (e, facoltativa, `Gateway:Webhook:{MaxBodyBytes, PermitPerMinute}`) e la sezione `ReverseProxy` (rotte e cluster, indirizzi `127.0.0.1:5081`, `127.0.0.1:5082`, `127.0.0.1:5083` e `127.0.0.1:5084`).
+mai `0.0.0.0`), `Gateway:MaxRequestBodyBytes` (e, facoltativa, `Gateway:Webhook:{MaxBodyBytes, PermitPerMinute}`) e la sezione `ReverseProxy` (rotte e cluster, indirizzi `127.0.0.1:5081`, `127.0.0.1:5082`, `127.0.0.1:5083`, `127.0.0.1:5084` e `127.0.0.1:5085`).
 `AllowedHosts` è `*` (limite noto: nessuna restrizione dell'`Host`; ristretto a `localhost;127.0.0.1` fermerebbe il DNS rebinding, non il CSRF). Il CSRF è chiuso dall'intestazione obbligatoria `X-Metrica-Csrf: 1` sui metodi non sicuri (T09, DEC-011) e dalla sessione (un form cross-site non può né impostare l'intestazione né ottenere un token). `appsettings.Development.json` (T08) contiene solo `Auth` e `Bff` con i valori di sviluppo (secret `dev_only_gateway_secret`); nessuna identità di sviluppo fissa (l'identità la dà la sessione). Il dev server di Vite
-inoltra `/api` al gateway. Per ridefinire un indirizzo: `ReverseProxy:Clusters:<ingestion|activities|analytics|identity>:Destinations:primary:Address`.
+inoltra `/api` al gateway. Per ridefinire un indirizzo: `ReverseProxy:Clusters:<ingestion|activities|analytics|identity|training-plan>:Destinations:primary:Address`.
 
 ## Salute
 
@@ -157,7 +158,7 @@ il processo è vivo: il gateway non ha database e non sonda i backend, la cui sa
 ## Sessione BFF (T08)
 
 Il gateway è il client OIDC riservato `metrica-gateway` di `identity` (DEC-002): codice + PKCE, token **solo sul server**, al browser un
-cookie opaco. Le rotte `/api/ingestion`, `/api/activities` e `/api/analytics` richiedono la sessione (vedi sotto); il CSRF di `/api/*` vale anche per `/api/analytics`.
+cookie opaco. Le rotte `/api/ingestion`, `/api/activities`, `/api/analytics` e `/api/training-plan` richiedono la sessione (vedi sotto); il CSRF di `/api/*` vale anche per `/api/analytics` e `/api/training-plan`.
 
 - **Endpoint** (tutti sotto `/api/bff`): `GET /login?next=` (avvia l'accesso; `next` solo percorso locale: inizia con `/`, non con `//` né
   `/\`, nessun carattere di controllo, altrimenti 400 `urn:metrica:problem:invalid-next` senza contattare il provider; predefinito `/`),
@@ -178,7 +179,7 @@ cookie opaco. Le rotte `/api/ingestion`, `/api/activities` e `/api/analytics` ri
 - **Configurazione OIDC senza discovery** (`BffOidcConfigurationManager`, DEC-006/DEC-019): issuer `Auth:Issuer`; endpoint di autorizzazione
   pubblico `Auth:Issuer` + `/connect/authorize`; token e revoca interni `Auth:BackchannelAddress` + `/connect/token` e `/connect/revocation`;
   chiavi dal `JwksConfigurationManager`. `redirect_uri` = `Bff:PublicOrigin` + `/api/bff/signin-oidc`, mai ricavato da `Host`.
-  Scope: `openid profile offline_access activities ingestion analytics`. Le sessioni aperte prima dell'aggiunta di `analytics` hanno un access token senza l'audience `metrica-analytics` (e il refresh non può ampliare lo scope): serve un **nuovo accesso**.
+  Scope: `openid profile offline_access activities ingestion analytics training-plan`. Le sessioni aperte prima dell'aggiunta di `analytics` o di `training-plan` hanno un access token senza l'audience `metrica-analytics` o `metrica-training-plan` (e il refresh non può ampliare lo scope): serve un **nuovo accesso**.
 - **Canale interno** (DEC-022): se `Auth:BackchannelAddress` è `http` (solo loopback fuori da Development) le chiamate interne di token e
   revoca portano `X-Forwarded-Proto: https`.
 - **Rinnovo** (`ISessionTokenProvider`/`SessionTokenProvider`): l'access token si rinnova col refresh token quando scade entro

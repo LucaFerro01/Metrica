@@ -33,9 +33,18 @@ interface ActivityDetailPageProps {
    * Se manca, il dettaglio è identico a prima.
    */
   metricsSection?: ComponentType<MetricsSectionProps>;
+  /**
+   * Sezione opzionale «Allenamento abbinato» (REQ-037), con le stesse regole di `metricsSection`: la passa la composizione in `app`,
+   * questa feature non sa chi la fornisce. Se manca, il dettaglio è identico a prima.
+   */
+  matchSection?: ComponentType<MatchSectionProps>;
 }
 
 export interface MetricsSectionProps {
+  activityId: string;
+}
+
+export interface MatchSectionProps {
   activityId: string;
 }
 
@@ -45,7 +54,7 @@ export interface MetricsSectionProps {
  * Un id che non è un UUID o che il server non conosce (404, identico per un'attività altrui) dà la stessa
  * pagina «Attività non trovata».
  */
-export function ActivityDetailPage({ activityId, backSearch = {}, metricsSection }: ActivityDetailPageProps) {
+export function ActivityDetailPage({ activityId, backSearch = {}, metricsSection, matchSection }: ActivityDetailPageProps) {
   const { t } = useTranslation();
   const validId = isActivityId(activityId);
 
@@ -94,7 +103,7 @@ export function ActivityDetailPage({ activityId, backSearch = {}, metricsSection
     );
   }
 
-  return <DetailBody activity={query.data} activityId={activityId} back={back} MetricsSection={metricsSection} />;
+  return <DetailBody activity={query.data} activityId={activityId} back={back} MetricsSection={metricsSection} MatchSection={matchSection} />;
 }
 
 function isNotFound(error: unknown): boolean {
@@ -106,11 +115,13 @@ function DetailBody({
   activityId,
   back,
   MetricsSection,
+  MatchSection,
 }: {
   activity: ActivityDetail;
   activityId: string;
   back: ReactNode;
   MetricsSection: ComponentType<MetricsSectionProps> | undefined;
+  MatchSection: ComponentType<MatchSectionProps> | undefined;
 }) {
   const { t } = useTranslation();
   const { distance, duration, elevation, metric, dateTime } = useFormatters();
@@ -137,6 +148,8 @@ function DetailBody({
       </dl>
 
       {MetricsSection ? <MetricsSection activityId={activityId} /> : null}
+
+      {MatchSection ? <MatchSection activityId={activityId} /> : null}
 
       <SegmentsSection segments={activity.segments} source={activity.source} />
 

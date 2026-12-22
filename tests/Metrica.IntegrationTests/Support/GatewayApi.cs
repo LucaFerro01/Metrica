@@ -38,6 +38,9 @@ internal sealed record ApiResponse(HttpStatusCode Status, string Body, string? M
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    /// <summary>Corpo grezzo (byte): serve per i file binari (FIT); <see cref="Body"/> e' lo stesso corpo letto come testo.</summary>
+    public byte[] RawBody { get; init; } = [];
+
     /// <summary>Intestazioni della risposta (anche quelle del contenuto), nomi senza distinzione di maiuscole.</summary>
     public IReadOnlyDictionary<string, string[]> Headers { get; init; } = new Dictionary<string, string[]>();
 
@@ -79,9 +82,13 @@ internal sealed record ApiResponse(HttpStatusCode Status, string Body, string? M
             headers[header.Key] = [.. header.Value];
         }
 
-        return new ApiResponse(response.StatusCode, await response.Content.ReadAsStringAsync(), response.Content.Headers.ContentType?.MediaType)
+        // Prima il testo (decodifica e BOM come prima), poi i byte dallo stesso contenuto gia' in memoria.
+        var text = await response.Content.ReadAsStringAsync();
+        var raw = await response.Content.ReadAsByteArrayAsync();
+        return new ApiResponse(response.StatusCode, text, response.Content.Headers.ContentType?.MediaType)
         {
             Headers = headers,
+            RawBody = raw,
         };
     }
 

@@ -26,6 +26,7 @@ public sealed class CsrfTests
                 "/api/activities",
                 "/api/activities/" + Id,
                 "/api/analytics/profile",
+                "/api/training-plan/plans",
                 "/api/identity/account/login",
                 "/api/identity/connect/token",
                 "/api/bff/logout",
@@ -174,6 +175,21 @@ public sealed class CsrfTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(method, scenario.AssertReachedOnly(scenario.Analytics).Method);
+    }
+
+    [Theory]
+    [InlineData("POST", "/api/training-plan/plans")]
+    [InlineData("PUT", "/api/training-plan/plans/" + Id)]
+    [InlineData("DELETE", "/api/training-plan/plans/" + Id)]
+    public async Task TrainingPlanWithTheHeader_TheRequestPasses_AndReachesOnlyTrainingPlan(string method, string path)
+    {
+        await using var scenario = await Scenario.StartAsync();
+        var cookie = await scenario.SignInAsync();
+
+        using var response = await scenario.Raw.SendAsync(Request(method, path, cookie, csrf: "1"));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(method, scenario.AssertReachedOnly(scenario.TrainingPlan).Method);
     }
 
     [Fact]

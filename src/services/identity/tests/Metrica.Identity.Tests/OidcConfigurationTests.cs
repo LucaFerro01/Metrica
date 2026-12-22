@@ -354,7 +354,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
             [
                 "ept:authorization", "ept:end_session", "ept:revocation", "ept:token",
                 "gt:authorization_code", "gt:refresh_token", "rst:code",
-                "scp:activities", "scp:analytics", "scp:ingestion", "scp:offline_access", "scp:openid", "scp:profile",
+                "scp:activities", "scp:analytics", "scp:ingestion", "scp:offline_access", "scp:openid", "scp:profile", "scp:training-plan",
             ],
             JsonArray(Column(row, "permissions")));
         Assert.Equal(["ft:pkce"], JsonArray(Column(row, "requirements")));
@@ -537,6 +537,7 @@ public sealed class OidcConfigurationTests(TimescaleFixture db, NatsFixture nats
                 "scp:offline_access",
                 "scp:openid",
                 "scp:profile",
+                "scp:training-plan",
             ],
             JsonArray(Column(row, "permissions")));
         Assert.Equal(["ft:pkce"], JsonArray(Column(row, "requirements")));

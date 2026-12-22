@@ -2,7 +2,7 @@
 
 Come avviare Metrica sul proprio computer, provarlo a mano, eseguire i test e risolvere i problemi più comuni. Il comando di avvio è uno solo per sistema operativo: gli script `scripts/dev.ps1` (Windows) e `scripts/dev.sh` (Linux, macOS, Git Bash) hanno le stesse opzioni e gli stessi messaggi.
 
-> **Stato:** scheletro del sistema con accesso e sincronizzazione Strava. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente (con la fonte e, per Strava, i segmenti) e, **solo se la accendi** (`Sync__Enabled=true`, vedi *Webhook di Strava*), la sincronizzazione delle attività da Strava: storico di 12 mesi, webhook, stato nel Profilo. Con i servizi `activities` e `analytics` c'è anche la pagina **Analisi** (profilo fisiologico, zone, carico, forma, record, stime; vedi *Provare l'analisi*). Mancano ancora pianificazione e Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
+> **Stato:** scheletro del sistema con accesso e sincronizzazione Strava. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente (con la fonte e, per Strava, i segmenti) e, **solo se la accendi** (`Sync__Enabled=true`, vedi *Webhook di Strava*), la sincronizzazione delle attività da Strava: storico di 12 mesi, webhook, stato nel Profilo. Con i servizi `activities` e `analytics` c'è anche la pagina **Analisi** (profilo fisiologico, zone, carico, forma, record, stime; vedi *Provare l'analisi*). Con `training-plan` ci sono anche la **Programmazione** (Libreria, Calendario, Piani e Dashboard; vedi *Provare la programmazione*). Manca ancora Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
 
 ## Prerequisiti
 
@@ -36,12 +36,12 @@ Lo script, in ordine:
 
 1. controlla i prerequisiti e che le porte da usare siano libere (in caso contrario dice quale processo le occupa);
 2. avvia l'infrastruttura con `docker compose -f deploy/compose.yaml up -d` (PostgreSQL con TimescaleDB e NATS; con `podman compose` se Docker manca o non risponde) e attende che siano pronti;
-3. compila **una volta sola e in sequenza** `identity`, `ingestion`, `activities`, `analytics` e `gateway` (cinque `dotnet run` paralleli si pesterebbero i file di compilazione condivisi);
-4. avvia i cinque servizi uno alla volta con `dotnet run --no-build`, in ambiente `Development`, e attende `/health/live` di ciascuno (identity, ingestion, activities, analytics, gateway): `identity` per primo (applica da sola la sua migrazione) e il `gateway` per ultimo, perché ha bisogno di `identity` in salute (chiavi e server OIDC);
+3. compila **una volta sola e in sequenza** `identity`, `ingestion`, `activities`, `analytics`, `training-plan` e `gateway` (sei `dotnet run` paralleli si pesterebbero i file di compilazione condivisi);
+4. avvia i sei servizi uno alla volta con `dotnet run --no-build`, in ambiente `Development`, e attende `/health/live` di ciascuno (identity, ingestion, activities, analytics, training-plan, gateway): `identity` per primo (applica da sola la sua migrazione) e il `gateway` per ultimo, perché ha bisogno di `identity` in salute (chiavi e server OIDC);
 5. avvia il web (`pnpm -C src/web dev`; se manca `src/web/node_modules` esegue prima `pnpm -C src/web install --frozen-lockfile`) e attende `http://localhost:5173`;
 6. stampa gli indirizzi utili e resta in primo piano.
 
-La **prima volta** servono alcuni minuti (immagini dei contenitori, ripristino dei pacchetti NuGet e npm, compilazione); i riavvii successivi richiedono circa 20 secondi con le immagini e le dipendenze già presenti (tempo misurato su una macchina di sviluppo; varia con il carico). I log di ogni processo sono in `.dev-logs/` (un file per servizio: `identity.log`, `ingestion.log`, `activities.log`, `analytics.log`, `gateway.log`, `web.log`; cartella ignorata da git); l'elenco dei processi avviati è in `.dev-logs/pids`.
+La **prima volta** servono alcuni minuti (immagini dei contenitori, ripristino dei pacchetti NuGet e npm, compilazione); i riavvii successivi richiedono circa 20 secondi con le immagini e le dipendenze già presenti (tempo misurato su una macchina di sviluppo; varia con il carico). I log di ogni processo sono in `.dev-logs/` (un file per servizio: `identity.log`, `ingestion.log`, `activities.log`, `analytics.log`, `training-plan.log`, `gateway.log`, `web.log`; cartella ignorata da git); l'elenco dei processi avviati è in `.dev-logs/pids`.
 
 ### Fermare
 
@@ -76,12 +76,14 @@ dotnet build src/services/identity/src/Metrica.Identity/Metrica.Identity.csproj
 dotnet build src/services/ingestion/src/Metrica.Ingestion/Metrica.Ingestion.csproj
 dotnet build src/services/activities/src/Metrica.Activities/Metrica.Activities.csproj
 dotnet build src/services/analytics/src/Metrica.Analytics/Metrica.Analytics.csproj
+dotnet build src/services/training-plan/src/Metrica.TrainingPlan/Metrica.TrainingPlan.csproj
 dotnet build src/services/gateway/src/Metrica.Gateway/Metrica.Gateway.csproj
 # un terminale per servizio, in questo ordine (identity prima del gateway), ambiente Development:
 dotnet run --no-build --project src/services/identity/src/Metrica.Identity
 dotnet run --no-build --project src/services/ingestion/src/Metrica.Ingestion
 dotnet run --no-build --project src/services/activities/src/Metrica.Activities
 dotnet run --no-build --project src/services/analytics/src/Metrica.Analytics
+dotnet run --no-build --project src/services/training-plan/src/Metrica.TrainingPlan
 dotnet run --no-build --project src/services/gateway/src/Metrica.Gateway
 pnpm -C src/web dev
 ```
@@ -107,15 +109,18 @@ curl.exe http://localhost:5173/api/identity/external/providers    # {"strava":fa
 | Componente | Indirizzo | Ascolta su |
 |---|---|---|
 | Web (Vite) | http://localhost:5173 | `localhost`. Inoltra `/api` al gateway (nessun CORS). |
-| Gateway (YARP, con BFF) | http://localhost:5080 | `localhost`. `/api/bff/{login,signin-oidc,logout,session}` (sessione), `/api/identity/{...}` → identity (senza sessione), `/api/ingestion/{...}` → ingestion e `/api/activities/{...}` → activities e `/api/analytics/{...}` → analytics (con sessione); `/webhooks/strava/{segreto}` → ingestion (pubblica, senza sessione né CSRF: è la rotta a cui deve puntare il tunnel per il webhook di Strava). |
+| Gateway (YARP, con BFF) | http://localhost:5080 | `localhost`. `/api/bff/{login,signin-oidc,logout,session}` (sessione), `/api/identity/{...}` → identity (senza sessione), `/api/ingestion/{...}` → ingestion, `/api/activities/{...}` → activities, `/api/analytics/{...}` → analytics e `/api/training-plan/{...}` → training-plan (con sessione); `/webhooks/strava/{segreto}` → ingestion (pubblica, senza sessione né CSRF: è la rotta a cui deve puntare il tunnel per il webhook di Strava). |
 | `identity` | http://127.0.0.1:5083 | solo `127.0.0.1`. Utenti, accesso, token, Strava; il browser lo vede come `/api/identity` sull'origine del web. |
 | `ingestion` | http://127.0.0.1:5081 | solo `127.0.0.1` |
 | `activities` | http://127.0.0.1:5082 | solo `127.0.0.1` |
 | `analytics` | http://127.0.0.1:5084 | solo `127.0.0.1`. API di profilo, zone, metriche e letture (dietro il gateway: `/api/analytics`); consuma gli eventi di `activities`. 401 senza token o con un'altra audience, 404 per un percorso che non esiste. |
+| `training-plan` | http://127.0.0.1:5085 | solo `127.0.0.1`. Piani di allenamento (dietro il gateway: `/api/training-plan`); il gateway chiede lo scope `training-plan` (audience `metrica-training-plan`). 401 senza token o con un'altra audience. |
 | PostgreSQL | `127.0.0.1:5432` (database `metrica`, uno schema e un ruolo per servizio) | solo `127.0.0.1` (compose) |
 | NATS | `nats://127.0.0.1:4222`, monitoraggio http://127.0.0.1:8222 (`/healthz`) | solo `127.0.0.1` (compose) |
 
-Ogni servizio espone `/health/live` e `/health/ready`. In `Development` `identity`, `ingestion`, `activities` e `analytics` pubblicano anche il documento OpenAPI (`/openapi/v1.json`).
+Ogni servizio espone `/health/live` e `/health/ready`. In `Development` `identity`, `ingestion`, `activities`, `analytics` e `training-plan` pubblicano anche il documento OpenAPI (`/openapi/v1.json`).
+
+**Nuovo accesso per `training-plan`.** Il gateway chiede ora anche lo scope `training-plan`: una sessione aperta prima dell'aggiornamento non lo ha. Esci e accedi di nuovo (o riavvia tutto con lo script), altrimenti le chiamate a `/api/training-plan` rispondono 401.
 
 **Origine pubblica.** Il browser deve usare sempre **http://localhost:5173** (DEC-017): è l'origine configurata in `Auth:Issuer` (`http://localhost:5173/api/identity`) e in `Bff:PublicOrigin` dei file `appsettings.Development.json`, quella dei `redirect_uri` di Strava e del gateway e quella a cui appartengono i cookie di sessione. Con `http://127.0.0.1:5173` o con la porta 5080 direttamente l'accesso non funziona (vedi *Problemi comuni*).
 
@@ -257,6 +262,25 @@ Republish__Enabled=true Republish__Round=1 bash scripts/dev.sh    # bash
 
 Il lavoro e i limiti sono descritti nel [README di `activities`](../src/services/activities/README.md) e in [ADR 0011](../ARCHITECTURE/adr/0011-analisi-e-metriche.md).
 
+## Provare la programmazione
+
+1. **Nuovo accesso.** Il gateway chiede ora anche lo scope `training-plan`: una sessione aperta prima dell'aggiornamento non lo ha. Esci e accedi di nuovo (o riavvia tutto con lo script), altrimenti le pagine rispondono 401. Il servizio `training-plan` (porta **5085**, solo `127.0.0.1`) si avvia con lo script insieme agli altri e applica da solo la sua migrazione `InitialTrainingPlanSchema` **solo in `Development`**; il suo log è `.dev-logs/training-plan.log`.
+2. **Profilo.** Per avere carico e target risolti inserisci in **Analisi** le soglie (FC massima e a riposo, FTP, soglia di ritmo, CSS): senza, durata e distanza si calcolano comunque, ma il carico (TSS) è «parziale» o assente e il motivo è scritto.
+3. **Libreria** (`/libreria`): crea un template (per esempio riscaldamento, un blocco di ripetizioni, defaticamento), guarda l'anteprima e i totali, esporta in **FIT** (uno per segmento sportivo se è multisport) e premi «Pianifica» su una data.
+4. **Calendario** (`/calendario`): vedi la voce nella settimana o nel mese, spostala, copiala, modifica titolo e step, esporta l'**ICS** di un intervallo (al più 366 giorni).
+5. **Piani** (`/piani`): crea una bozza con gara, data, sport, ore e giorni disponibili (con le ipotesi mostrate), modificala, salvala, applicala a una data di inizio e leggi il confronto settimanale pianificato/svolto.
+6. **Abbinamento:** carica (pagina Carica o Strava) un'attività dello stesso sport e giorno UTC con durata o distanza entro ±30% del pianificato: dopo pochi secondi la voce risulta abbinata. Nel **dettaglio attività** la sezione «Allenamento abbinato» mostra stato, spiegazione e aderenza e permette di confermare, cambiare (stesso sport, entro ±3 giorni) o sciogliere.
+7. **Dashboard** (`/dashboard`): settimana corrente con aderenza, prossimi allenamenti, carico, curva CTL/ATL/TSB e piano attivo.
+
+Configurazione (tutta in `appsettings.json` di `training-plan`, nessun segreto): `Analytics:InternalAddress` (`http://127.0.0.1:5084`) e `Analytics:TimeoutSeconds` (5), `Plans:SummariesDeadlineSeconds` (20, al più 300), `Consumers:ActivityStored|ActivityUpdated|ActivityRemoved:AckWaitSeconds` (120). Vedi il [README del servizio](../src/services/training-plan/README.md) e [ADR 0012](../ARCHITECTURE/adr/0012-programmazione-e-matching.md).
+
+Cose da sapere:
+
+- Le attività già presenti prima della feature si abbinano solo dopo la **ripubblicazione dello storico** di `activities` (vedi *Provare l'analisi*).
+- Il **file FIT non è stato provato su un dispositivo reale**: caricalo sul tuo dispositivo e verifica; i multisport si esportano un segmento alla volta.
+- I giorni sono giorni **UTC**; i multisport si pianificano ma non si abbinano; avvisi e default dei piani sono convenzioni, non soglie di sicurezza.
+- Con `analytics` spento le pagine restano utilizzabili ma il carico manca (ogni richiesta che serve le soglie può costare circa 2 s su Windows prima del timeout di 5 s).
+
 ## Test
 
 Dalla radice del repository.
@@ -285,7 +309,7 @@ pnpm -C src/web exec playwright install chromium   # una tantum: scarica il brow
 pnpm -C src/web test:e2e
 ```
 
-I test e2e avviano (o riusano) il dev server sulla porta 5173 e intercettano `/api/*`: non servono servizi né infrastruttura. Girano a 375 px e a 1280 px.
+I test e2e compilano e servono la **build di produzione** (`pnpm build && pnpm preview --port 5173 --strictPort`) sulla porta 5173 e intercettano `/api/*`: non servono servizi né infrastruttura. Girano a 375 px e a 1280 px, con un tentativo in più (`retries: 1`). **Se hai un `pnpm dev` acceso su 5173 spegnilo prima**: il test riuserebbe quel server, che compila a freddo i moduli lazy e fa scadere asserzioni corrette.
 
 **Prova sullo stack reale** (`real-stack.spec.ts`, solo desktop): con lo stack avviato dagli script, esegui
 
@@ -302,7 +326,7 @@ Attenzione: **ogni esecuzione aggiunge tre attività al database di sviluppo** (
 
 ## Rigenerare i tipi dell'API
 
-I tipi TypeScript del web sono generati dai documenti OpenAPI dei servizi e sono committati. Dopo aver cambiato le API, con `ingestion`, `activities`, `analytics` e `identity` avviati in `Development` (basta lo script, che li avvia tutti e cinque con il gateway):
+I tipi TypeScript del web sono generati dai documenti OpenAPI dei servizi e sono committati. Dopo aver cambiato le API, con `ingestion`, `activities`, `analytics`, `identity` e `training-plan` avviati in `Development` (basta lo script, che li avvia tutti con il gateway):
 
 ```bash
 pnpm -C src/web gen:api
@@ -380,10 +404,10 @@ e poi riavvia con lo script (le migrazioni ricreano le tabelle: dovrai registrar
 ├── ARCHITECTURE/            Architettura e decisioni (ADR)
 ├── deploy/                  compose.yaml (PostgreSQL/TimescaleDB, NATS), init del database, configurazione NATS
 ├── src/
-│   ├── services/            identity, ingestion, activities, analytics, gateway (con test) e i servizi ancora da fare
+│   ├── services/            identity, ingestion, activities, analytics, training-plan, gateway (con test)
 │   ├── shared/              contracts, ServiceDefaults, Messaging
 │   └── web/                 Front-end React (vedi il suo README)
 └── tests/                   Infrastruttura di test condivisa e test di integrazione end-to-end
 ```
 
-Ogni servizio ha un proprio `README.md` (responsabilità, API, dati posseduti, limiti noti): [`identity`](../src/services/identity/README.md), [`ingestion`](../src/services/ingestion/README.md), [`activities`](../src/services/activities/README.md), [`analytics`](../src/services/analytics/README.md), [`gateway`](../src/services/gateway/README.md). Le decisioni architetturali sono in [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
+Ogni servizio ha un proprio `README.md` (responsabilità, API, dati posseduti, limiti noti): [`identity`](../src/services/identity/README.md), [`ingestion`](../src/services/ingestion/README.md), [`activities`](../src/services/activities/README.md), [`analytics`](../src/services/analytics/README.md), [`training-plan`](../src/services/training-plan/README.md), [`gateway`](../src/services/gateway/README.md). Le decisioni architetturali sono in [`ARCHITECTURE/`](../ARCHITECTURE/README.md).

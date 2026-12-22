@@ -24,6 +24,13 @@ vi.mock('./analyticsLoader', async (importOriginal) => {
   };
 });
 
+// Il dettaglio compone anche «Allenamento abbinato» di `training-plan`: qui non interessa, e il suo chunk (pesante da trasformare ad ogni
+// `vi.resetModules`) rallenterebbe questi test. Un finto loader lo rende vuoto.
+vi.mock('./trainingPlanLoader', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./trainingPlanLoader')>();
+  return { ...original, loadTrainingPlan: () => Promise.resolve({ ActivityMatchSection: () => null, DashboardPage: () => null }) };
+});
+
 import { SectionBoundary } from './lazyAnalytics';
 
 const ID = activityId(7);

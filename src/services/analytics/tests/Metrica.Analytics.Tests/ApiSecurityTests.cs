@@ -35,6 +35,7 @@ public sealed class ApiSecurityTests(TimescaleFixture db, NatsFixture nats)
         { "PUT", "/load/settings" },
         { "GET", "/status" },
         { "GET", "/activities/00000000-0000-0000-0000-000000000001/metrics" },
+        { "GET", "/activities/load?ids=00000000-0000-0000-0000-000000000001" },
         { "GET", "/load?from=2026-08-01&to=2026-08-10" },
         { "GET", "/summaries?period=week&from=2026-08-01&to=2026-08-10" },
         { "GET", "/records" },
