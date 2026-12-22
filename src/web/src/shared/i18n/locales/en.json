@@ -16,7 +16,8 @@
     "short": {
       "dashboard": "Home",
       "calendar": "Agenda",
-      "activities": "Activity"
+      "activities": "Activity",
+      "analysis": "Stats"
     },
     "shortName": "{{short}}, {{full}}"
   },

@@ -26,7 +26,7 @@ export interface NavItem {
    * Etichetta più corta per la barra in basso, dove a 375 px otto voci lasciano circa 43 px a ciascuna: le etichette di più di otto
    * caratteri (o larghe, come «Calendar») verrebbero troncate. La barra laterale usa sempre quella intera.
    */
-  shortLabelKey?: 'nav.short.dashboard' | 'nav.short.calendar' | 'nav.short.activities';
+  shortLabelKey?: 'nav.short.dashboard' | 'nav.short.calendar' | 'nav.short.activities' | 'nav.short.analysis';
 }
 
 /** Voci della navigazione principale, condivise dalla barra in basso (telefono) e da quella laterale (desktop). */
@@ -37,6 +37,6 @@ export const navItems: readonly NavItem[] = [
   { to: PLANS_ROUTE, labelKey: 'nav.plans', icon: ListChecks },
   { to: '/activities', labelKey: 'nav.activities', shortLabelKey: 'nav.short.activities', icon: Activity },
   { to: '/upload', labelKey: 'nav.upload', icon: Upload },
-  { to: ANALYSIS_ROUTE, labelKey: 'nav.analysis', icon: ChartLine },
+  { to: ANALYSIS_ROUTE, labelKey: 'nav.analysis', shortLabelKey: 'nav.short.analysis', icon: ChartLine },
   { to: '/profilo', labelKey: 'nav.profile', icon: User },
 ];
