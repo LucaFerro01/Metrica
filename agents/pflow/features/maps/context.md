@@ -19,6 +19,7 @@ Mappa del percorso nel web (frontend completo, esclusa la PWA offline)
 ## Sessions
 - 2026-12-22 — development initialized
 - 2026-12-23 — T01 completato (tier strong, revisione indipendente Approved al primo giro; corrette tre osservazioni minori: cartelle con il punto, test sulla cartella predefinita per Linux, nota sui collegamenti; Gateway.Tests 554 verdi, build `-warnaserror` pulita)
+- 2026-12-23 — T02 completato (tier standard, revisione indipendente Approved al primo giro; rinforzati due test vacui e aggiunto quello sulle colonne corte; 40 test verdi, lint e typecheck puliti)
 
 ## Requirements
 [requirements.md](requirements.md): 22 requisiti e 6 scenari, approvati dall'utente il 2026-12-23; decisioni DEC-001…006 in [decisions.md](decisions.md).

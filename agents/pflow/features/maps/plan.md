@@ -94,7 +94,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 
 ### T02: modello del percorso (funzioni pure)
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-003, REQ-004, REQ-006 (DEC-004)
 **Depends on:** none
 **Tier:** standard — un modulo, interfacce note
@@ -153,7 +153,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 
 **Action:**
 - Prima di tutto verificare nei pacchetti installati le API di `maplibre-gl`, `pmtiles` e `@protomaps/basemaps` (non a memoria) e che Chromium headless di Playwright crei un contesto WebGL; se no, fermarsi e riferire.
-- `maplibreEngine.ts` (unico file che importa le librerie, caricato con `import()` solo se c'è un percorso): protocollo `pmtiles`, stile da `mapStyle.ts` (strati Protomaps chiaro/scuro, lingua dell'app, `glyphs` e `sprite` con URL assoluti della stessa origine), traccia per segmenti in tinta unica con bordo di contrasto, partenza (cerchio) e arrivo (quadrato), etichette, giri numerati e punto del cursore come `Marker` DOM (mai strati `symbol`: senza sfondo non ci sono `glyphs` né `sprite`); giri numerati diradati con `thinMarkers` a ogni fine zoom (partenza e arrivo sempre visibili), clic → `nearestIndex` entro 24 px.
+- `maplibreEngine.ts` (unico file che importa le librerie, caricato con `import()` solo se c'è un percorso): protocollo `pmtiles`, stile da `mapStyle.ts` (strati Protomaps chiaro/scuro, lingua dell'app, `glyphs` e `sprite` con URL assoluti della stessa origine), traccia per segmenti in tinta unica (saltando i segmenti di un solo punto, che una `LineString` non ammette) con bordo di contrasto, partenza (cerchio) e arrivo (quadrato), etichette, giri numerati e punto del cursore come `Marker` DOM (mai strati `symbol`: senza sfondo non ci sono `glyphs` né `sprite`); giri numerati diradati con `thinMarkers` a ogni fine zoom (partenza e arrivo sempre visibili), clic → `nearestIndex` entro 24 px.
 - Controlli: zoom, «inquadra tutto», `keyboard` attivo, `cooperativeGestures` con testi tradotti, bersagli di 44 px sul telefono, attribuzione «© OpenStreetMap, Protomaps» sempre espansa. Niente rotazione né inclinazione.
 - Sfondo: prima di aggiungerlo leggere l'intestazione del PMTiles; assente o illeggibile = solo fondo neutro e avviso `missing`; percorso fuori dai limiti = avviso `outside`. La traccia si disegna comunque.
 - Errori: `map.on('error')` gestito senza stampare; WebGL assente o chunk non caricato = messaggio al posto della mappa, profilo e resto intatti (`SectionBoundary` locale alla feature).
