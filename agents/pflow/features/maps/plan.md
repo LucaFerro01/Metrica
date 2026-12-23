@@ -200,7 +200,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 
 ### T06: e2e, documenti e chiusura della copertura
 
-**Status:** pending
+**Status:** done
 **Covers:** AC-001…AC-006, REQ-005, REQ-017, REQ-020, REQ-021
 **Depends on:** T04, T05
 **Tier:** standard — test e documentazione
