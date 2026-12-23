@@ -1,4 +1,4 @@
-import { lazy, useMemo } from 'react';
+import { lazy, memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useFormatters } from '@/shared/i18n/useFormatters';
 import { ChartFigure, TableDisclosure } from '@/shared/ui';
@@ -30,6 +30,13 @@ export function ElevationProfile({ track, cursor, onCursor }: ElevationProfilePr
       }),
     [track],
   );
+  // Stesse etichette e funzioni a ogni movimento del cursore: il grafico non ricalcola serie e assi.
+  const labels = useMemo(
+    () => ({ x: t('activities.detail.route.columns.distance'), y: t('activities.detail.route.columns.altitude') }),
+    [t],
+  );
+  const formatDistance = useCallback((meters: number) => distance(meters) ?? '', [distance]);
+  const formatAltitude = useCallback((meters: number) => elevation(meters) ?? '', [elevation]);
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -39,9 +46,9 @@ export function ElevationProfile({ track, cursor, onCursor }: ElevationProfilePr
             data={data}
             cursorDistance={cursor === null ? null : (track.points[cursor]?.distance ?? null)}
             onPick={onCursor}
-            labels={{ x: t('activities.detail.route.columns.distance'), y: t('activities.detail.route.columns.altitude') }}
-            distance={(meters) => distance(meters) ?? ''}
-            altitude={(meters) => elevation(meters) ?? ''}
+            labels={labels}
+            distance={formatDistance}
+            altitude={formatAltitude}
           />
         </ChartFigure>
       </ChunkBoundary>
@@ -52,7 +59,8 @@ export function ElevationProfile({ track, cursor, onCursor }: ElevationProfilePr
   );
 }
 
-function SampleTable({ track }: { track: Track }) {
+// La tabella non dipende dal cursore: `memo` evita di ridisegnarla a ogni movimento.
+const SampleTable = memo(function SampleTable({ track }: { track: Track }) {
   const { t } = useTranslation();
   const { distance, duration, elevation } = useFormatters();
   const rows = sampleEvery(track.points, MAX_TABLE_ROWS);
@@ -93,4 +101,4 @@ function SampleTable({ track }: { track: Track }) {
       </table>
     </div>
   );
-}
+});

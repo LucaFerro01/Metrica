@@ -5,11 +5,15 @@ import { routeDetail } from '@/test/syntheticRoute';
 import { ElevationProfile } from './ElevationProfile';
 import { buildTrack } from './trackModel';
 
-const received = vi.hoisted(() => ({ data: [] as { index: number }[] }));
+const received = vi.hoisted(() => ({
+  data: [] as { index: number }[],
+  props: [] as Record<string, unknown>[],
+}));
 
 vi.mock('./ElevationChart', () => ({
-  default: ({ data }: { data: { index: number }[] }) => {
-    received.data = data;
+  default: (props: { data: { index: number }[] }) => {
+    received.data = props.data;
+    received.props.push(props);
     return <p>grafico</p>;
   },
 }));
@@ -27,5 +31,17 @@ describe('ElevationProfile', () => {
     expect(received.data.length).toBeLessThanOrEqual(1000);
     expect(received.data[0]?.index).toBe(0);
     expect(received.data.at(-1)?.index).toBe(4999);
+  });
+
+  it('muovendo il cursore il grafico riceve le stesse serie, etichette e funzioni', async () => {
+    const track = buildTrack(routeDetail())!;
+    const onCursor = () => undefined;
+    const view = render(<ElevationProfile track={track} cursor={null} onCursor={onCursor} />);
+    await screen.findByText('grafico');
+    const first = received.props.at(-1)!;
+    view.rerender(<ElevationProfile track={track} cursor={3} onCursor={onCursor} />);
+    const second = received.props.at(-1)!;
+    expect(second.cursorDistance).not.toBe(first.cursorDistance);
+    for (const name of ['data', 'labels', 'distance', 'altitude', 'onPick']) expect(second[name]).toBe(first[name]);
   });
 });

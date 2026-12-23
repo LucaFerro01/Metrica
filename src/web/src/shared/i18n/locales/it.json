@@ -140,7 +140,25 @@
           "altitude": "Quota"
         },
         "chartError": "Non è stato possibile caricare il grafico.",
-        "reload": "Ricarica la pagina"
+        "reload": "Ricarica la pagina",
+        "map": {
+          "label": "Mappa del percorso",
+          "summary": "Percorso di {{distance}}, senza giri.",
+          "summaryLaps": "Percorso di {{distance}}. Giri: {{laps}}, elencati nella tabella dei giri.",
+          "zoomIn": "Ingrandisci",
+          "zoomOut": "Riduci",
+          "fitTrack": "Inquadra tutto il percorso",
+          "start": "Partenza",
+          "finish": "Arrivo",
+          "lap": "Fine del giro {{number}}",
+          "gestureCtrl": "Usa Ctrl + rotella per ingrandire la mappa",
+          "gestureCmd": "Usa ⌘ + rotella per ingrandire la mappa",
+          "gestureTouch": "Usa due dita per muovere la mappa",
+          "missing": "Lo sfondo della mappa non è disponibile: si vede solo il percorso.",
+          "outside": "Il percorso esce dalla zona coperta dallo sfondo della mappa.",
+          "unavailable": "La mappa non è disponibile su questo dispositivo o browser.",
+          "loadError": "Non è stato possibile caricare la mappa."
+        }
       },
       "laps": {
         "title": "Giri",

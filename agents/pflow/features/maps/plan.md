@@ -146,7 +146,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 
 ### T04: mappa MapLibre nel dettaglio
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-001, REQ-002, REQ-003, REQ-005, REQ-007, REQ-011, REQ-012, REQ-014, REQ-015, REQ-016, REQ-017, REQ-019, REQ-021, AC-001, AC-003, AC-005 (DEC-003, DEC-004, DEC-005, DEC-006)
 **Depends on:** T01, T03
 **Tier:** strong — nuove dipendenze, integrazione non coperta da jsdom, privacy
@@ -182,7 +182,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 **Tier:** standard — due script e documentazione
 
 **Action:**
-- `maps.ps1` (Windows PowerShell 5.1) e `maps.sh`: parametri riquadro `minLon,minLat,maxLon,maxLat`, cartella (predefinita come il gateway in `Development`), zoom massimo (predefinito 14), data della build di Protomaps, `--dry-run` (funziona anche senza `pmtiles`). Su Windows la rinomina sopra `basemap.pmtiles` può fallire mentre il gateway lo sta leggendo: ritentare e poi dare un errore chiaro. Controllano `pmtiles` senza installarlo; `pmtiles extract` su file temporaneo e poi rinomina; font e icone da `protomaps/basemaps-assets` a un commit fissato; non cancellano altro nella cartella. Verificare indirizzi e nomi sulla documentazione ufficiale.
+- `maps.ps1` (Windows PowerShell 5.1) e `maps.sh`: parametri riquadro `minLon,minLat,maxLon,maxLat`, cartella (predefinita come il gateway in `Development`), zoom massimo (predefinito 14), data della build di Protomaps, `--dry-run` (funziona anche senza `pmtiles`). Su Windows la rinomina sopra `basemap.pmtiles` può fallire mentre il gateway lo sta leggendo: ritentare e poi dare un errore chiaro. Controllano `pmtiles` senza installarlo; `pmtiles extract` su file temporaneo e poi rinomina; font e icone da `protomaps/basemaps-assets` a un commit fissato; non cancellano altro nella cartella. Verificare indirizzi e nomi sulla documentazione ufficiale. Font richiesti dallo stile: `Noto Sans Regular`, `Noto Sans Medium`, `Noto Sans Italic`, `Noto Sans Devanagari Regular v1`; sprite `sprites/v4/{light|dark}` anche `@2x`.
 - `.gitattributes`: `scripts/maps.ps1 text eol=crlf`; `*.pmtiles` in `.gitignore`.
 - `docs/getting-started.md`: installazione di `pmtiles`, uso, `Gateway__Maps__Directory`, aggiornamento, attribuzione e licenza ODbL, cosa vede Protomaps al download.
 - **Azione con approvazione:** download reale di un estratto per misurare la dimensione e provare la mappa con sfondo. Senza approvazione la guida dice «non misurata» e REQ-018 resta un punto aperto.
@@ -206,7 +206,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 **Tier:** standard — test e documentazione
 
 **Action:**
-- `activity-map.spec.ts` sui due progetti: `/api/*` intercettate, dati sintetici; `/api/maps/*` a 404 per default. AC-001…AC-005; AC-006 (nessuna richiesta fuori origine, nessun indirizzo con coordinate, console senza errori con coordinate o indici dei tile); italiano e inglese; tastiera; tocco (anche `tap()` sul profilo) e scorrimento a un dito con `test.use({ hasTouch: true })`; decidere cosa fare del profilo vuoto quando la quota è solo in punti isolati; verificare che `page.route` intercetti anche le richieste dei web worker di MapLibre; nessuno scorrimento orizzontale; bersagli di 44 px.
+- `activity-map.spec.ts` sui due progetti: `/api/*` intercettate, dati sintetici; `/api/maps/*` a 404 per default. AC-001…AC-005; AC-006 (nessuna richiesta fuori origine, nessun indirizzo con coordinate, console senza errori con coordinate o indici dei tile); italiano e inglese; tastiera; tocco (anche `tap()` sul profilo) e scorrimento a un dito con `test.use({ hasTouch: true })`; decidere cosa fare del profilo vuoto quando la quota è solo in punti isolati; e2e con un PMTiles sintetico minimo (ramo con sfondo su MapLibre vero); annotare i limiti: errori di tile, glyphs o sprite, worker non caricato e 401 dopo l'intestazione restano senza avviso; verificare che `page.route` intercetti anche le richieste dei web worker di MapLibre; nessuno scorrimento orizzontale; bersagli di 44 px.
 - ADR 0013 (tile locali, MapLibre, gateway), aggiornamento dei documenti elencati, `coverage.md` con requisiti, misure dei chunk e punti aperti (sfondo reale, dispositivo touch reale, WebGL assente su browser veri).
 
 **Test cycle:**

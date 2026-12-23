@@ -140,7 +140,25 @@
           "altitude": "Altitude"
         },
         "chartError": "The chart could not be loaded.",
-        "reload": "Reload the page"
+        "reload": "Reload the page",
+        "map": {
+          "label": "Route map",
+          "summary": "Route of {{distance}}, no laps.",
+          "summaryLaps": "Route of {{distance}}. Laps: {{laps}}, listed in the laps table.",
+          "zoomIn": "Zoom in",
+          "zoomOut": "Zoom out",
+          "fitTrack": "Fit the whole route",
+          "start": "Start",
+          "finish": "Finish",
+          "lap": "End of lap {{number}}",
+          "gestureCtrl": "Use Ctrl + scroll to zoom the map",
+          "gestureCmd": "Use ⌘ + scroll to zoom the map",
+          "gestureTouch": "Use two fingers to move the map",
+          "missing": "The map background is not available: only the route is shown.",
+          "outside": "The route leaves the area covered by the map background.",
+          "unavailable": "The map is not available on this device or browser.",
+          "loadError": "The map could not be loaded."
+        }
       },
       "laps": {
         "title": "Laps",

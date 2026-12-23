@@ -24,11 +24,14 @@
     "gen:api:training-plan": "openapi-typescript http://127.0.0.1:5085/openapi/v1.json -o src/shared/api/training-plan.d.ts"
   },
   "dependencies": {
+    "@protomaps/basemaps": "^5.7.2",
     "@tanstack/react-query": "^5.108.0",
     "@tanstack/react-router": "^1.170.46",
     "i18next": "^27.1.5",
     "lucide-react": "^1.75.0",
+    "maplibre-gl": "^6.23.1",
     "openapi-fetch": "^0.17.0",
+    "pmtiles": "^4.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-i18next": "^18.0.2",

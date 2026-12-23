@@ -68,3 +68,21 @@ describe('API_BASE letta da VITE_API_BASE_URL', () => {
     expect(config.INGESTION_BASE_URL).toBe('https://gateway.example.test/v1/ingestion');
   });
 });
+
+describe('MAPS_BASE_URL letta da VITE_MAPS_BASE_URL', () => {
+  it('senza variabile segue la base dell\'API', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', '');
+    vi.stubEnv('VITE_MAPS_BASE_URL', '');
+    vi.resetModules();
+    expect((await import('./config')).MAPS_BASE_URL).toBe('/api/maps');
+    vi.stubEnv('VITE_API_BASE_URL', 'https://gateway.example.test/v1/');
+    vi.resetModules();
+    expect((await import('./config')).MAPS_BASE_URL).toBe('https://gateway.example.test/v1/maps');
+  });
+
+  it('cambia con la variabile, senza barra finale', async () => {
+    vi.stubEnv('VITE_MAPS_BASE_URL', 'https://maps.example.test/tiles/');
+    vi.resetModules();
+    expect((await import('./config')).MAPS_BASE_URL).toBe('https://maps.example.test/tiles');
+  });
+});

@@ -3,10 +3,11 @@ import { useTranslation } from 'react-i18next';
 import type { ActivityDetail } from '../../data/activitiesApi';
 import { CursorSlider } from './CursorSlider';
 import { ElevationProfile } from './ElevationProfile';
+import { RouteMap } from './RouteMap';
 import { buildTrack } from './trackModel';
 
 /**
- * Il percorso dell'attività: cursore condiviso e, se c'è la quota, il profilo altimetrico. Il punto scelto vive solo qui:
+ * Il percorso dell'attività: mappa, cursore condiviso e, se c'è la quota, il profilo altimetrico. Il punto scelto vive solo qui:
  * chi monta la sezione dà una `key` per attività, così non passa dall'una all'altra.
  */
 export function RouteSection({ activity }: { activity: ActivityDetail }) {
@@ -22,6 +23,12 @@ export function RouteSection({ activity }: { activity: ActivityDetail }) {
   return (
     <section className="mt-8 flex min-w-0 flex-col gap-4">
       <h2 className="text-lg font-semibold tracking-tight">{t('activities.detail.route.title')}</h2>
+      <RouteMap
+        track={track}
+        cursor={cursor}
+        onCursor={setCursor}
+        lapCount={Array.isArray(activity.laps) ? activity.laps.length : 0}
+      />
       <CursorSlider track={track} cursor={cursor} onCursor={setCursor} />
       {track.hasAltitude ? <ElevationProfile track={track} cursor={cursor} onCursor={setCursor} /> : null}
     </section>
