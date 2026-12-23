@@ -126,6 +126,22 @@
         "avgCadence": "Avg cadence",
         "source": "Source"
       },
+      "route": {
+        "title": "Route",
+        "noGps": "This activity has no GPS route.",
+        "cursor": "Point on the route",
+        "point": "Distance {{distance}}, time {{time}}, altitude {{altitude}}",
+        "pointNoAltitude": "Distance {{distance}}, time {{time}}",
+        "profile": "Elevation profile",
+        "sample": "Sample of {{shown}} points out of {{total}}, picked at regular distances.",
+        "columns": {
+          "distance": "Distance",
+          "time": "Time",
+          "altitude": "Altitude"
+        },
+        "chartError": "The chart could not be loaded.",
+        "reload": "Reload the page"
+      },
       "laps": {
         "title": "Laps",
         "lap": "Lap {{number}}",

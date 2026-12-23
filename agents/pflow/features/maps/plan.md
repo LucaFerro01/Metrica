@@ -121,7 +121,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 
 ### T03: sezione percorso con profilo altimetrico e cursore
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-006, REQ-007, REQ-008, REQ-009, REQ-010, REQ-013, REQ-019, REQ-020, REQ-022, AC-002, AC-004 (DEC-002)
 **Depends on:** T02
 **Tier:** standard — implementazione con test nel solo web
@@ -152,6 +152,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 **Tier:** strong — nuove dipendenze, integrazione non coperta da jsdom, privacy
 
 **Action:**
+- Memoizzare etichette, formattatori e serie di `ElevationProfile`, che oggi ridisegna fino a 1000 punti a ogni movimento del cursore.
 - Prima di tutto verificare nei pacchetti installati le API di `maplibre-gl`, `pmtiles` e `@protomaps/basemaps` (non a memoria) e che Chromium headless di Playwright crei un contesto WebGL; se no, fermarsi e riferire.
 - `maplibreEngine.ts` (unico file che importa le librerie, caricato con `import()` solo se c'è un percorso): protocollo `pmtiles`, stile da `mapStyle.ts` (strati Protomaps chiaro/scuro, lingua dell'app, `glyphs` e `sprite` con URL assoluti della stessa origine), traccia per segmenti in tinta unica (saltando i segmenti di un solo punto, che una `LineString` non ammette) con bordo di contrasto, partenza (cerchio) e arrivo (quadrato), etichette, giri numerati e punto del cursore come `Marker` DOM (mai strati `symbol`: senza sfondo non ci sono `glyphs` né `sprite`); giri numerati diradati con `thinMarkers` a ogni fine zoom (partenza e arrivo sempre visibili), clic → `nearestIndex` entro 24 px.
 - Controlli: zoom, «inquadra tutto», `keyboard` attivo, `cooperativeGestures` con testi tradotti, bersagli di 44 px sul telefono, attribuzione «© OpenStreetMap, Protomaps» sempre espansa. Niente rotazione né inclinazione.
@@ -205,7 +206,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 **Tier:** standard — test e documentazione
 
 **Action:**
-- `activity-map.spec.ts` sui due progetti: `/api/*` intercettate, dati sintetici; `/api/maps/*` a 404 per default. AC-001…AC-005; AC-006 (nessuna richiesta fuori origine, nessun indirizzo con coordinate, console senza errori con coordinate o indici dei tile); italiano e inglese; tastiera; tocco e scorrimento a un dito con `test.use({ hasTouch: true })`; verificare che `page.route` intercetti anche le richieste dei web worker di MapLibre; nessuno scorrimento orizzontale; bersagli di 44 px.
+- `activity-map.spec.ts` sui due progetti: `/api/*` intercettate, dati sintetici; `/api/maps/*` a 404 per default. AC-001…AC-005; AC-006 (nessuna richiesta fuori origine, nessun indirizzo con coordinate, console senza errori con coordinate o indici dei tile); italiano e inglese; tastiera; tocco (anche `tap()` sul profilo) e scorrimento a un dito con `test.use({ hasTouch: true })`; decidere cosa fare del profilo vuoto quando la quota è solo in punti isolati; verificare che `page.route` intercetti anche le richieste dei web worker di MapLibre; nessuno scorrimento orizzontale; bersagli di 44 px.
 - ADR 0013 (tile locali, MapLibre, gateway), aggiornamento dei documenti elencati, `coverage.md` con requisiti, misure dei chunk e punti aperti (sfondo reale, dispositivo touch reale, WebGL assente su browser veri).
 
 **Test cycle:**

@@ -18,10 +18,10 @@ export type ActivitySegment = components['schemas']['ActivitySegment'];
 export const PAGE_SIZE = 20;
 
 /**
- * Punti dello stream richiesti con il dettaglio: il web non mostra grafici né mappe, quindi il minimo
- * ammesso dal server (2) invece dei 1000 predefiniti.
+ * Punti dello stream richiesti con il dettaglio, per profilo altimetrico e mappa: il massimo predefinito del servizio
+ * (`Activities:MaxStreamPoints`), che basta a disegnare anche le tracce lunghe.
  */
-export const DETAIL_MAX_POINTS = 2;
+export const DETAIL_MAX_POINTS = 5000;
 
 export type RequestErrorKind = 'network' | 'bad-request' | 'not-found' | 'server' | 'unexpected';
 
@@ -119,15 +119,19 @@ export async function fetchActivityExists(externalId: string, signal?: AbortSign
   return list.items.length > 0;
 }
 
-export function fetchActivityDetail(id: string, signal?: AbortSignal): Promise<ActivityDetail> {
-  return request(
-    () =>
-      activitiesClient.GET('/activities/{id}', {
-        params: { path: { id }, query: { maxPoints: DETAIL_MAX_POINTS } },
-        signal,
-      }),
-    isActivityDetail,
-  );
+/**
+ * Il servizio può avere un limite più basso di `DETAIL_MAX_POINTS` e rispondere 400: in quel caso si ripete una volta
+ * senza `maxPoints` (il suo predefinito, sempre ammesso).
+ */
+export async function fetchActivityDetail(id: string, signal?: AbortSignal): Promise<ActivityDetail> {
+  const get = (query: { maxPoints?: number }) =>
+    request(() => activitiesClient.GET('/activities/{id}', { params: { path: { id }, query }, signal }), isActivityDetail);
+  try {
+    return await get({ maxPoints: DETAIL_MAX_POINTS });
+  } catch (error) {
+    if (error instanceof ActivitiesRequestError && error.kind === 'bad-request') return get({});
+    throw error;
+  }
 }
 
 export const activityKeys = {

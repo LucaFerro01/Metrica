@@ -126,6 +126,22 @@
         "avgCadence": "Cadenza media",
         "source": "Fonte"
       },
+      "route": {
+        "title": "Percorso",
+        "noGps": "Questa attività non ha un percorso GPS.",
+        "cursor": "Punto del percorso",
+        "point": "Distanza {{distance}}, tempo {{time}}, quota {{altitude}}",
+        "pointNoAltitude": "Distanza {{distance}}, tempo {{time}}",
+        "profile": "Profilo altimetrico",
+        "sample": "Campione di {{shown}} punti su {{total}}, scelti a distanze regolari.",
+        "columns": {
+          "distance": "Distanza",
+          "time": "Tempo",
+          "altitude": "Quota"
+        },
+        "chartError": "Non è stato possibile caricare il grafico.",
+        "reload": "Ricarica la pagina"
+      },
       "laps": {
         "title": "Giri",
         "lap": "Giro {{number}}",

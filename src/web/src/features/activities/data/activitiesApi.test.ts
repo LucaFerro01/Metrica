@@ -61,13 +61,34 @@ describe('richieste a activities', () => {
     expect(await fetchActivityExists('c'.repeat(64))).toBe(true);
   });
 
-  it(`dettaglio: GET /activities/{id}?maxPoints=${DETAIL_MAX_POINTS} (il minimo ammesso, nessun punto inutile)`, async () => {
+  it('dettaglio: GET /activities/{id}?maxPoints=5000 (il massimo predefinito del servizio)', async () => {
     const api = stubActivitiesApi(() => jsonResponse(makeDetail(1)));
     await fetchActivityDetail(activityId(1));
+    expect(DETAIL_MAX_POINTS).toBe(5000);
+    expect(api.urls()).toHaveLength(1);
     const [url] = api.urls();
-    expect(DETAIL_MAX_POINTS).toBe(2);
     expect(url?.pathname).toBe(`/api/activities/${activityId(1)}`);
-    expect(url?.searchParams.get('maxPoints')).toBe('2');
+    expect(url?.searchParams.get('maxPoints')).toBe('5000');
+  });
+
+  it('dettaglio: se il servizio rifiuta il limite (400) ripete una volta senza maxPoints', async () => {
+    const api = stubActivitiesApi((url) =>
+      url.searchParams.has('maxPoints') ? new Response(null, { status: 400 }) : jsonResponse(makeDetail(1)),
+    );
+    await expect(fetchActivityDetail(activityId(1))).resolves.toMatchObject({ id: activityId(1) });
+    expect(api.urls().map((url) => url.search)).toEqual(['?maxPoints=5000', '']);
+  });
+
+  it('dettaglio: un 400 anche senza maxPoints è un errore, dopo due sole richieste', async () => {
+    const api = stubActivitiesApi(() => new Response(null, { status: 400 }));
+    expect(await kindOf(fetchActivityDetail(activityId(1)))).toBe('bad-request');
+    expect(api.urls()).toHaveLength(2);
+  });
+
+  it.each([404, 500])('dettaglio: con %i non ripete la richiesta', async (status) => {
+    const api = stubActivitiesApi(() => new Response(null, { status }));
+    await kindOf(fetchActivityDetail(activityId(1)));
+    expect(api.urls()).toHaveLength(1);
   });
 });
 

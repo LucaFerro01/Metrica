@@ -360,7 +360,7 @@ test.describe('dettaglio', () => {
   test('riepilogo e giri: nessuno scorrimento orizzontale, anche con valori molto lunghi', async ({ page }) => {
     await mockApi(page, (url, route) => {
       if (url.pathname === `/api/activities/${uuid(5)}`) {
-        expect(url.searchParams.get('maxPoints')).toBe('2');
+        expect(url.searchParams.get('maxPoints')).toBe('5000');
         return json(
           route,
           detail(5, {
@@ -386,6 +386,51 @@ test.describe('dettaglio', () => {
 
     if (isPhone(page)) await expect(page.getByRole('navigation', { name: 'Navigazione in basso' })).toBeVisible();
     else await expect(page.getByRole('navigation', { name: 'Barra laterale' })).toBeVisible();
+  });
+
+  test('percorso sintetico: frecce, puntatore sul profilo e tabella; nessuno scorrimento orizzontale', async ({ page }) => {
+    // Coordinate inventate: punti ogni 100 m lungo un meridiano, uno ogni 30 s, quota da 100 a 200 m.
+    const indices = Array.from({ length: 11 }, (_, i) => i);
+    const stream = {
+      ...detail(6).stream,
+      timeOffsetSeconds: indices.map((i) => i * 30),
+      latitude: indices.map((i) => 10 + i * 0.001),
+      longitude: indices.map(() => 20),
+      altitudeMeters: indices.map((i) => 100 + i * 10),
+    };
+    await mockApi(page, (url, route) => {
+      if (url.pathname === `/api/activities/${uuid(6)}`) return json(route, detail(6, { distanceMeters: 1000, stream }));
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto(`/activities/${uuid(6)}`);
+
+    const slider = page.getByRole('slider', { name: 'Punto del percorso' });
+    await slider.focus();
+    await slider.press('ArrowRight');
+    await slider.press('ArrowRight');
+    await expect(slider).toHaveAttribute('aria-valuetext', 'Distanza 200\u00a0m, tempo 1:00, quota 120\u00a0m');
+    expect((await slider.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+
+    // Il puntatore sul bordo destro dell'area disegnata sceglie l'ultimo punto, e il profilo lo segna.
+    const chart = page.getByRole('img', { name: 'Profilo altimetrico' });
+    const grid = chart.locator('.recharts-cartesian-grid');
+    await expect(grid).toBeVisible();
+    await grid.scrollIntoViewIfNeeded();
+    // Il grafico si ridimensiona dopo il primo disegno: il riquadro si rilegge a ogni tentativo.
+    let box = (await grid.boundingBox())!;
+    await expect(async () => {
+      box = (await grid.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
+      await expect(slider).toHaveValue('10', { timeout: 500 });
+    }).toPass();
+    await page.mouse.click(box.x + 2, box.y + box.height / 2);
+    await expect(slider).toHaveValue('0');
+    await expect(chart.locator('.recharts-reference-line-line')).toHaveCount(1);
+
+    await page.getByRole('button', { name: 'Mostra la tabella dei valori' }).click();
+    await expect(page.getByRole('table', { name: /Campione di 11 punti su 11/ })).toBeVisible();
+    await expectNoHorizontalScroll(page);
   });
 
   test('attività non trovata (404) e id non valido: stessa pagina, link all\'elenco', async ({ page }) => {
