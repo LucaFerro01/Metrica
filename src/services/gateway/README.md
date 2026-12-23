@@ -59,6 +59,19 @@ I backend ricavano l'utente solo dal proprio principal; il gateway non aggiunge 
 - **Log:** nessun valore di intestazione, query, corpo o nome di file; `Yarp.ReverseProxy` è filtrato a Warning in codice (a Information
   registrerebbe l'URL di destinazione con la query).
 
+## File della mappa (mappe T01, DEC-007)
+
+`GET|HEAD /api/maps/{**path}` è servita dal gateway stesso, non da un backend: richiede la sessione (401 a corpo vuoto) e accetta richieste a
+intervalli (`Range`), con `ETag`, `Last-Modified` e `Cache-Control: private, max-age=3600`.
+
+- **Cartella:** `Gateway:Maps:Directory`, percorso assoluto (uno relativo fa fallire l'avvio). Se manca, in Development è
+  `<LocalApplicationData>/Metrica/maps`; negli altri ambienti la rotta risponde 404. Una cartella che non esiste non ferma l'avvio.
+- **Contenuto atteso:** `basemap.pmtiles`, `fonts/{fontstack}/{range}.pbf`, `sprites/v4/{light|dark}[@2x].{json,png}`.
+- **Solo** le estensioni `.pmtiles`, `.pbf`, `.json`, `.png` e solo dentro la cartella; file nascosti e nomi che iniziano con `.` (anche di cartella), `..`, `\`, `:` e tutto il resto → 404
+  a corpo vuoto. Il percorso su disco non compare nei log. I collegamenti simbolici
+  messi nella cartella vengono seguiti, anche se puntano fuori: la cartella va controllata da chi la gestisce.
+- **Test:** `--filter Category=Maps`.
+
 ## Limite del corpo (REQ-020, T10)
 
 `Gateway:MaxRequestBodyBytes` = **34.603.008 byte** (`Upload:MaxBytes` di ingestion, 32 MiB, più 1 MiB di overhead multipart); valido tra 1 e

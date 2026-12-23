@@ -68,7 +68,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 
 ### T01: il gateway serve i file della mappa
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-014, REQ-015, REQ-017 (DEC-005, DEC-007)
 **Depends on:** none
 **Tier:** strong — sicurezza (lettura di file, sessione) e contratto HTTP pubblico
@@ -181,7 +181,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 **Tier:** standard — due script e documentazione
 
 **Action:**
-- `maps.ps1` (Windows PowerShell 5.1) e `maps.sh`: parametri riquadro `minLon,minLat,maxLon,maxLat`, cartella (predefinita come il gateway in `Development`), zoom massimo (predefinito 14), data della build di Protomaps, `--dry-run` (funziona anche senza `pmtiles`). Controllano `pmtiles` senza installarlo; `pmtiles extract` su file temporaneo e poi rinomina; font e icone da `protomaps/basemaps-assets` a un commit fissato; non cancellano altro nella cartella. Verificare indirizzi e nomi sulla documentazione ufficiale.
+- `maps.ps1` (Windows PowerShell 5.1) e `maps.sh`: parametri riquadro `minLon,minLat,maxLon,maxLat`, cartella (predefinita come il gateway in `Development`), zoom massimo (predefinito 14), data della build di Protomaps, `--dry-run` (funziona anche senza `pmtiles`). Su Windows la rinomina sopra `basemap.pmtiles` può fallire mentre il gateway lo sta leggendo: ritentare e poi dare un errore chiaro. Controllano `pmtiles` senza installarlo; `pmtiles extract` su file temporaneo e poi rinomina; font e icone da `protomaps/basemaps-assets` a un commit fissato; non cancellano altro nella cartella. Verificare indirizzi e nomi sulla documentazione ufficiale.
 - `.gitattributes`: `scripts/maps.ps1 text eol=crlf`; `*.pmtiles` in `.gitignore`.
 - `docs/getting-started.md`: installazione di `pmtiles`, uso, `Gateway__Maps__Directory`, aggiornamento, attribuzione e licenza ODbL, cosa vede Protomaps al download.
 - **Azione con approvazione:** download reale di un estratto per misurare la dimensione e provare la mappa con sfondo. Senza approvazione la guida dice «non misurata» e REQ-018 resta un punto aperto.

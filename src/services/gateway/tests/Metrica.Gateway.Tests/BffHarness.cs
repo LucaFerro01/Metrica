@@ -214,7 +214,7 @@ internal sealed class BffHarness : IAsyncDisposable
         ["Bff:ClientSecret"] = FakeOidcProvider.ClientSecret,
     };
 
-    public static async Task<BffHarness> StartAsync(IReadOnlyDictionary<string, string?>? settings = null)
+    public static async Task<BffHarness> StartAsync(IReadOnlyDictionary<string, string?>? settings = null, string environment = "Development")
     {
         var clock = new ManualTimeProvider();
         var provider = await FakeOidcProvider.StartAsync(clock);
@@ -230,6 +230,7 @@ internal sealed class BffHarness : IAsyncDisposable
             settings: all,
             logs: logs,
             time: clock,
+            environment: environment,
             configureServices: services => services.AddTransient<IStartupFilter, TokenProbe>());
         return new BffHarness(provider, host, clock, logs);
     }
