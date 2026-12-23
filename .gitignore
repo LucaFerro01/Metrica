@@ -30,3 +30,6 @@ Thumbs.db
 # Output locali di strumenti
 graphify-out/
 .dev-logs/
+
+# Estratto cartografico della mappa (scripts/maps.*)
+*.pmtiles

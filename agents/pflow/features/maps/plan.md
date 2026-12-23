@@ -176,7 +176,7 @@ DEC-001…DEC-008 in [decisions.md](decisions.md).
 
 ### T05: script di installazione dello sfondo e guida
 
-**Status:** pending
+**Status:** done
 **Covers:** REQ-018 (DEC-008)
 **Depends on:** T04 (nomi di font e icone usati dallo stile)
 **Tier:** standard — due script e documentazione
