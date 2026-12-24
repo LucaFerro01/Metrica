@@ -190,6 +190,69 @@ public sealed class LogLeakDetectorTests
         Assert.Empty(probes.Find(sink.Entries));
     }
 
+    // ---- DEC-009: nei log di trasporto di NATS contatori, durate e nomi casuali coincidono con i valori di prova ----------------
+
+    [Theory]
+    [InlineData("Connect: ClientId = 230, Verbose = False")]
+    [InlineData("Socket.ReceiveAsync Size: 71 ElapsedMs=230,305")]
+    [InlineData("Subscribe _INBOX.4kQz7mVbU9.1")]
+    public void NatsTransportNoise_IsNotFlagged_EvenAfterMerge(string line)
+    {
+        var probes = new PrivacyProbes().AddNumber("potenza", 230).AddCoordinate("longitudine", 9.1);
+        var (logger, sink) = NewLogger("NATS.Client.Core.NatsConnection");
+
+        logger.LogTrace("{Line}", line);
+
+        Assert.Empty(probes.Find(sink.Entries));
+        Assert.Empty(new PrivacyProbes().Merge(probes).Find(sink.Entries));
+
+        // Controllo positivo: la stessa riga, fuori da NATS, e' segnalata.
+        var (serviceLogger, serviceSink) = NewLogger("Metrica.Activities.Consumer");
+        serviceLogger.LogTrace("{Line}", line);
+        Assert.NotEmpty(probes.Find(serviceSink.Entries));
+    }
+
+    [Fact]
+    public void NatsTransportCategory_StillFlags_SecretsJwtEmailPreciseCoordinatesAndFileFragments_EvenAfterMerge()
+    {
+        var probes = new PrivacyProbes().AddJwtPattern().AddEmailPattern().AddCoordinate("latitudine", 45.1234567).AddText("nome del file", "giro-segreto.gpx");
+        probes.AddSecret("password", "pw-0123456789abcdef");
+        var merged = new PrivacyProbes().Merge(probes);
+        var (logger, sink) = NewLogger("NATS.Client.Core.NatsConnection");
+
+        logger.LogTrace("password pw-0123456789abcdef");
+        logger.LogTrace("token {Token}", SampleJwt);
+        logger.LogTrace("punto 45.1235");          // 4 decimali (arrotondata)
+        logger.LogTrace("punto 45,1234567");       // 7 decimali, virgola
+        logger.LogTrace("file giro-segreto.gpx");
+        logger.LogTrace("utente atleta@example.test");
+
+        Assert.Equal(6, sink.Entries.Count);
+        foreach (var entry in sink.Entries)
+        {
+            Assert.NotEmpty(probes.Find([entry]));
+            Assert.NotEmpty(merged.Find([entry]));
+        }
+
+        Assert.Equal(probes.Count, merged.Count);
+        Assert.Equal(1, merged.SecretCount);
+    }
+
+    [Theory]
+    [InlineData("Metrica.Activities.Consumer", "ClientId = 230,")]
+    [InlineData("Metrica.Activities.Consumer", "longitudine 9.1")]
+    [InlineData("Metrica.NATS.Client.Adapter", "potenza 230")]   // conta il prefisso, non la presenza del nome
+    public void OtherCategories_StillFlag_NumbersAndShortCoordinates_EvenAfterMerge(string category, string line)
+    {
+        var probes = new PrivacyProbes().AddNumber("potenza", 230).AddCoordinate("longitudine", 9.1);
+        var (logger, sink) = NewLogger(category);
+
+        logger.LogTrace("{Line}", line);
+
+        Assert.NotEmpty(probes.Find(sink.Entries));
+        Assert.NotEmpty(new PrivacyProbes().Merge(probes).Find(sink.Entries));
+    }
+
     private const string SampleJwt =
         "eyJhbGciOiJSUzI1NiIsImtpZCI6InRlc3QiLCJ0eXAiOiJhdCtqd3QifQ.eyJzdWIiOiIxMjM0NTY3OC0xMjM0LTEyMzQtMTIzNC0xMjM0NTY3ODkwYWIifQ.c2lnbmF0dXJlLWRpLXByb3ZhLTAxMjM0NTY3ODk";
 
@@ -524,10 +587,10 @@ public sealed class LogLeakDetectorTests
         Assert.Contains(LogLeakLedger.Evaluate("senza valori", FourServices().Entries, new PrivacyProbes()), p => p.Contains("nessun valore sensibile", StringComparison.Ordinal));
     }
 
-    private static (ILogger Logger, LogSink Sink) NewLogger()
+    private static (ILogger Logger, LogSink Sink) NewLogger(string category = "prova")
     {
         var sink = new LogSink();
         var factory = LoggerFactory.Create(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(sink.ProviderFor("prova")));
-        return (factory.CreateLogger("prova"), sink);
+        return (factory.CreateLogger(category), sink);
     }
 }

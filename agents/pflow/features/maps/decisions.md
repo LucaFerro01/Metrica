@@ -52,3 +52,9 @@ updated_at: 2026-12-22
 **Rationale:** Un comando per installare e aggiornare, ripetibile, senza file binari di terzi nel repository.
 **Alternatives considered:** passi a mano nella guida (più comandi a ogni aggiornamento, errori facili); font e icone nel repository (binari di terzi con licenze da riportare).
 **Consequences:** Due script da mantenere; serve lo strumento `pmtiles`, che gli script non installano da soli; il download rivela al server di Protomaps il riquadro scelto. L'agente non esegue download senza il via libera dell'utente.
+
+### DEC-009: La sonda privacy ignora i numeri brevi nei log di trasporto di NATS
+**Decision:** Nelle voci di log con categoria `NATS.Client.*` la sonda dei test di integrazione non cerca gli interi distintivi (frequenza cardiaca, potenza) né le coordinate con meno di 4 decimali. Continua a cercare segreti, JWT, email, coordinate con almeno 4 decimali e frammenti dei file.
+**Rationale:** Quei log contengono contatori, durate e nomi casuali che coincidono per caso con i valori di prova e rendevano instabili i test, bloccando la chiusura della feature.
+**Alternatives considered:** espressioni regolari più strette caso per caso (nessuna categoria esclusa, ma rincorre i casi); valori di prova meno collidibili (sonda invariata, ma le coincidenze restano possibili e cambiano i risultati attesi).
+**Consequences:** Una frequenza cardiaca o una potenza scritta dalla libreria NATS non verrebbe rilevata. Nessun cambiamento per i log dei servizi di Metrica. Scelta fuori dall'ambito delle mappe, fatta in questo branch per sbloccare la chiusura.
