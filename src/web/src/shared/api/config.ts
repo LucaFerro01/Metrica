@@ -50,3 +50,5 @@ export const ANALYTICS_BASE_URL = analyticsBaseUrl(API_BASE);
 export const TRAINING_PLAN_BASE_URL = trainingPlanBaseUrl(API_BASE);
 export const IDENTITY_BASE_URL = identityBaseUrl(API_BASE);
 export const BFF_BASE_URL = bffBaseUrl(API_BASE);
+/** File della mappa (sfondo, font, icone): `VITE_MAPS_BASE_URL`, predefinita `<base>/maps` sul gateway (stessa origine). */
+export const MAPS_BASE_URL = (import.meta.env.VITE_MAPS_BASE_URL ?? '').trim().replace(/\/+$/, '') || `${API_BASE}/maps`;

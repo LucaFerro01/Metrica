@@ -44,11 +44,11 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
 | [0010](adr/0010-sincronizzazione-strava.md) | Sincronizzazione Strava: webhook, recupero storico, stream e segmenti (connettore in `ingestion`, token da `identity` sul canale interno, upsert e purga per fonte in `activities`) | Accettata (2026-12-05) |
 | [0011](adr/0011-analisi-e-metriche.md) | Analisi e metriche: eventi di `activities` con outbox, servizio `analytics` con copia compatta dello stream, formule pure e versionate (zone, TSS, CTL/ATL/TSB, record, VO2max, FTP, TDEE), ricalcolo in background | Accettata (2026-12-11) |
 | [0012](adr/0012-programmazione-e-matching.md) | Programmazione e matching: servizio `training-plan` (template e allenamenti a step, calendario come snapshot, piani periodizzati con bozza generata, abbinamento automatico e manuale con aderenza, Dashboard, esportazione FIT e ICS), soglie e TSS letti da `analytics` con il token dell'utente, nessun evento pubblicato | Accettata (2026-12-21) |
+| [0013](adr/0013-mappe.md) | Mappe nel dettaglio attività: sfondo ospitato in locale (PMTiles di Protomaps, dati OpenStreetMap), MapLibre GL JS a richiesta, file serviti dal gateway solo con sessione, profilo altimetrico con cursore condiviso | Accettata (2026-12-23) |
 
 ## Decisioni aperte
 
 - **Micro-frontend:** si parte con un'unica app modulare; la scelta va rivalutata quando la UI cresce (ADR 0007). Oggi ci sono tre feature dei dati (`activities`, `analytics` e `training-plan`, più `auth`) e `analytics` e `training-plan` si compongono tra loro e con il dettaglio attività solo tramite prop passate da `app` (curva di forma nella Dashboard, sezione abbinamento nel dettaglio), quindi la scissione è stata messa alla prova solo in parte.
-- **Mappe:** MapLibre per le mappe. Da decidere dopo un prototipo (la libreria dei grafici è decisa: vedi *Chiusa dalla feature `analytics`*).
 - **Modello multi-utente:** solo atleti singoli all'inizio (`identity` non ha ruoli); chi pianifica può essere un allenatore oppure l'atleta stesso (vedi [04-frontend.md](04-frontend.md)): il ruolo allenatore cambia i confini di `identity` e `training-plan`.
 - **Guscio nativo e store:** Capacitor dopo lo scheletro (T21); per l'iPhone servono l'account Apple Developer e una compilazione su macchine macOS nel cloud; da decidere insieme alla pipeline (ADR 0008).
 
@@ -125,6 +125,19 @@ Limiti e scelte rimandate, veri nel codice al 2026-12-05 (dettagli in [ADR 0010]
 ### Chiusa dalla feature `training-plan` (2026-12-21)
 
 - **Programmazione e matching:** servizio `training-plan`, calendario come snapshot, piani periodizzati, abbinamento automatico e manuale con aderenza, Dashboard, esportazione FIT e ICS ([ADR 0012](adr/0012-programmazione-e-matching.md)). Il calendario è costruito in casa, senza libreria di calendario né di trascinamento (DEC-006).
+
+### Chiusa dalla feature `maps` (2026-12-23)
+
+- **Mappe:** MapLibre GL JS con tile PMTiles ospitati in locale e serviti dal gateway ([ADR 0013](adr/0013-mappe.md)).
+
+### Emerse da `maps` (aperte)
+
+Dettagli in [ADR 0013](adr/0013-mappe.md) e in `agents/pflow/features/maps/coverage.md`:
+
+- **Sfondo reale non provato** (nessun estratto scaricato, dimensione non misurata) e **nessun dispositivo touch vero**.
+- **Errori di tile, glyphs, sprite, worker e 401 dopo l'intestazione** senza avviso.
+- **Quota solo in punti isolati:** il profilo resta senza linea; da decidere.
+- **Base della mappa su un'altra origine** non utilizzabile (cookie di sessione, nessun CORS).
 
 ### Emerse da `training-plan` (aperte)
 

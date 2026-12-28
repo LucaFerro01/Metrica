@@ -58,7 +58,11 @@ Le porte dei contenitori si possono cambiare con `deploy/.env` (si parte da `dep
 
 **Dopo una modifica a `deploy/postgres/init/01-schemas.sql`** (ruoli, schemi, permessi) serve `docker compose -f deploy/compose.yaml down -v` e un nuovo avvio: lo script gira solo alla prima creazione del volume e `-v` **cancella i dati di sviluppo** (attività, stato di NATS). Non lo fa mai uno script di avvio.
 
-**`.gitattributes`:** fissa il fine riga dei file che CRLF romperebbe: `*.sh` e i file `deploy/**/*.sql` e `deploy/**/*.conf` in LF (montati nei contenitori Linux o eseguiti da Git Bash), `scripts/dev.ps1` in CRLF. Con `core.autocrlf=true` (impostazione di Git per Windows) un checkout trasformerebbe `dev.sh` in CRLF e Git Bash fallirebbe; non rimuoverlo.
+**`.gitattributes`:** fissa il fine riga dei file che CRLF romperebbe: `*.sh` e i file `deploy/**/*.sql` e `deploy/**/*.conf` in LF (montati nei contenitori Linux o eseguiti da Git Bash), `scripts/dev.ps1` e `scripts/maps.ps1` in CRLF. Con `core.autocrlf=true` (impostazione di Git per Windows) un checkout trasformerebbe `dev.sh` in CRLF e Git Bash fallirebbe; non rimuoverlo.
+
+### Sfondo della mappa
+
+Lo sfondo non è nel repository e non è un contenitore ([ADR 0013](adr/0013-mappe.md)): sono file (estratto `basemap.pmtiles`, `fonts/`, `sprites/`) in una cartella che il **gateway** serve sotto `/api/maps`. Li installa e aggiorna l'utente con `scripts/maps.ps1` o `scripts/maps.sh` (serve `pmtiles`, non installato dagli script; guida in [`docs/getting-started.md`](../docs/getting-started.md)). La cartella predefinita in `Development` sta nei dati locali dell'utente; altrove si imposta `Gateway__Maps__Directory` (percorso assoluto). Gli script sono provati solo a secco e con un archivio sintetico, su Windows: nessun download vero; Linux e macOS non provati.
 
 ## Contenitori
 

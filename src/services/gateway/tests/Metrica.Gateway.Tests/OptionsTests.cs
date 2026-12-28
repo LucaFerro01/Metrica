@@ -83,4 +83,41 @@ public sealed class OptionsTests
 
         Assert.Contains("Gateway", error.ToString(), StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("Gateway:Maps:Directoy")]
+    [InlineData("Gateway:Maps:Unknown")]
+    public async Task UnknownKeyInTheMapsSection_FailsTheStartup(string key)
+    {
+        await using var host = new GatewayHost(settings: Setting(key, Path.GetTempPath()));
+
+        var error = Assert.ThrowsAny<Exception>(() => host.StartAndGetAddresses());
+
+        Assert.Contains("Gateway", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("maps")]
+    [InlineData("./maps")]
+    [InlineData("../maps")]
+    [InlineData("   ")]
+    public async Task ARelativeMapsDirectory_FailsTheStartup_NamingTheKey(string value)
+    {
+        await using var host = new GatewayHost(settings: Setting("Gateway:Maps:Directory", value));
+
+        var error = Assert.ThrowsAny<Exception>(() => host.StartAndGetAddresses());
+
+        Assert.Contains("Gateway:Maps:Directory", error.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("assente")]
+    public async Task AnEmptyOrNotYetExistingMapsDirectory_StartsTheHost(string name)
+    {
+        var value = name.Length == 0 ? name : Path.Combine(Path.GetTempPath(), "metrica-" + Guid.NewGuid().ToString("N"), name);
+        await using var host = new GatewayHost(settings: Setting("Gateway:Maps:Directory", value));
+
+        host.StartAndGetAddresses();
+    }
 }

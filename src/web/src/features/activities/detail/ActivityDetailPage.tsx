@@ -19,6 +19,7 @@ import { RequestError } from '../display/RequestError';
 import { useSourceLabel } from '../display/useSourceLabel';
 import { useSportLabel } from '../display/useSportLabel';
 import { LapsSection } from './LapsSection';
+import { RouteSection } from './route/RouteSection';
 import { SegmentsSection } from './SegmentsSection';
 
 const linkClass = 'inline-flex min-h-11 items-center gap-2 font-medium text-accent underline';
@@ -50,7 +51,7 @@ export interface MatchSectionProps {
 
 /**
  * Dettaglio di un'attività (REQ-028, REQ-024): riepilogo con numeri grandi, fonte, segmenti e giri. «Non disponibile» per i campi
- * assenti. Niente grafici, mappe né stream (fuori ambito): si chiedono al server solo 2 punti (`maxPoints=2`).
+ * assenti. Sotto il riepilogo il percorso (`RouteSection`: cursore e profilo altimetrico), se l'attività ha il GPS.
  * Un id che non è un UUID o che il server non conosce (404, identico per un'attività altrui) dà la stessa
  * pagina «Attività non trovata».
  */
@@ -146,6 +147,8 @@ function DetailBody({
         <Stat label={t('activities.detail.summary.avgCadence')} value={metric(summary?.avgCadence, 'rpm')} />
         <Stat label={t('activities.detail.summary.source')} value={sourceLabel(activity.source)} />
       </dl>
+
+      <RouteSection key={activityId} activity={activity} />
 
       {MetricsSection ? <MetricsSection activityId={activityId} /> : null}
 

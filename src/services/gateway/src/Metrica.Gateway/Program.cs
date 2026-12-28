@@ -67,6 +67,7 @@ app.UseAuthorization();
 
 app.MapServiceDefaults();
 app.MapBff();
+app.MapMapFiles();
 app.MapReverseProxy();
 
 app.Run();

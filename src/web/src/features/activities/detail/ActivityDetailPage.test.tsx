@@ -17,6 +17,7 @@ import {
 import { installFakeMatchMedia } from '@/test/matchMedia';
 import { renderApp } from '@/test/renderApp';
 import { resetPersistedPreferences } from '@/test/resetPreferences';
+import { routeDetail } from '@/test/syntheticRoute';
 import { ActivityDetailPage } from './ActivityDetailPage';
 
 const NBSP = ' ';
@@ -124,7 +125,7 @@ describe('dettaglio: riepilogo', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Altro' })).toBeInTheDocument();
   });
 
-  it('chiede il dettaglio con maxPoints=2 (nessun punto inutile) e nessun altro dato', async () => {
+  it('chiede il dettaglio con maxPoints=5000 e nessun altro dato di `activities`', async () => {
     const api = stubActivitiesApi(() => jsonResponse(fullDetail()));
     await mount();
     await screen.findByRole('heading', { level: 1, name: 'Bici' });
@@ -133,30 +134,30 @@ describe('dettaglio: riepilogo', () => {
     expect(activityUrls).toHaveLength(1);
     const [url] = activityUrls;
     expect(url?.pathname).toBe(`/api/activities/${ID}`);
-    expect(url?.searchParams.get('maxPoints')).toBe('2');
+    expect(url?.searchParams.get('maxPoints')).toBe('5000');
   });
+});
 
-  it('non mostra grafici, mappe né dati dello stream', async () => {
-    stubActivitiesApi(() =>
-      jsonResponse(
-        fullDetail({
-          stream: {
-            timeOffsetSeconds: [0, 1],
-            latitude: [45.1, 45.2],
-            longitude: [7.5, 7.6],
-            altitudeMeters: null,
-            heartRate: [100, 101],
-            powerWatts: null,
-            cadence: null,
-            speedMetersPerSecond: null,
-          },
-        }),
-      ),
-    );
+describe('dettaglio: percorso', () => {
+  it('senza GPS mostra la riga e nessun grafico', async () => {
+    stubActivitiesApi(() => jsonResponse(fullDetail()));
     const { container } = await mount();
     await screen.findByRole('heading', { level: 1, name: 'Bici' });
-    expect(container.querySelector('canvas, svg[role="img"], img, iframe')).toBeNull();
-    expect(container.textContent ?? '').not.toMatch(/45[.,]1|7[.,]5/);
+    expect(screen.getByText('Questa attività non ha un percorso GPS.')).toBeInTheDocument();
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+    expect(container.querySelector('canvas, [role="img"], img, iframe')).toBeNull();
+  });
+
+  it('con GPS e quota mostra cursore e profilo sotto il riepilogo, senza coordinate nel testo', async () => {
+    stubActivitiesApi(() => jsonResponse(routeDetail(11, { startTime: START, laps: [{ startTime: START, elapsedSeconds: 300, distanceMeters: 1000 }] })));
+    const { container } = await mount();
+    expect(await screen.findByRole('img', { name: 'Profilo altimetrico' })).toBeInTheDocument();
+    const route = screen.getByRole('heading', { level: 2, name: 'Percorso' });
+    const after = (node: Element) => Boolean(route.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(after(screen.getByRole('heading', { level: 2, name: 'Riepilogo' }))).toBe(false);
+    expect(after(screen.getByRole('heading', { level: 2, name: 'Giri' }))).toBe(true);
+    expect(screen.getByRole('slider', { name: 'Punto del percorso' })).toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/10[.,]12|20[.,]65/);
   });
 });
 

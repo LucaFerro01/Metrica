@@ -55,6 +55,13 @@ internal sealed class PrivacyProbes
     // Pattern i cui risultati non si stampano mai (ne' il valore ne' l'estratto del log che lo contiene): segreti, JWT, email.
     private readonly HashSet<Regex> _masked = [];
 
+    // Prefisso delle categorie di log di trasporto della libreria NATS.
+    private const string NatsCategoryPrefix = "NATS.Client.";
+
+    // Pattern non applicati ai log di trasporto di NATS (DEC-009): interi distintivi e coordinate con meno di 4 decimali, che
+    // coincidono per caso con contatori, durate e nomi casuali. Segreti, JWT, email, coordinate precise e frammenti restano attivi.
+    private readonly HashSet<Regex> _skippedForNats = [];
+
     public int Count => _patterns.Count;
 
     /// <summary>
@@ -163,7 +170,13 @@ internal sealed class PrivacyProbes
                     var separator = text.LastIndexOfAny(['.', ',']);
                     var shortForm = separator >= 0 && text.Length - separator - 1 < 4;
                     var tail = shortForm ? @"(?!\d)" : string.Empty;
-                    _patterns.Add(($"{name} come '{text}'", new Regex($@"(?<!\d)(?<!\d\.){Regex.Escape(text)}{tail}", RegexOptions.CultureInvariant)));
+                    var pattern = new Regex($@"(?<!\d)(?<!\d\.){Regex.Escape(text)}{tail}", RegexOptions.CultureInvariant);
+                    _patterns.Add(($"{name} come '{text}'", pattern));
+                    // Anche la forma senza separatore (coordinata intera, zero decimali) e' una forma breve.
+                    if (shortForm || separator < 0)
+                    {
+                        _skippedForNats.Add(pattern);
+                    }
                 }
             }
         }
@@ -179,9 +192,9 @@ internal sealed class PrivacyProbes
     /// </summary>
     public PrivacyProbes AddNumber(string name, int value)
     {
-        _patterns.Add((
-            $"{name} = {value}",
-            new Regex($@"(?:(?<![\w.])(?<!\d[.,])|(?<=\[[\d,.\s]*,\s*)){value}(?:(?=(?:bpm|W|watts?|rpm)\b)|(?!\w))(?!\.\d{{3,}}|,\d{{4,}})", RegexOptions.CultureInvariant)));
+        var pattern = new Regex($@"(?:(?<![\w.])(?<!\d[.,])|(?<=\[[\d,.\s]*,\s*)){value}(?:(?=(?:bpm|W|watts?|rpm)\b)|(?!\w))(?!\.\d{{3,}}|,\d{{4,}})", RegexOptions.CultureInvariant);
+        _patterns.Add(($"{name} = {value}", pattern));
+        _skippedForNats.Add(pattern);
         return this;
     }
 
@@ -207,6 +220,7 @@ internal sealed class PrivacyProbes
     {
         _patterns.AddRange(other._patterns);
         _masked.UnionWith(other._masked);
+        _skippedForNats.UnionWith(other._skippedForNats);
         _secrets.UnionWith(other._secrets);
         return this;
     }
@@ -217,8 +231,14 @@ internal sealed class PrivacyProbes
         var findings = new List<string>();
         foreach (var entry in entries)
         {
+            var natsTransport = entry.Category.StartsWith(NatsCategoryPrefix, StringComparison.Ordinal);
             foreach (var (name, pattern) in _patterns)
             {
+                if (natsTransport && _skippedForNats.Contains(pattern))
+                {
+                    continue;
+                }
+
                 var match = pattern.Match(entry.Text);
                 if (match.Success)
                 {

@@ -28,11 +28,15 @@ public sealed class GatewayOptions
     /// <summary>Limiti della rotta pubblica del webhook di Strava (sezione <c>Gateway:Webhook</c>, DEC-003).</summary>
     public WebhookOptions Webhook { get; set; } = new();
 
-    public bool IsValid() => MaxRequestBodyBytes is >= 1 and <= MaxRequestBodyBytesCeiling && Webhook is { } webhook && webhook.IsValid();
+    /// <summary>File della mappa serviti sotto <c>/api/maps</c> (sezione <c>Gateway:Maps</c>, DEC-007).</summary>
+    public MapsOptions Maps { get; set; } = new();
+
+    public bool IsValid() => MaxRequestBodyBytes is >= 1 and <= MaxRequestBodyBytesCeiling && Webhook is { } webhook && webhook.IsValid()
+        && Maps is { } maps && maps.IsValid();
 
     /// <summary>Messaggio di errore della validazione all'avvio.</summary>
     public static string ValidationMessage =>
-        $"'{SectionName}:{nameof(MaxRequestBodyBytes)}' deve essere un intero tra 1 e {MaxRequestBodyBytesCeiling}; {WebhookOptions.ValidationMessage}";
+        $"'{SectionName}:{nameof(MaxRequestBodyBytes)}' deve essere un intero tra 1 e {MaxRequestBodyBytesCeiling}; {WebhookOptions.ValidationMessage}; {MapsOptions.ValidationMessage}";
 }
 
 /// <summary>

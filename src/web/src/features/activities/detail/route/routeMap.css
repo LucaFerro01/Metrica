@@ -1,0 +1,20 @@
+/* Ritocchi ai controlli di MapLibre, caricati con il suo chunk. */
+/* Fondo pieno e testo scuro: leggibile anche sopra la mappa scura. */
+.route-map .maplibregl-ctrl-attrib {
+  background-color: #ffffff;
+  color: #27272a;
+}
+
+.route-map .route-map-fit {
+  /* Quattro angoli: «inquadra tutto». */
+  background: center / 18px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23333' stroke-width='2'%3E%3Cpath d='M2 6V2h4M12 2h4v4M16 12v4h-4M6 16H2v-4'/%3E%3C/svg%3E");
+}
+
+/* Sul telefono, o dove si tocca, bersagli di almeno 44 px (REQ-005). */
+@media (max-width: 767px), (pointer: coarse) {
+  .route-map .maplibregl-ctrl-group button {
+    width: 44px;
+    height: 44px;
+  }
+}

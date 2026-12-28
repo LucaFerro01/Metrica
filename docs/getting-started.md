@@ -281,6 +281,88 @@ Cose da sapere:
 - I giorni sono giorni **UTC**; i multisport si pianificano ma non si abbinano; avvisi e default dei piani sono convenzioni, non soglie di sicurezza.
 - Con `analytics` spento le pagine restano utilizzabili ma il carico manca (ogni richiesta che serve le soglie può costare circa 2 s su Windows prima del timeout di 5 s).
 
+## Sfondo della mappa
+
+Il dettaglio di un'attività con GPS mostra il percorso su una mappa. Lo sfondo (strade, nomi, acqua, uso del suolo) non è nel repository e non arriva da servizi esterni mentre usi l'app: lo scarichi tu una volta, in una cartella fuori dal repository che il gateway serve sotto `/api/maps/*`, solo con sessione (vedi il [README del gateway](../src/services/gateway/README.md)). Senza sfondo la mappa funziona lo stesso: traccia, partenza, arrivo e giri su fondo neutro, con un avviso.
+
+> **Scegli un'area ampia, non un riquadro stretto attorno a casa.** Chi distribuisce i dati può risalire all'area scaricata (vedi *Cosa vedono i terzi*): prendi una regione intera, che comprenda anche i posti in cui ti alleni di rado.
+
+### 1. Installare `pmtiles`
+
+Serve il programma `pmtiles` (un solo eseguibile, senza dipendenze). Gli script **non lo installano**: scarica l'archivio per il tuo sistema dalle [release di `protomaps/go-pmtiles`](https://github.com/protomaps/go-pmtiles/releases), metti l'eseguibile in una cartella del `PATH`, riapri il terminale e controlla con `pmtiles version`. Istruzioni ufficiali: <https://docs.protomaps.com/pmtiles/cli>. Servono anche `curl` e `tar` (già presenti in Windows 10 e successivi).
+
+### 2. Scaricare lo sfondo
+
+Il riquadro è `minLon,minLat,maxLon,maxLat` in gradi decimali (longitudine e latitudine dell'angolo sud-ovest, poi dell'angolo nord-est); un riquadro a cavallo dell'antimeridiano non è accettato. `<riquadro>` qui sotto va sostituito con il tuo.
+
+```powershell
+# Windows: prima guarda cosa farebbe (niente rete, nessun file, pmtiles non serve), poi esegui
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\maps.ps1 -Bbox "<riquadro>" -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\maps.ps1 -Bbox "<riquadro>"
+```
+
+```bash
+# Linux, macOS, Git Bash
+bash scripts/maps.sh --bbox <riquadro> --dry-run
+bash scripts/maps.sh --bbox <riquadro>
+```
+
+| Windows (`maps.ps1`) | `maps.sh` | Effetto |
+|---|---|---|
+| `-Bbox "<riquadro>"` | `--bbox <riquadro>` | Area da estrarre (obbligatorio). |
+| `-Directory <cartella>` | `--directory <cartella>` | Destinazione. Predefinita: quella del gateway in `Development` (sotto). |
+| `-MaxZoom <0-15>` | `--max-zoom <0-15>` | Zoom massimo, predefinito 14. Ogni livello in più raddoppia circa la dimensione. |
+| `-BuildDate <AAAAMMGG>` | `--build-date <AAAAMMGG>` | Build giornaliera di Protomaps, predefinita quella di ieri (UTC). Le date disponibili sono su <https://maps.protomaps.com/builds>: Protomaps conserva quelle dell'ultima settimana (più l'ultima di ogni versione). |
+| `-DryRun` | `--dry-run` | Stampa i comandi senza eseguirli. |
+| `-Help` | `--help` | Aiuto. |
+
+Lo script scarica i font e le icone da [`protomaps/basemaps-assets`](https://github.com/protomaps/basemaps-assets) (a un commit fissato), poi estrae il riquadro con `pmtiles extract` in un file temporaneo e lo rinomina in `basemap.pmtiles`. Nella cartella sovrascrive solo i file che installa e non cancella altro.
+
+Cartella predefinita:
+
+| Sistema | Cartella |
+|---|---|
+| Windows (anche da Git Bash) | `%LOCALAPPDATA%\Metrica\maps` |
+| Linux | `~/.local/share/Metrica/maps` (o `$XDG_DATA_HOME/Metrica/maps`) |
+| macOS | `~/Library/Application Support/Metrica/maps` |
+
+In `Development` il gateway legge già da lì: ricarica la pagina dell'attività e lo sfondo compare. Con un'altra cartella, o fuori da `Development` (dove senza configurazione non si serve nulla), imposta `Gateway__Maps__Directory` con il percorso **assoluto** prima di avviare il gateway:
+
+```powershell
+$env:Gateway__Maps__Directory = 'D:\dati\metrica-maps'; scripts\dev.ps1     # PowerShell
+```
+
+```bash
+Gateway__Maps__Directory=/srv/metrica/maps bash scripts/dev.sh              # bash
+```
+
+### Spazio su disco
+
+**Non misurato:** nessun estratto vero è stato ancora scaricato con questi script. La dimensione dipende da area e zoom massimo (l'intero pianeta, zoom 0-15, è circa 120 GB secondo Protomaps). Durante un aggiornamento servono insieme il file vecchio e quello nuovo.
+
+### Aggiornare
+
+Rilancia lo stesso comando: senza data prende la build di ieri. Non serve riavviare il gateway; il browser può tenere i file vecchi fino a un'ora. Se cambi riquadro, il nuovo estratto **sostituisce** il precedente.
+
+Su Windows la sostituzione di `basemap.pmtiles` fallisce se il gateway lo sta leggendo proprio in quel momento: lo script ritenta e poi si ferma con un errore, lasciando l'estratto completo nel file `.basemap-<numero>.partial.pmtiles`. Chiudi le mappe aperte (o ferma il gateway) e rinominalo in `basemap.pmtiles`, così non lo scarichi di nuovo. Se non lo usi, cancellalo tu.
+
+### Attribuzione e licenza
+
+I dati della mappa sono di [OpenStreetMap](https://www.openstreetmap.org/copyright) (© OpenStreetMap contributors), licenza **ODbL**; le build di Protomaps sono un «Produced Work» ODbL (<https://docs.protomaps.com/basemaps/downloads>). La mappa mostra sempre «© OpenStreetMap, Protomaps»: non toglierla. Se ridistribuisci l'estratto o immagini della mappa vale la stessa licenza. I font Noto Sans sono sotto SIL Open Font License (`fonts/OFL.txt`, copiato insieme ai font); le icone derivano da [tangrams/icons](https://github.com/tangrams/icons), licenza MIT.
+
+### Cosa vedono i terzi
+
+Solo durante il download:
+
+- **Protomaps** (`build.protomaps.com`) vede il tuo indirizzo IP e quali porzioni del file richiedi: da queste si ricava l'area del riquadro.
+- **GitHub** vede il tuo indirizzo IP e il download di font e icone, uguale per tutti: nessuna informazione sull'area.
+
+Quando usi l'app il browser chiede i file della mappa solo al tuo server: nessun terzo vede le zone visitate.
+
+### Profilo altimetrico molto dettagliato
+
+Il dettaglio chiede al massimo 5000 punti dello stream. Se hai abbassato `Activities:MaxStreamPoints` di `activities` sotto 5000, il web ripiega su 1000 punti: traccia e profilo sono meno dettagliati.
+
 ## Test
 
 Dalla radice del repository.
@@ -400,7 +482,7 @@ e poi riavvia con lo script (le migrazioni ricreano le tabelle: dovrai registrar
 .
 ├── README.md                Panoramica e avvio
 ├── docs/getting-started.md  Questa guida
-├── scripts/                 dev.ps1 e dev.sh (avvio locale), strava-webhook.ps1 e .sh (sottoscrizione webhook di Strava)
+├── scripts/                 dev.ps1 e dev.sh (avvio locale), strava-webhook.ps1 e .sh (sottoscrizione webhook di Strava), maps.ps1 e .sh (sfondo della mappa)
 ├── ARCHITECTURE/            Architettura e decisioni (ADR)
 ├── deploy/                  compose.yaml (PostgreSQL/TimescaleDB, NATS), init del database, configurazione NATS
 ├── src/
