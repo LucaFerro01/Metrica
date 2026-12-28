@@ -125,7 +125,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Suggested commit:** `feat(deploy): immagini dei servizi`
 
 ### T05: Caddy con il web
-**Status:** pending
+**Status:** done
 **Covers:** REQ-002, REQ-008, REQ-009, REQ-010, REQ-012, REQ-021 (DEC-002, DEC-007)
 **Depends on:** none
 **Tier:** strong — TLS ed esposizione
@@ -135,6 +135,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T06: generazione dei segreti e password dei ruoli
 **Status:** pending
+**Da T05:** `ca_root.pem`/`ca_root.key` PEM non cifrata, 0644; `basicConstraints=critical,CA:TRUE,pathlen:1`, `keyUsage=critical,keyCertSign,cRLSign`, `subjectKeyIdentifier=hash`; valutare `nameConstraints` sui due nomi; segreto del percorso webhook solo `A-Za-z0-9._~-`, non inizia con punto.
 **Covers:** REQ-013, REQ-014, REQ-015, REQ-016, REQ-022 (DEC-008)
 **Depends on:** none
 **Tier:** strong — segreti e permessi del database
@@ -144,6 +145,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T07: compose di produzione e prova completa
 **Status:** pending
+**Da T05:** upstream su IP fissi (`METRICA_GATEWAY_UPSTREAM`, `METRICA_IDENTITY_UPSTREAM`): un nome non risolto finirebbe al DNS di casa; lo stesso per gli altri nomi tra servizi. Caddy: UID 1654, volume `/data`, alias `identity.metrica.internal`, verificare le porte 80/443 con `cap_drop`. `smoke.sh` controlla che i log di gateway e ingestion non riportino il percorso del webhook.
 **Covers:** REQ-003…012, REQ-016, REQ-020, REQ-022, AC-001, AC-002, AC-003, AC-006 (DEC-006, DEC-011)
 **Depends on:** T01, T02, T03, T04, T05, T06
 **Tier:** strong — integrazione di tutti i pezzi
@@ -153,6 +155,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T08: tunnel ngrok opzionale
 **Status:** pending
+**Da T05:** ngrok su una rete condivisa solo con Caddy (`http://caddy:8081`), ispettore (4040) spento.
 **Covers:** REQ-021, AC-005 (DEC-003)
 **Depends on:** T07
 **Tier:** standard — una voce di compose con profilo
@@ -180,6 +183,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T11: guida e architettura
 **Status:** pending
+**Da T05:** cambiando la radice va probabilmente svuotato `/data/caddy/pki` (da provare).
 **Covers:** REQ-019, REQ-025
 **Depends on:** T08, T09, T10
 **Tier:** standard — documentazione su comandi verificati

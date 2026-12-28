@@ -32,6 +32,7 @@ Immagini dei servizi e compose per far girare Metrica sul server di casa
 - 2026-12-28 — T02 committato (`43e0eb3`).
 - 2026-12-28 — T03 completato (tier strong, revisione indipendente: un blocco sui test di `ForwardLimit` e cinque rilievi minori, tutti corretti; secondo giro di revisione non eseguito). Gateway 585/585, build `-warnaserror` pulita. Seguito fuori ambito: `identity` accetta ancora IPv4 abbreviati in `TrustedProxies`.
 - 2026-12-28 — T04 completato (tier standard, revisione indipendente: un blocco sui tag mobili delle basi, ora fissate per digest, più rilievi minori corretti; secondo giro di revisione non eseguito). `images.sh` verde. Accettato: il log di EF senza database riporta server e nome del database (mai la password). Gli aggiornamenti delle basi sono manuali: da dire nella guida (T11).
+- 2026-12-28 — T05 completato (tier strong, revisione indipendente: un blocco sul `Cache-Control` dei 404, corretto con i controlli della prova; secondo giro non eseguito). `caddy.sh` verde; non provato in Linux/CI né in un browser con API vera. Non richieste: intestazioni di sicurezza e HSTS sulla 443 (da decidere).
 
 ## Step mode
 - Mode: on
