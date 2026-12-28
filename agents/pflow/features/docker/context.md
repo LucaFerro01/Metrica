@@ -29,6 +29,9 @@ Immagini dei servizi e compose per far girare Metrica sul server di casa
 - 2026-12-28 — T01 completato (tier strong, revisione indipendente Approved; rinforzati due test deboli; ServiceDefaults 284/284, build `-warnaserror` pulita). Per T02: il delegato `migrate` riceve i servizi di uno scope; dopo un codice non nullo `Program.cs` fa solo `return`; cercare il valore sintetico anche nei log di EF Core e Npgsql.
 - 2026-12-28 — T01 committato (`2782974`).
 - 2026-12-28 — T02 completato (tier strong, revisione indipendente: un blocco nel codice di test, `HealthStub` sulle porte dei servizi, corretto insieme all'isolamento dell'ambiente di prova; secondo giro di revisione non eseguito). Suite dei sei servizi verdi (ingestion al secondo giro: un `NatsTimeoutException` una volta in `UploadErrorTests`), integrazione 113/113, build `-warnaserror` pulita. Accettato: con la stringa mancante l'uscita è diversa da 0 ma non necessariamente 1.
+- 2026-12-28 — T02 committato (`43e0eb3`).
+- 2026-12-28 — T03 completato (tier strong, revisione indipendente: un blocco sui test di `ForwardLimit` e cinque rilievi minori, tutti corretti; secondo giro di revisione non eseguito). Gateway 585/585, build `-warnaserror` pulita. Seguito fuori ambito: `identity` accetta ancora IPv4 abbreviati in `TrustedProxies`.
+- 2026-12-28 — T04 completato (tier standard, revisione indipendente: un blocco sui tag mobili delle basi, ora fissate per digest, più rilievi minori corretti; secondo giro di revisione non eseguito). `images.sh` verde. Accettato: il log di EF senza database riporta server e nome del database (mai la password). Gli aggiornamenti delle basi sono manuali: da dire nella guida (T11).
 
 ## Step mode
 - Mode: on

@@ -107,7 +107,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Suggested commit:** `feat(services): comando migrate per la produzione`
 
 ### T03: il gateway si fida del proxy dichiarato
-**Status:** pending
+**Status:** done
 **Covers:** REQ-011
 **Depends on:** none
 **Tier:** strong — confine di sicurezza
@@ -116,7 +116,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Suggested commit:** `feat(gateway): proxy attendibili configurabili`
 
 ### T04: immagini dei sei servizi
-**Status:** pending
+**Status:** done
 **Covers:** REQ-001, REQ-005, AC-006 (DEC-004)
 **Depends on:** T01, T02
 **Tier:** standard — Dockerfile con verifica automatica
@@ -129,7 +129,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Covers:** REQ-002, REQ-008, REQ-009, REQ-010, REQ-012, REQ-021 (DEC-002, DEC-007)
 **Depends on:** none
 **Tier:** strong — TLS ed esposizione
-**Action:** `web.Dockerfile` (pnpm `--frozen-lockfile`, build, Caddy con versione fissata, utente non root che ascolta su porte alte o con la sola capacità necessaria); `Caddyfile` con le quattro porte (se si usano porte alte nel contenitore, mai 8443 per il sito pubblico e con `http_port`/`https_port` impostati), CA dai file della matrice, fallback SPA, `/api/*` al gateway, `:8443` verso identity, `:8081` solo `/webhooks/strava/*` (404 il resto, senza log del percorso, che contiene il segreto). Upload fino a 33 MiB. Approvazione per immagini e pacchetti.
+**Action:** `web.Dockerfile` (pnpm `--frozen-lockfile`, build, Caddy con versione fissata, utente non root che ascolta su porte alte o con la sola capacità necessaria); `Caddyfile` con le quattro porte (se si usano porte alte nel contenitore, mai 8443 per il sito pubblico e con `http_port`/`https_port` impostati), CA dai file della matrice, fallback SPA, `/api/*` al gateway, `:8443` verso identity, `:8081` solo `/webhooks/strava/*` (Caddy sovrascrive `X-Forwarded-For` e `-Proto`, senza `trusted_proxies`; dietro ngrok il limite del webhook resta globale salvo fidarsi di ngrok su quel sito: decidere; 404 il resto, senza log del percorso, che contiene il segreto). Upload fino a 33 MiB. Approvazione per immagini e pacchetti.
 **Test cycle:** `caddy.sh` con un backend finto: reindirizzamento, certificato firmato dalla CA di prova, SPA, inoltro, 404 sulla 8081, sito interno non raggiungibile dalla 443, log senza percorso del webhook, anche con il gateway spento (i log di errore del proxy riportano l'URI).
 **Suggested commit:** `feat(deploy): Caddy con HTTPS locale e web`
 
@@ -147,7 +147,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Covers:** REQ-003…012, REQ-016, REQ-020, REQ-022, AC-001, AC-002, AC-003, AC-006 (DEC-006, DEC-011)
 **Depends on:** T01, T02, T03, T04, T05, T06
 **Tier:** strong — integrazione di tutti i pezzi
-**Action:** `compose.prod.yaml`: postgres e nats con versione fissata (scelta e approvata qui, con TimescaleDB pg16), un servizio `*-migrate` per ciascun database (`service_completed_successfully`), salute con `healthcheck` (PostgreSQL con `pg_isready -h 127.0.0.1`, per non scambiare il server temporaneo dell'init per quello vero; NATS con la variante `alpine`, da verificare; `timeout` e `interval` tengano conto che `healthcheck` costruisce l'intera applicazione; a `*-migrate` basta `ConnectionStrings__<Nome>`, e se riceve `Auth__*` o `Consumers__*` devono essere validi), `restart: unless-stopped`, secret solo dove servono, rete con indirizzi fissi, secret secondo la matrice, override di Kestrel, cluster YARP, `Nats__Url` in tutti i servizi che lo usano, `Analytics__InternalAddress` in training-plan, `Identity__InternalAddress` in ingestion, `Identity__TrustedProxies` (gateway e Caddy), `Sync__Enabled` e `Strava__Webhook__SubscriptionId` da `prod.env`, `Auth__*`, `Bff__*`, `Identity__*`, `Gateway__Maps__Directory` (sola lettura), volumi. Nessun `ASPNETCORE_ENVIRONMENT=Development`.
+**Action:** `compose.prod.yaml`: postgres e nats con versione fissata (scelta e approvata qui, con TimescaleDB pg16), un servizio `*-migrate` per ciascun database (`service_completed_successfully`), salute con `["CMD","dotnet","/app/service.dll","healthcheck"]` (UID 1654, `HOME=/home/app`, volume di Data Protection su `/home/app/.aspnet/DataProtection-Keys` per identity e gateway) (PostgreSQL con `pg_isready -h 127.0.0.1`, per non scambiare il server temporaneo dell'init per quello vero; NATS con la variante `alpine`, da verificare; `timeout` e `interval` tengano conto che `healthcheck` costruisce l'intera applicazione; a `*-migrate` basta `ConnectionStrings__<Nome>`, e se riceve `Auth__*` o `Consumers__*` devono essere validi), `restart: unless-stopped`, secret solo dove servono, rete con indirizzi fissi, secret secondo la matrice, override di Kestrel, cluster YARP, `Nats__Url` in tutti i servizi che lo usano, `Analytics__InternalAddress` in training-plan, `Identity__InternalAddress` in ingestion, `Identity__TrustedProxies` (gateway e Caddy), `Gateway__TrustedProxies__0` (Caddy), mai `ASPNETCORE_FORWARDEDHEADERS_ENABLED`, `Sync__Enabled` e `Strava__Webhook__SubscriptionId` da `prod.env`, `Auth__*`, `Bff__*`, `Identity__*`, `Gateway__Maps__Directory` (sola lettura), volumi. Nessun `ASPNETCORE_ENVIRONMENT=Development`.
 **Test cycle:** `smoke.sh` (scritto prima): genera segreti in una cartella temporanea, avvia un progetto compose con nome proprio, attende la salute, registra un utente sintetico, accede, carica un GPX sintetico, legge l'attività, fa una richiesta a `training-plan` che chiama `analytics` (il confronto di un piano), ripete l'avvio con credenziali Strava sintetiche compilate e sincronizzazione spenta, verifica le radici pubbliche oltre alla nostra, controlla porte esposte, percorsi interni, limite di richieste per indirizzo, `docker inspect` e log senza valori segreti, riavvio con dati conservati, migrazione fallita che blocca il servizio; poi rimuove solo il proprio progetto e i suoi volumi. Verificare anche il `redirect_uri` di Strava derivato dal nome pubblico.
 **Suggested commit:** `feat(deploy): compose di produzione`
 
@@ -174,7 +174,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Covers:** REQ-023, REQ-024 (DEC-005)
 **Depends on:** T07, T09
 **Tier:** strong — permessi di pubblicazione
-**Action:** job di build delle sette immagini `linux/amd64` e prova (`images.sh`, `caddy.sh`, `secrets.sh`, `smoke.sh`, `backup.sh`); pubblicazione solo su push a `master` dopo tutti i job, `permissions: packages: write` solo in quel job, tag `sha-<commit>` e `latest`; l'annullamento dei giri concorrenti (`cancel-in-progress`) non deve valere per la pubblicazione da `master` (DEC-005); azioni fissate come nel file esistente.
+**Action:** (gli script si lanciano con `bash`) job di build delle sette immagini `linux/amd64` e prova (`images.sh`, `caddy.sh`, `secrets.sh`, `smoke.sh`, `backup.sh`); pubblicazione solo su push a `master` dopo tutti i job, `permissions: packages: write` solo in quel job, tag `sha-<commit>` e `latest`; l'annullamento dei giri concorrenti (`cancel-in-progress`) non deve valere per la pubblicazione da `master` (DEC-005); azioni fissate come nel file esistente.
 **Verification:** sintassi controllata in locale; esito reale solo dopo il push (conferma dell'utente).
 **Suggested commit:** `ci: immagini e prova del compose`
 
