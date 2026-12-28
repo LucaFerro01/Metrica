@@ -1,0 +1,34 @@
+---
+schema_version: 1
+kind: feature
+key: docker
+title: "Docker e deploy sul server di casa"
+branch: "feature/docker"
+integration_branch: null
+base_commit: null
+workspace_mode: primary
+status: implementation
+created_at: 2026-12-28
+---
+
+# Docker e deploy sul server di casa
+
+## Goal
+Immagini dei servizi e compose per far girare Metrica sul server di casa
+
+## Sessions
+- 2026-12-28 — development initialized
+
+## Requirements
+[requirements.md](requirements.md): 25 requisiti e 6 scenari, scritti il 2026-12-28, approvati dall'utente il 2026-12-28; decisioni DEC-001…016 in [decisions.md](decisions.md).
+
+## Plans
+[plan.md](plan.md): T01…T11 in sequenza, approvato dall'utente il 2026-12-28. Ricognizione in [baseline.md](baseline.md).
+
+## Task log
+- 2026-12-28 — T01 completato (tier strong, revisione indipendente Approved; rinforzati due test deboli; ServiceDefaults 284/284, build `-warnaserror` pulita). Per T02: il delegato `migrate` riceve i servizi di uno scope; dopo un codice non nullo `Program.cs` fa solo `return`; cercare il valore sintetico anche nei log di EF Core e Npgsql.
+
+## Step mode
+- Mode: on
+- Approved, not committed: none
+- Excluded paths: none
