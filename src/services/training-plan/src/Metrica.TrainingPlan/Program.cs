@@ -68,6 +68,19 @@ builder.Services.AddOpenApi(options => options.AddTrainingPlanApiDocument());
 
 var app = builder.Build();
 
+// Stringa di connessione controllata subito (REQ-016), sull'host costruito, che vede anche gli override aggiunti dopo la registrazione.
+if (args is ["migrate", ..] || !app.Environment.IsDevelopment())
+{
+    app.Configuration.RequireConfiguration("ConnectionStrings:TrainingPlan");
+}
+
+// `migrate` e `healthcheck` (DEC-006, DEC-015) finiscono qui: niente pipeline, endpoint, servizi in background né migrazione di Development.
+if (await ServiceCommands.TryRunAsync(args, app, services =>
+        services.GetRequiredService<TrainingPlanDbContext>().MigrateUnderLock()) is { } exitCode)
+{
+    return exitCode;
+}
+
 if (app.Environment.IsDevelopment())
 {
     using var scope = app.Services.CreateScope();
@@ -96,6 +109,7 @@ app.MapDashboardEndpoints();
 app.MapTrainingPlanFallback();   // vedi FallbackEndpoint: 404 autenticato, 415 per un corpo non JSON su un endpoint con corpo
 
 app.Run();
+return 0;
 
 /// <summary>Punto d'ingresso reso visibile ai test di integrazione (<c>WebApplicationFactory&lt;Program&gt;</c>).</summary>
 public partial class Program;

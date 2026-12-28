@@ -87,6 +87,19 @@ builder.Services.AddOpenApi(options => options.AddActivityApiDocument());
 
 var app = builder.Build();
 
+// Stringa di connessione controllata subito (REQ-016), sull'host costruito, che vede anche gli override aggiunti dopo la registrazione.
+if (args is ["migrate", ..] || !app.Environment.IsDevelopment())
+{
+    app.Configuration.RequireConfiguration("ConnectionStrings:Activities");
+}
+
+// `migrate` e `healthcheck` (DEC-006, DEC-015) finiscono qui: niente pipeline, endpoint, servizi in background né migrazione di Development.
+if (await ServiceCommands.TryRunAsync(args, app, services =>
+        services.GetRequiredService<ActivitiesDbContext>().MigrateUnderLock()) is { } exitCode)
+{
+    return exitCode;
+}
+
 // Migrazioni all'avvio SOLO in Development (REQ-024): negli altri ambienti si applicano con un processo dedicato.
 if (app.Environment.IsDevelopment())
 {
@@ -100,6 +113,7 @@ app.MapServiceDefaults();
 app.MapActivityEndpoints();   // in tutti gli ambienti; fuori da Development lo schema Deny risponde 401
 
 app.Run();
+return 0;
 
 /// <summary>Punto d'ingresso reso visibile ai test di integrazione (<c>WebApplicationFactory&lt;Program&gt;</c>).</summary>
 public partial class Program;

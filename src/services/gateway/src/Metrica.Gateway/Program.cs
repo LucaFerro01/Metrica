@@ -41,6 +41,12 @@ builder.Services.AddReverseProxy()
 
 var app = builder.Build();
 
+// `healthcheck` (DEC-015) finisce qui, senza pipeline né servizi in background; il gateway non ha database, quindi `migrate` fallisce.
+if (await ServiceCommands.TryRunAsync(args, app, migrate: null) is { } exitCode)
+{
+    return exitCode;
+}
+
 // CSRF (DEC-011): per primo, prima di limite del corpo, autenticazione ed endpoint (anche /api/bff/logout e /api/identity/*).
 app.UseMiddleware<CsrfMiddleware>();
 
@@ -71,6 +77,7 @@ app.MapMapFiles();
 app.MapReverseProxy();
 
 app.Run();
+return 0;
 
 /// <summary>Punto d'ingresso reso visibile ai test di integrazione (<c>WebApplicationFactory&lt;Program&gt;</c>).</summary>
 public partial class Program;

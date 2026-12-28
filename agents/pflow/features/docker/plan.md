@@ -97,7 +97,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Suggested commit:** `feat(shared): segreti da file e comandi di servizio`
 
 ### T02: comando `migrate` nei cinque servizi con database
-**Status:** pending
+**Status:** done
 **Covers:** REQ-017, AC-003 (DEC-006)
 **Depends on:** T01
 **Tier:** strong — migrazioni di dati (solo quelle esistenti)
@@ -147,7 +147,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Covers:** REQ-003…012, REQ-016, REQ-020, REQ-022, AC-001, AC-002, AC-003, AC-006 (DEC-006, DEC-011)
 **Depends on:** T01, T02, T03, T04, T05, T06
 **Tier:** strong — integrazione di tutti i pezzi
-**Action:** `compose.prod.yaml`: postgres e nats con versione fissata (scelta e approvata qui, con TimescaleDB pg16), un servizio `*-migrate` per ciascun database (`service_completed_successfully`), salute con `healthcheck` (PostgreSQL con `pg_isready -h 127.0.0.1`, per non scambiare il server temporaneo dell'init per quello vero; NATS con la variante `alpine`, da verificare), `restart: unless-stopped`, secret solo dove servono, rete con indirizzi fissi, secret secondo la matrice, override di Kestrel, cluster YARP, `Nats__Url` in tutti i servizi che lo usano, `Analytics__InternalAddress` in training-plan, `Identity__InternalAddress` in ingestion, `Identity__TrustedProxies` (gateway e Caddy), `Sync__Enabled` e `Strava__Webhook__SubscriptionId` da `prod.env`, `Auth__*`, `Bff__*`, `Identity__*`, `Gateway__Maps__Directory` (sola lettura), volumi. Nessun `ASPNETCORE_ENVIRONMENT=Development`.
+**Action:** `compose.prod.yaml`: postgres e nats con versione fissata (scelta e approvata qui, con TimescaleDB pg16), un servizio `*-migrate` per ciascun database (`service_completed_successfully`), salute con `healthcheck` (PostgreSQL con `pg_isready -h 127.0.0.1`, per non scambiare il server temporaneo dell'init per quello vero; NATS con la variante `alpine`, da verificare; `timeout` e `interval` tengano conto che `healthcheck` costruisce l'intera applicazione; a `*-migrate` basta `ConnectionStrings__<Nome>`, e se riceve `Auth__*` o `Consumers__*` devono essere validi), `restart: unless-stopped`, secret solo dove servono, rete con indirizzi fissi, secret secondo la matrice, override di Kestrel, cluster YARP, `Nats__Url` in tutti i servizi che lo usano, `Analytics__InternalAddress` in training-plan, `Identity__InternalAddress` in ingestion, `Identity__TrustedProxies` (gateway e Caddy), `Sync__Enabled` e `Strava__Webhook__SubscriptionId` da `prod.env`, `Auth__*`, `Bff__*`, `Identity__*`, `Gateway__Maps__Directory` (sola lettura), volumi. Nessun `ASPNETCORE_ENVIRONMENT=Development`.
 **Test cycle:** `smoke.sh` (scritto prima): genera segreti in una cartella temporanea, avvia un progetto compose con nome proprio, attende la salute, registra un utente sintetico, accede, carica un GPX sintetico, legge l'attività, fa una richiesta a `training-plan` che chiama `analytics` (il confronto di un piano), ripete l'avvio con credenziali Strava sintetiche compilate e sincronizzazione spenta, verifica le radici pubbliche oltre alla nostra, controlla porte esposte, percorsi interni, limite di richieste per indirizzo, `docker inspect` e log senza valori segreti, riavvio con dati conservati, migrazione fallita che blocca il servizio; poi rimuove solo il proprio progetto e i suoi volumi. Verificare anche il `redirect_uri` di Strava derivato dal nome pubblico.
 **Suggested commit:** `feat(deploy): compose di produzione`
 
