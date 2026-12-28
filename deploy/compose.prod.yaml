@@ -1,0 +1,419 @@
+# Metrica sul server di casa (REQ-003…012, DEC-006, DEC-011, DEC-016). Verifica: deploy/tests/smoke.sh.
+#
+# Prima: bash deploy/scripts/init-secrets.sh (stessi METRICA_HOST, METRICA_SECRETS_PATH e METRICA_MAPS_PATH di qui).
+# Poi:   docker compose --env-file deploy/prod.env -f deploy/compose.prod.yaml up -d
+# Variabili: deploy/prod.env.example. Lo sviluppo locale resta deploy/compose.yaml.
+#
+# Reti: `backend` è interna (nessuna uscita, nessuna richiesta al DNS di casa); `edge` serve solo a Caddy per le porte
+# pubblicate; `egress` dà l'uscita a identity e ingestion (Strava). Tra i contenitori si usano indirizzi fissi; dove serve
+# un nome (stringhe di connessione, certificato di identity) sta in /etc/hosts (extra_hosts), che viene prima del DNS.
+# Indirizzi fissi in <METRICA_SUBNET_PREFIX>.2-127, quelli assegnati da Docker in .128-255:
+#   .10 caddy  .11 gateway  .12 identity  .13 ingestion  .14 activities  .15 analytics  .16 training-plan
+#   .20 postgres  .21 nats
+# Limite noto: i siti 8443 (verso identity) e 8081 (webhook) di Caddy ascoltano anche sulle interfacce edge; non sono
+# pubblicati, li raggiunge solo chi sta sulla stessa macchina o su quella rete Docker.
+
+name: metrica-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+# Opzioni comuni a tutti i contenitori.
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+x-healthcheck: &healthcheck
+  # Il sottocomando costruisce l'intera applicazione (DEC-015): intervallo e attesa larghi.
+  test: ["CMD", "dotnet", "/app/service.dll", "healthcheck"]
+  interval: 30s
+  timeout: 15s
+  retries: 5
+  start_period: 90s
+  start_interval: 3s
+
+x-service: &service
+  <<: *hardened
+  restart: unless-stopped
+  user: "1654:1654"
+  healthcheck: *healthcheck
+
+x-migrate: &migrate
+  <<: *hardened
+  restart: "no"
+  user: "1654:1654"
+  command: ["migrate"]
+  networks: [backend]
+  extra_hosts:
+    - "postgres:${METRICA_SUBNET_PREFIX:-10.213.87}.20"
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+# Nomi usati dai servizi: il database e il sito interno di Caddy verso identity.
+x-hosts: &hosts
+  - "postgres:${METRICA_SUBNET_PREFIX:-10.213.87}.20"
+  - "identity.metrica.internal:${METRICA_SUBNET_PREFIX:-10.213.87}.10"
+
+x-environment: &environment
+  HOME: /home/app
+  Nats__Url: "nats://${METRICA_SUBNET_PREFIX:-10.213.87}.21:4222"
+
+# Per chi convalida i token di identity.
+x-auth: &auth
+  <<: *environment
+  Auth__Issuer: "https://${METRICA_HOST:-metrica.home.arpa}/api/identity"
+  Auth__BackchannelAddress: "https://identity.metrica.internal:8443"
+  # La nostra CA insieme alle radici di sistema (DEC-012): le chiamate https verso Strava devono continuare a funzionare.
+  SSL_CERT_DIR: "/etc/metrica-ca:/etc/ssl/certs"
+
+
+services:
+  postgres:
+    <<: *hardened
+    # TimescaleDB 2.31.0 su PostgreSQL 16.15. Il tag è mobile: conta il digest.
+    image: docker.io/timescale/timescaledb:latest-pg16@sha256:322ae364eca3321cf2a48f1ef31213b87843413b3cf8feeebf54e999a26bb731
+    restart: unless-stopped
+    # Il tempo di chiudere le connessioni e scrivere il checkpoint prima del segnale forzato.
+    stop_grace_period: 1m
+    user: "70:70"
+    environment:
+      POSTGRES_USER: metrica
+      POSTGRES_DB: metrica
+      POSTGRES_PASSWORD_FILE: /run/secrets/POSTGRES_PASSWORD_FILE
+      TIMESCALEDB_TELEMETRY: "off"
+    secrets:
+      - { source: db_admin_password, target: POSTGRES_PASSWORD_FILE }
+      - db_role_identity
+      - db_role_ingestion
+      - db_role_activities
+      - db_role_analytics
+      - db_role_training_plan
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      # Solo al primo avvio: schemi e ruoli, poi le password dei ruoli dai segreti (DEC-014).
+      - ./postgres/init/01-schemas.sql:/docker-entrypoint-initdb.d/01-schemas.sql:ro
+      - ./postgres/prod/02-role-passwords.sh:/docker-entrypoint-initdb.d/02-role-passwords.sh:ro
+    healthcheck:
+      # Su TCP: il server temporaneo dell'init ascolta solo sul socket.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "metrica", "-d", "metrica"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+      start_interval: 2s
+    networks:
+      backend:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.20"
+
+  # Il volume nuovo è di root e NATS non gira da root: qui solo il cambio di proprietario, senza rete.
+  nats-init:
+    <<: *hardened
+    image: docker.io/library/nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    restart: "no"
+    user: "0:0"
+    cap_add: [CHOWN]
+    entrypoint: ["chown", "1000:1000", "/data"]
+    network_mode: none
+    volumes:
+      - nats-data:/data
+
+  nats:
+    <<: *hardened
+    image: docker.io/library/nats:2.15.4-alpine@sha256:fa092d225d8f01cf6a2e8dd0cb51f2dc9457a4cabc47996c18eb1c0bd79aa523
+    restart: unless-stopped
+    user: "1000:1000"
+    command: ["-c", "/etc/nats/nats-server.conf"]
+    volumes:
+      - nats-data:/data
+      - ./nats/nats-server.conf:/etc/nats/nats-server.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+      start_interval: 2s
+    depends_on:
+      nats-init:
+        condition: service_completed_successfully
+    networks:
+      backend:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.21"
+
+  identity-migrate:
+    <<: *migrate
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-identity:${METRICA_IMAGE_TAG:-latest}
+    secrets:
+      - { source: cs_identity, target: ConnectionStrings__Identity }
+
+  ingestion-migrate:
+    <<: *migrate
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-ingestion:${METRICA_IMAGE_TAG:-latest}
+    secrets:
+      - { source: cs_ingestion, target: ConnectionStrings__Ingestion }
+
+  activities-migrate:
+    <<: *migrate
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-activities:${METRICA_IMAGE_TAG:-latest}
+    secrets:
+      - { source: cs_activities, target: ConnectionStrings__Activities }
+
+  analytics-migrate:
+    <<: *migrate
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-analytics:${METRICA_IMAGE_TAG:-latest}
+    secrets:
+      - { source: cs_analytics, target: ConnectionStrings__Analytics }
+
+  training-plan-migrate:
+    <<: *migrate
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-training-plan:${METRICA_IMAGE_TAG:-latest}
+    secrets:
+      - { source: cs_training_plan, target: ConnectionStrings__TrainingPlan }
+
+  identity:
+    <<: *service
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-identity:${METRICA_IMAGE_TAG:-latest}
+    environment:
+      <<: *environment
+      # Solo sulla rete backend: dalla rete di uscita (egress) non risponde.
+      Kestrel__Endpoints__Http__Url: "http://${METRICA_SUBNET_PREFIX:-10.213.87}.12:5083"
+      Auth__Issuer: "https://${METRICA_HOST:-metrica.home.arpa}/api/identity"
+      Identity__Gateway__RedirectUris__0: "https://${METRICA_HOST:-metrica.home.arpa}/api/bff/signin-oidc"
+      Identity__Gateway__PostLogoutRedirectUris__0: "https://${METRICA_HOST:-metrica.home.arpa}/"
+      Identity__TokenEncryption__CurrentKeyId: k1
+      # Gateway (chiama identity direttamente) e Caddy (sito interno).
+      Identity__TrustedProxies__0: "${METRICA_SUBNET_PREFIX:-10.213.87}.11"
+      Identity__TrustedProxies__1: "${METRICA_SUBNET_PREFIX:-10.213.87}.10"
+    secrets:
+      - { source: cs_identity, target: ConnectionStrings__Identity }
+      - { source: signing_key, target: Identity__SigningKeyPem }
+      - { source: encryption_key, target: Identity__EncryptionKeyPem }
+      - { source: token_key, target: Identity__TokenEncryption__Keys__k1 }
+      - { source: gateway_client_secret, target: Identity__Gateway__ClientSecret }
+      - { source: ingestion_client_secret, target: Identity__Clients__Ingestion__ClientSecret }
+      - { source: strava_client_id, target: Strava__ClientId }
+      - { source: strava_client_secret, target: Strava__ClientSecret }
+    volumes:
+      - identity-keys:/home/app/.aspnet/DataProtection-Keys
+    extra_hosts: *hosts
+    depends_on:
+      identity-migrate:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.12"
+      egress: {}
+
+  ingestion:
+    <<: *service
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-ingestion:${METRICA_IMAGE_TAG:-latest}
+    environment:
+      <<: *auth
+      # Solo sulla rete backend, come identity.
+      Kestrel__Endpoints__Http__Url: "http://${METRICA_SUBNET_PREFIX:-10.213.87}.13:5081"
+      Identity__InternalAddress: "https://identity.metrica.internal:8443"
+      Sync__Enabled: "${Sync__Enabled:-false}"
+      # Vuoto finché la sottoscrizione non esiste (scripts/strava-webhook.sh).
+      Strava__Webhook__SubscriptionId: "${Strava__Webhook__SubscriptionId:-}"
+    secrets:
+      - { source: cs_ingestion, target: ConnectionStrings__Ingestion }
+      - { source: ingestion_client_secret, target: Identity__ClientSecret }
+      - { source: strava_webhook_path, target: Strava__Webhook__PathSecret }
+      - { source: strava_webhook_verify, target: Strava__Webhook__VerifyToken }
+      - { source: ca_root_pem, target: /etc/metrica-ca/ca_root.pem }
+      - { source: ca_root_hash, target: /etc/metrica-ca/e95042ad.0 }
+    extra_hosts: *hosts
+    depends_on:
+      ingestion-migrate:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.13"
+      egress: {}
+
+  activities:
+    <<: *service
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-activities:${METRICA_IMAGE_TAG:-latest}
+    environment:
+      <<: *auth
+      Kestrel__Endpoints__Http__Url: "http://0.0.0.0:5082"
+    secrets:
+      - { source: cs_activities, target: ConnectionStrings__Activities }
+      - { source: ca_root_pem, target: /etc/metrica-ca/ca_root.pem }
+      - { source: ca_root_hash, target: /etc/metrica-ca/e95042ad.0 }
+    extra_hosts: *hosts
+    depends_on:
+      activities-migrate:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.14"
+
+  analytics:
+    <<: *service
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-analytics:${METRICA_IMAGE_TAG:-latest}
+    environment:
+      <<: *auth
+      Kestrel__Endpoints__Http__Url: "http://0.0.0.0:5084"
+    secrets:
+      - { source: cs_analytics, target: ConnectionStrings__Analytics }
+      - { source: ca_root_pem, target: /etc/metrica-ca/ca_root.pem }
+      - { source: ca_root_hash, target: /etc/metrica-ca/e95042ad.0 }
+    extra_hosts: *hosts
+    depends_on:
+      analytics-migrate:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.15"
+
+  training-plan:
+    <<: *service
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-training-plan:${METRICA_IMAGE_TAG:-latest}
+    environment:
+      <<: *auth
+      Kestrel__Endpoints__Http__Url: "http://0.0.0.0:5085"
+      Analytics__InternalAddress: "http://${METRICA_SUBNET_PREFIX:-10.213.87}.15:5084"
+    secrets:
+      - { source: cs_training_plan, target: ConnectionStrings__TrainingPlan }
+      - { source: ca_root_pem, target: /etc/metrica-ca/ca_root.pem }
+      - { source: ca_root_hash, target: /etc/metrica-ca/e95042ad.0 }
+    extra_hosts: *hosts
+    depends_on:
+      training-plan-migrate:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.16"
+
+  gateway:
+    <<: *service
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-gateway:${METRICA_IMAGE_TAG:-latest}
+    environment:
+      <<: *auth
+      Kestrel__Endpoints__Http__Url: "http://0.0.0.0:5080"
+      Bff__PublicOrigin: "https://${METRICA_HOST:-metrica.home.arpa}"
+      Bff__ClientId: metrica-gateway
+      Gateway__TrustedProxies__0: "${METRICA_SUBNET_PREFIX:-10.213.87}.10"
+      Gateway__Maps__Directory: /maps
+      ReverseProxy__Clusters__identity__Destinations__primary__Address: "http://${METRICA_SUBNET_PREFIX:-10.213.87}.12:5083"
+      ReverseProxy__Clusters__ingestion__Destinations__primary__Address: "http://${METRICA_SUBNET_PREFIX:-10.213.87}.13:5081"
+      ReverseProxy__Clusters__activities__Destinations__primary__Address: "http://${METRICA_SUBNET_PREFIX:-10.213.87}.14:5082"
+      ReverseProxy__Clusters__analytics__Destinations__primary__Address: "http://${METRICA_SUBNET_PREFIX:-10.213.87}.15:5084"
+      ReverseProxy__Clusters__training-plan__Destinations__primary__Address: "http://${METRICA_SUBNET_PREFIX:-10.213.87}.16:5085"
+    secrets:
+      - { source: gateway_client_secret, target: Bff__ClientSecret }
+      - { source: ca_root_pem, target: /etc/metrica-ca/ca_root.pem }
+      - { source: ca_root_hash, target: /etc/metrica-ca/e95042ad.0 }
+    volumes:
+      - gateway-keys:/home/app/.aspnet/DataProtection-Keys
+      # La cartella di scripts/maps.sh (DEC-010); la crea init-secrets.sh, altrimenti Docker la creerebbe di root.
+      - type: bind
+        source: ${METRICA_MAPS_PATH:-${HOME}/.local/share/Metrica/maps}
+        target: /maps
+        read_only: true
+        bind:
+          create_host_path: false
+    extra_hosts: *hosts
+    depends_on:
+      identity:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.11"
+
+  caddy:
+    <<: *hardened
+    image: ${METRICA_REGISTRY:-ghcr.io/lucaferro01}/metrica-web:${METRICA_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # Le porte 80 e 443 senza privilegi: Docker azzera ip_unprivileged_port_start nei contenitori.
+    user: "1654:1654"
+    environment:
+      METRICA_HOST: "${METRICA_HOST:-metrica.home.arpa}"
+      METRICA_GATEWAY_UPSTREAM: "${METRICA_SUBNET_PREFIX:-10.213.87}.11:5080"
+      METRICA_IDENTITY_UPSTREAM: "${METRICA_SUBNET_PREFIX:-10.213.87}.12:5083"
+    # Le sole porte raggiungibili dalla rete di casa (REQ-004). Indirizzo e porte si cambiano solo per le prove: gli
+    # indirizzi pubblici dell'applicazione assumono https sulla 443.
+    ports:
+      - "${METRICA_PUBLISH_ADDRESS:-0.0.0.0}:${METRICA_HTTP_PORT:-80}:80"
+      - "${METRICA_PUBLISH_ADDRESS:-0.0.0.0}:${METRICA_HTTPS_PORT:-443}:443"
+    secrets:
+      - { source: ca_root_pem, target: ca_root.pem }
+      - { source: ca_root_key, target: ca_root.key }
+    volumes:
+      - caddy-data:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+      start_interval: 2s
+    depends_on:
+      gateway:
+        condition: service_healthy
+      identity:
+        condition: service_healthy
+    networks:
+      backend:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.10"
+      edge: {}
+
+networks:
+  backend:
+    internal: true
+    ipam:
+      config:
+        - subnet: "${METRICA_SUBNET_PREFIX:-10.213.87}.0/24"
+          ip_range: "${METRICA_SUBNET_PREFIX:-10.213.87}.128/25"
+  edge: {}
+  egress: {}
+
+volumes:
+  postgres-data:
+  nats-data:
+  caddy-data:
+  identity-keys:
+  gateway-keys:
+
+# Un file per segreto, generati da deploy/scripts/init-secrets.sh; ogni contenitore monta solo i propri (DEC-008).
+secrets:
+  db_admin_password: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/db_admin_password" }
+  db_role_identity: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/db_role_identity" }
+  db_role_ingestion: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/db_role_ingestion" }
+  db_role_activities: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/db_role_activities" }
+  db_role_analytics: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/db_role_analytics" }
+  db_role_training_plan: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/db_role_training_plan" }
+  cs_identity: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/cs_identity" }
+  cs_ingestion: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/cs_ingestion" }
+  cs_activities: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/cs_activities" }
+  cs_analytics: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/cs_analytics" }
+  cs_training_plan: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/cs_training_plan" }
+  signing_key: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/signing_key.pem" }
+  encryption_key: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/encryption_key.pem" }
+  token_key: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/token_key" }
+  gateway_client_secret: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/gateway_client_secret" }
+  ingestion_client_secret: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/ingestion_client_secret" }
+  strava_client_id: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/strava_client_id" }
+  strava_client_secret: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/strava_client_secret" }
+  strava_webhook_path: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/strava_webhook_path" }
+  strava_webhook_verify: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/strava_webhook_verify" }
+  ca_root_key: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/ca_root.key" }
+  # Il certificato va anche ai servizi, in /etc/metrica-ca; il nome con l'hash del soggetto è quello che OpenSSL cerca e dipende solo dal nome della CA.
+  ca_root_pem: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/ca_root.pem" }
+  ca_root_hash: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/e95042ad.0" }

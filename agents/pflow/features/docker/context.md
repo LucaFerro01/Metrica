@@ -34,6 +34,7 @@ Immagini dei servizi e compose per far girare Metrica sul server di casa
 - 2026-12-28 — T04 completato (tier standard, revisione indipendente: un blocco sui tag mobili delle basi, ora fissate per digest, più rilievi minori corretti; secondo giro di revisione non eseguito). `images.sh` verde. Accettato: il log di EF senza database riporta server e nome del database (mai la password). Gli aggiornamenti delle basi sono manuali: da dire nella guida (T11).
 - 2026-12-28 — T05 completato (tier strong, revisione indipendente: un blocco sul `Cache-Control` dei 404, corretto con i controlli della prova; secondo giro non eseguito). `caddy.sh` verde; non provato in Linux/CI né in un browser con API vera. Non richieste: intestazioni di sicurezza e HSTS sulla 443 (da decidere).
 - 2026-12-28 — T06 completato (tier strong, revisione indipendente: nessun blocco; corretti il caso di password di sviluppo residue e i rilievi minori; secondo giro non eseguito). `secrets.sh` verde. CA con `nameConstraints` sui due nomi (provata con Caddy, curl, .NET; non su browser e telefoni).
+- 2026-12-28 — T07 completato (tier strong, revisione indipendente: nessun blocco; corretti un falso verde sulla 8081 e tre punti; secondo giro non eseguito). `smoke.sh` verde su Docker Desktop, mai su Linux. Aggiunti rispetto al piano: contenitore `nats-init` (proprietario del volume), modifica a `.gitignore`. Non provati: chiamata https reale a Strava, IP reale del client, riavvio dell'host.
 
 ## Step mode
 - Mode: on
