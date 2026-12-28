@@ -1,3 +1,8 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Net.Sockets;
+using Microsoft.Extensions.Configuration;
+
 namespace Metrica.Gateway;
 
 /// <summary>
@@ -30,6 +35,43 @@ public sealed class GatewayOptions
 
     /// <summary>File della mappa serviti sotto <c>/api/maps</c> (sezione <c>Gateway:Maps</c>, DEC-007).</summary>
     public MapsOptions Maps { get; set; } = new();
+
+    /// <summary>
+    /// Indirizzi IP (non reti ne' nomi) dei proxy di cui ci si fida per <c>X-Forwarded-For</c> e <c>X-Forwarded-Proto</c>
+    /// (chiave <c>Gateway:TrustedProxies</c>, DEC-016). Assente o vuoto: nessuno.
+    /// </summary>
+    public string[]? TrustedProxies { get; set; }
+
+    /// <summary>Messaggio di errore della validazione di <see cref="TrustedProxies"/>: nomina la chiave, mai il valore.</summary>
+    public static string TrustedProxiesValidationMessage =>
+        $"'{SectionName}:{nameof(TrustedProxies)}' deve essere un elenco di soli indirizzi IP (niente reti, porte o nomi).";
+
+    /// <summary>I proxy configurati, come indirizzi.</summary>
+    /// <exception cref="FormatException">Una voce non e' un indirizzo IP (il messaggio non riporta il valore).</exception>
+    public IReadOnlyList<IPAddress> ResolveTrustedProxies() =>
+        [.. (TrustedProxies ?? []).Select(entry =>
+            TryParseProxy(entry, out var address) ? address : throw new FormatException(TrustedProxiesValidationMessage))];
+
+    /// <summary>Rifiuta <c>Gateway:TrustedProxies</c> scritta come valore singolo invece che come elenco.</summary>
+    public static void RequireTrustedProxiesAsList(IConfiguration configuration)
+    {
+        if (!string.IsNullOrEmpty(configuration[$"{SectionName}:{nameof(TrustedProxies)}"]))
+        {
+            throw new InvalidOperationException(TrustedProxiesValidationMessage);
+        }
+    }
+
+    public bool AreTrustedProxiesValid() => (TrustedProxies ?? []).All(entry => TryParseProxy(entry, out _));
+
+    // IPAddress.TryParse accetta anche "[::1]:443" (scartando la porta) e, per IPv4, forme abbreviate o ottali ("10.1",
+    // "010.0.0.1") che indicano un indirizzo diverso da quello che si legge: si rifiutano.
+    private static bool TryParseProxy(string entry, [NotNullWhen(true)] out IPAddress? address)
+    {
+        address = null;
+        return !entry.Contains('[', StringComparison.Ordinal)
+            && IPAddress.TryParse(entry, out address)
+            && (address.AddressFamily != AddressFamily.InterNetwork || address.ToString() == entry);
+    }
 
     public bool IsValid() => MaxRequestBodyBytes is >= 1 and <= MaxRequestBodyBytesCeiling && Webhook is { } webhook && webhook.IsValid()
         && Maps is { } maps && maps.IsValid();

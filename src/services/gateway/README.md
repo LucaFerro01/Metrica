@@ -105,7 +105,7 @@ Rotta `strava-webhook`: `/webhooks/strava/{**remainder}` → cluster `ingestion`
   - Sono una sottosezione di `GatewayOptions`: validate all'avvio, chiavi sconosciute rifiutate.
 - **Limite noto del partizionamento per indirizzo:** dietro un tunnel (ngrok, cloudflared…) l'indirizzo remoto visto dal gateway è quasi sempre
   loopback, quindi la partizione è di fatto **una sola, globale**: un flood sul webhook può esaurire i permessi e far rispondere 429 anche a
-  Strava (che ritenta). Non si usa `X-Forwarded-For` per partizionare perché lo imposta il client. Il segreto nel percorso e il limite di
+  Strava (che ritenta). `X-Forwarded-For` conta solo se arriva da un proxy di `Gateway:TrustedProxies` (vedi «Proxy attendibili»). Il segreto nel percorso e il limite di
   corpo restano le difese principali; il tetto di frequenza è una rete di sicurezza.
 - **Privacy (REQ-026, DEC-012):** il segreto sta nel percorso, quindi il gateway non registra mai percorso né query della rotta (`Yarp.ReverseProxy`
   resta a Warning, i middleware non scrivono log) e `ServiceDefaults` maschera `url.path` (e toglie `url.query`) degli span ASP.NET Core dei percorsi
@@ -127,6 +127,16 @@ contattare identity** per i percorsi che, dopo la rimozione del prefisso `/api/i
 - **Il token si ottiene solo dall'indirizzo interno di identity.** Il back-channel del gateway (scambio del codice, rinnovo, revoca) non passa dal
   gateway; i test di integrazione che prima chiamavano `POST /api/identity/connect/token` (`ManualOidc`) usano l'indirizzo interno.
 - Il limite di frequenza di `client_credentials` in `identity` resta come seconda difesa.
+
+## Proxy attendibili
+
+`Gateway:TrustedProxies` (elenco, predefinito vuoto) contiene i soli indirizzi IP dei proxy da cui si accettano `X-Forwarded-For` e
+`X-Forwarded-Proto` (REQ-011); reti, porte e nomi fanno fallire l'avvio. Conta solo l'ultimo salto. L'indirizzo e lo schema del client
+valgono per tutto il gateway: limite del webhook, cookie del BFF e intestazioni inoltrate a `identity`, che a sua volta deve avere il
+gateway in `Identity:TrustedProxies`. Gli IPv4 vanno scritti per esteso, gli IPv6 senza parentesi quadre. `X-Original-For` e
+`X-Original-Proto` non si inoltrano ai servizi. Con l'elenco vuoto le intestazioni non si accettano, anche con
+`ASPNETCORE_FORWARDEDHEADERS_ENABLED`, con una sola eccezione: il cookie del BFF tiene conto di `X-Forwarded-Proto: https` da un
+chiamante di loopback, soltanto per l'attributo `Secure`.
 
 ## Timeout
 

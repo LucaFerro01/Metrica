@@ -14,9 +14,9 @@ namespace Metrica.Gateway;
 
 /// <summary>Cookie che si rifa' alla richiesta, ma riconosce anche <c>X-Forwarded-Proto: https</c> di un proxy locale e l'origine pubblica https.</summary>
 /// <remarks>
-/// Non si usa il middleware delle intestazioni inoltrate: riscriverebbe lo schema della richiesta anche per YARP (che inoltra
-/// <c>X-Forwarded-Proto</c> ai servizi) e cambierebbe il confine di sicurezza sulle intestazioni. L'intestazione conta solo se
-/// il chiamante diretto e' un indirizzo di loopback (il proxy di sviluppo o un terminatore TLS sulla stessa macchina).
+/// Con <c>Gateway:TrustedProxies</c> il middleware delle intestazioni inoltrate (<see cref="TrustedProxies"/>) corregge gia' lo
+/// schema della richiesta. Senza, qui <c>X-Forwarded-Proto</c> conta solo per l'attributo <c>Secure</c> e solo se il chiamante
+/// diretto e' un indirizzo di loopback (il proxy di sviluppo o un terminatore TLS sulla stessa macchina).
 /// </remarks>
 internal sealed class BffCookieBuilder(bool publicOriginIsHttps) : CookieBuilder
 {
