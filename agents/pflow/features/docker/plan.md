@@ -134,7 +134,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Suggested commit:** `feat(deploy): Caddy con HTTPS locale e web`
 
 ### T06: generazione dei segreti e password dei ruoli
-**Status:** pending
+**Status:** done
 **Da T05:** `ca_root.pem`/`ca_root.key` PEM non cifrata, 0644; `basicConstraints=critical,CA:TRUE,pathlen:1`, `keyUsage=critical,keyCertSign,cRLSign`, `subjectKeyIdentifier=hash`; valutare `nameConstraints` sui due nomi; segreto del percorso webhook solo `A-Za-z0-9._~-`, non inizia con punto.
 **Covers:** REQ-013, REQ-014, REQ-015, REQ-016, REQ-022 (DEC-008)
 **Depends on:** none
@@ -145,6 +145,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T07: compose di produzione e prova completa
 **Status:** pending
+**Da T06:** servizio `postgres` con `POSTGRES_USER`/`POSTGRES_DB=metrica` e `POSTGRES_PASSWORD_FILE` su `db_admin_password`; `01-schemas.sql` e `02-role-passwords.sh` montati come singoli file; `ca_root.pem` ed `e95042ad.0` in `/etc/metrica-ca/` con `SSL_CERT_DIR=/etc/metrica-ca:/etc/ssl/certs`; `METRICA_HOST` e percorsi di segreti e mappe uguali per script e compose.
 **Da T05:** upstream su IP fissi (`METRICA_GATEWAY_UPSTREAM`, `METRICA_IDENTITY_UPSTREAM`): un nome non risolto finirebbe al DNS di casa; lo stesso per gli altri nomi tra servizi. Caddy: UID 1654, volume `/data`, alias `identity.metrica.internal`, verificare le porte 80/443 con `cap_drop`. `smoke.sh` controlla che i log di gateway e ingestion non riportino il percorso del webhook.
 **Covers:** REQ-003…012, REQ-016, REQ-020, REQ-022, AC-001, AC-002, AC-003, AC-006 (DEC-006, DEC-011)
 **Depends on:** T01, T02, T03, T04, T05, T06
@@ -165,6 +166,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T09: dump e ripristino
 **Status:** pending
+**Da T06:** il backup dei segreti deve includere `token_key` e `ca_root.key`; il ripristino usa gli stessi segreti.
 **Covers:** REQ-018, AC-004 (DEC-009)
 **Depends on:** T07
 **Tier:** strong — dati
@@ -174,6 +176,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T10: CI e pubblicazione su GHCR
 **Status:** pending
+**Da T06:** `secrets.sh` intero non è mai girato su Linux: eseguirlo in CI.
 **Covers:** REQ-023, REQ-024 (DEC-005)
 **Depends on:** T07, T09
 **Tier:** strong — permessi di pubblicazione
@@ -183,6 +186,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T11: guida e architettura
 **Status:** pending
+**Da T06:** init fallito o interrotto → ricreare il volume del database; cambio di `METRICA_HOST` → CA nuova da reinstallare; file compilati a mano senza a capo né CR; `.lock` residuo da rimuovere a mano; `db_admin_password` e `token_key` persi non si recuperano.
 **Da T05:** cambiando la radice va probabilmente svuotato `/data/caddy/pki` (da provare).
 **Covers:** REQ-019, REQ-025
 **Depends on:** T08, T09, T10
