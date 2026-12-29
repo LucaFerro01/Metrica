@@ -3,10 +3,13 @@
 #   :443   pubblico, sul nome METRICA_HOST: web e /api/* verso il gateway
 #   :8443  interno (non pubblicata): i servizi raggiungono identity come https://identity.metrica.internal:8443
 #   :8081  http per ngrok: solo il webhook di Strava
+# Indirizzi di ascolto (il compose li imposta per rete; non impostati = tutti): METRICA_BIND per 80 e 443,
+# METRICA_INTERNAL_BIND per 8443, METRICA_TUNNEL_BIND per 8081.
 # Nessun `trusted_proxies`: Caddy scarta le X-Forwarded-* dei client e scrive le proprie, anche dietro ngrok
 # (il limite di richieste del webhook resta quindi unico per tutto il tunnel).
 {
 	admin off
+	default_bind {$METRICA_BIND:0.0.0.0}
 	persist_config off
 	# La radice viene dai segreti (deploy/scripts/init-secrets.sh): Caddy non ne genera una e non la installa.
 	skip_install_trust
@@ -80,6 +83,7 @@ https://:443 {
 }
 
 https://identity.metrica.internal:8443 {
+	bind {$METRICA_INTERNAL_BIND:0.0.0.0}
 	tls internal
 	reverse_proxy {$METRICA_IDENTITY_UPSTREAM:identity:5083} {
 		header_up -Forwarded
@@ -87,10 +91,12 @@ https://identity.metrica.internal:8443 {
 }
 
 https://:8443 {
+	bind {$METRICA_INTERNAL_BIND:0.0.0.0}
 	respond 404
 }
 
 http://:8081 {
+	bind {$METRICA_TUNNEL_BIND:0.0.0.0}
 	# Elenco di ciò che passa, confrontato con l'indirizzo così come arriva (`path` normalizzerebbe `..`, `%2f`,
 	# doppie barre e maiuscole, ma al gateway andrebbe l'indirizzo originale): un solo segmento di caratteri non
 	# riservati, che non inizia con un punto, più l'eventuale query di verifica.

@@ -155,7 +155,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Suggested commit:** `feat(deploy): compose di produzione`
 
 ### T08: tunnel ngrok opzionale
-**Status:** pending
+**Status:** done
 **Da T07:** Caddy ascolta 8443/8081 anche sulla rete `edge` (non pubblicate): la rete di ngrok va separata.
 **Da T05:** ngrok su una rete condivisa solo con Caddy (`http://caddy:8081`), ispettore (4040) spento.
 **Covers:** REQ-021, AC-005 (DEC-003)
@@ -167,6 +167,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T09: dump e ripristino
 **Status:** pending
+**Da T08:** il backup deve includere `ngrok.yml`.
 **Da T07:** volumi `metrica-prod_{postgres-data,nats-data,caddy-data,identity-keys,gateway-keys}`; valutare `identity-keys` nel backup.
 **Da T06:** il backup dei segreti deve includere `token_key` e `ca_root.key`; il ripristino usa gli stessi segreti.
 **Covers:** REQ-018, AC-004 (DEC-009)
@@ -189,6 +190,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T11: guida e architettura
 **Status:** pending
+**Da T08:** `ngrok.yml` (token, dominio, upstream `http://caddy:8081`) da `deploy/ngrok/ngrok.yml.example`; accensione con `--profile ngrok`, spegnimento `rm -sf ngrok`; limite noto: da `ngrok-egress` si raggiungono LAN e servizi del server (valutare firewall); ngrok vede percorso segreto e verify token, non attivare la cattura completa nella dashboard; `umask 077` rende illeggibili `run.sh` e `agent.yml`; solo un avvio reale conferma connessione, merge dei due file, porta 4040 spenta, log.
 **Da T07:** Docker Engine ≥ 26, meglio ≥ 28; percorsi assoluti in `prod.env`; con `sudo` `${HOME}` diventa `/root`; `umask 077` rende illeggibili SQL, conf di NATS e mappe; `XDG_DATA_HOME` seguito solo da `maps.sh`; dopo aver compilato `strava_client_*` `up -d --force-recreate identity`; `init-secrets.sh` prima del compose; `METRICA_SUBNET_PREFIX`; IP reale del client da confermare sul server.
 **Da T06:** init fallito o interrotto → ricreare il volume del database; cambio di `METRICA_HOST` → CA nuova da reinstallare; file compilati a mano senza a capo né CR; `.lock` residuo da rimuovere a mano; `db_admin_password` e `token_key` persi non si recuperano.
 **Da T05:** cambiando la radice va probabilmente svuotato `/data/caddy/pki` (da provare).

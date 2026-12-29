@@ -35,6 +35,7 @@ Immagini dei servizi e compose per far girare Metrica sul server di casa
 - 2026-12-28 — T05 completato (tier strong, revisione indipendente: un blocco sul `Cache-Control` dei 404, corretto con i controlli della prova; secondo giro non eseguito). `caddy.sh` verde; non provato in Linux/CI né in un browser con API vera. Non richieste: intestazioni di sicurezza e HSTS sulla 443 (da decidere).
 - 2026-12-28 — T06 completato (tier strong, revisione indipendente: nessun blocco; corretti il caso di password di sviluppo residue e i rilievi minori; secondo giro non eseguito). `secrets.sh` verde. CA con `nameConstraints` sui due nomi (provata con Caddy, curl, .NET; non su browser e telefoni).
 - 2026-12-28 — T07 completato (tier strong, revisione indipendente: nessun blocco; corretti un falso verde sulla 8081 e tre punti; secondo giro non eseguito). `smoke.sh` verde su Docker Desktop, mai su Linux. Aggiunti rispetto al piano: contenitore `nats-init` (proprietario del volume), modifica a `.gitignore`. Non provati: chiamata https reale a Strava, IP reale del client, riavvio dell'host.
+- 2026-12-29 — T08 completato (tier strong, revisione indipendente: un blocco sull'IP di Caddy occupabile da ngrok al riavvio, corretto e visto rosso; secondo giro non eseguito). `caddy.sh` e `smoke.sh` verdi. Deviazione dal piano: dominio e destinazione stanno in `ngrok.yml`, non in `prod.env`. Aggiunti `deploy/ngrok/` e l'ascolto di Caddy per rete. Mai avviato un tunnel reale.
 
 ## Step mode
 - Mode: on

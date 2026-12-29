@@ -5,13 +5,19 @@
 # Variabili: deploy/prod.env.example. Lo sviluppo locale resta deploy/compose.yaml.
 #
 # Reti: `backend` è interna (nessuna uscita, nessuna richiesta al DNS di casa); `edge` serve solo a Caddy per le porte
-# pubblicate; `egress` dà l'uscita a identity e ingestion (Strava). Tra i contenitori si usano indirizzi fissi; dove serve
+# pubblicate; `egress` dà l'uscita a identity e ingestion (Strava). Il tunnel opzionale (profilo `ngrok`, DEC-003) ha due
+# reti sue: `tunnel`, interna, solo con Caddy, e `ngrok-egress` per uscire su Internet. Tra i contenitori si usano indirizzi fissi; dove serve
 # un nome (stringhe di connessione, certificato di identity) sta in /etc/hosts (extra_hosts), che viene prima del DNS.
-# Indirizzi fissi in <METRICA_SUBNET_PREFIX>.2-127, quelli assegnati da Docker in .128-255:
+# La /24 di <METRICA_SUBNET_PREFIX> è divisa in: backend .0/25 (fissi sotto .64, quelli di Docker da .64), edge .128/26,
+# tunnel .192/27. Indirizzi fissi:
 #   .10 caddy  .11 gateway  .12 identity  .13 ingestion  .14 activities  .15 analytics  .16 training-plan
-#   .20 postgres  .21 nats
-# Limite noto: i siti 8443 (verso identity) e 8081 (webhook) di Caddy ascoltano anche sulle interfacce edge; non sono
-# pubblicati, li raggiunge solo chi sta sulla stessa macchina o su quella rete Docker.
+#   .20 postgres  .21 nats  .130 caddy (edge)  .194 caddy (tunnel)  .195 ngrok (tunnel)
+# Sul tunnel anche ngrok è fisso: dopo un riavvio può partire prima di Caddy e ne prenderebbe l'indirizzo.
+# Caddy ascolta rete per rete: 80 e 443 su backend ed edge, 8443 (verso identity) solo su backend, 8081 (webhook) solo
+# sul tunnel. Sulla rete condivisa con ngrok risponde quindi la sola 8081.
+# Limite noto: per uscire su Internet il contenitore ngrok usa `ngrok-egress`, da cui raggiunge anche la rete di casa, i
+# servizi in ascolto sul server e le porte pubblicate 80 e 443 (pure sull'indirizzo edge di Caddy). Impedirlo richiede un
+# firewall sul server. Il tunnel inoltra solo dove dice ngrok.yml.
 
 name: metrica-prod
 
@@ -347,6 +353,10 @@ services:
       METRICA_HOST: "${METRICA_HOST:-metrica.home.arpa}"
       METRICA_GATEWAY_UPSTREAM: "${METRICA_SUBNET_PREFIX:-10.213.87}.11:5080"
       METRICA_IDENTITY_UPSTREAM: "${METRICA_SUBNET_PREFIX:-10.213.87}.12:5083"
+      # Gli indirizzi su cui ascolta ogni sito (127.0.0.1: controllo di salute e prove dall'interno).
+      METRICA_BIND: "127.0.0.1 ${METRICA_SUBNET_PREFIX:-10.213.87}.10 ${METRICA_SUBNET_PREFIX:-10.213.87}.130"
+      METRICA_INTERNAL_BIND: "${METRICA_SUBNET_PREFIX:-10.213.87}.10"
+      METRICA_TUNNEL_BIND: "127.0.0.1 ${METRICA_SUBNET_PREFIX:-10.213.87}.194"
     # Le sole porte raggiungibili dalla rete di casa (REQ-004). Indirizzo e porte si cambiano solo per le prove: gli
     # indirizzi pubblici dell'applicazione assumono https sulla 443.
     ports:
@@ -372,17 +382,56 @@ services:
     networks:
       backend:
         ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.10"
-      edge: {}
+      edge:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.130"
+      tunnel:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.194"
+
+  # Tunnel per il solo webhook di Strava (DEC-003), spento di default: si accende con `--profile ngrok`, dopo aver
+  # compilato ngrok.yml (deploy/ngrok/ngrok.yml.example).
+  ngrok:
+    <<: *hardened
+    profiles: [ngrok]
+    image: docker.io/ngrok/ngrok:3.39.17-alpine@sha256:1b0b5f85e2e51e032888706fc1fd414c71366fa8ca238c2c749d1dcd7a10083e
+    restart: unless-stopped
+    user: "1000:100"
+    init: true
+    # run.sh toglie token e percorso del webhook dai log e inoltra a ngrok il TERM. agent.yml per ultimo: prevale su ngrok.yml.
+    entrypoint: ["/bin/sh", "/etc/ngrok/run.sh", "ngrok"]
+    command: ["start", "--all", "--config", "/run/secrets/ngrok.yml", "--config", "/etc/ngrok/agent.yml"]
+    secrets:
+      - { source: ngrok_config, target: ngrok.yml }
+    volumes:
+      - ./ngrok/agent.yml:/etc/ngrok/agent.yml:ro
+      - ./ngrok/run.sh:/etc/ngrok/run.sh:ro
+    extra_hosts:
+      - "caddy:${METRICA_SUBNET_PREFIX:-10.213.87}.194"
+    depends_on:
+      caddy:
+        condition: service_healthy
+    networks:
+      tunnel:
+        ipv4_address: "${METRICA_SUBNET_PREFIX:-10.213.87}.195"
+      ngrok-egress: {}
 
 networks:
   backend:
     internal: true
     ipam:
       config:
-        - subnet: "${METRICA_SUBNET_PREFIX:-10.213.87}.0/24"
-          ip_range: "${METRICA_SUBNET_PREFIX:-10.213.87}.128/25"
-  edge: {}
+        - subnet: "${METRICA_SUBNET_PREFIX:-10.213.87}.0/25"
+          ip_range: "${METRICA_SUBNET_PREFIX:-10.213.87}.64/26"
+  edge:
+    ipam:
+      config:
+        - subnet: "${METRICA_SUBNET_PREFIX:-10.213.87}.128/26"
   egress: {}
+  tunnel:
+    internal: true
+    ipam:
+      config:
+        - subnet: "${METRICA_SUBNET_PREFIX:-10.213.87}.192/27"
+  ngrok-egress: {}
 
 volumes:
   postgres-data:
@@ -413,6 +462,7 @@ secrets:
   strava_client_secret: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/strava_client_secret" }
   strava_webhook_path: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/strava_webhook_path" }
   strava_webhook_verify: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/strava_webhook_verify" }
+  ngrok_config: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/ngrok.yml" }
   ca_root_key: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/ca_root.key" }
   # Il certificato va anche ai servizi, in /etc/metrica-ca; il nome con l'hash del soggetto è quello che OpenSSL cerca e dipende solo dal nome della CA.
   ca_root_pem: { file: "${METRICA_SECRETS_PATH:-${HOME}/.config/metrica/secrets}/ca_root.pem" }

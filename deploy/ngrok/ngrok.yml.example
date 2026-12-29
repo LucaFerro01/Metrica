@@ -1,0 +1,13 @@
+# Contenuto minimo di ngrok.yml, nella cartella dei segreti (predefinita ~/.config/metrica/secrets), al posto del file
+# vuoto creato da init-secrets.sh; permessi 0644. Si accende con: docker compose ... --profile ngrok up -d
+#   authtoken: dalla dashboard di ngrok, «Your Authtoken».
+#   url:       https:// più il dominio statico assegnato al tuo account (dashboard, «Domains»).
+# upstream resta http://caddy:8081: è l'unica porta che il contenitore raggiunge, e risponde solo al webhook di Strava.
+version: 3
+agent:
+  authtoken: INCOLLA_QUI_IL_TOKEN
+endpoints:
+  - name: strava-webhook
+    url: https://IL-TUO-DOMINIO.ngrok-free.app
+    upstream:
+      url: http://caddy:8081

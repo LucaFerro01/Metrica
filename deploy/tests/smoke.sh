@@ -50,7 +50,7 @@ cleanup() {
             compose ps -a >&2 || true
             compose logs --no-color --tail 40 >&2 || true
         fi
-        compose down --volumes --remove-orphans --timeout 20 >/dev/null 2>&1 || echo "smoke.sh: pulizia di $PROJECT non riuscita" >&2
+        compose --profile ngrok down --volumes --remove-orphans --timeout 20 >/dev/null 2>&1 || echo "smoke.sh: pulizia di $PROJECT non riuscita" >&2
     fi
     rm -rf "$tmp"
 }
@@ -75,6 +75,10 @@ fi
 # --- Segreti, mappe, configurazione ---
 step "segreti e configurazione"
 METRICA_MAPS_PATH="$maps" METRICA_HOST="$HOST" bash deploy/scripts/init-secrets.sh "$secrets" >/dev/null
+# ngrok.yml compilato come direbbe la guida, dall'esempio, con token e dominio finti: ngrok non viene mai avviato.
+readonly NGROK_TOKEN="SINTETICOtokenNgrokFinto0123456789abcdefgh$$"
+[ -f deploy/ngrok/ngrok.yml.example ] || fatal "manca deploy/ngrok/ngrok.yml.example"
+sed -e "s/INCOLLA_QUI_IL_TOKEN/$NGROK_TOKEN/" -e 's/IL-TUO-DOMINIO/sintetico/' deploy/ngrok/ngrok.yml.example >"$secrets/ngrok.yml"
 
 # Sottorete /24 che non collide con le reti Docker esistenti.
 used=$(docker network inspect $(docker network ls -q) --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}')
@@ -98,6 +102,9 @@ unpinned=$(tr -d '\r' <"$COMPOSE" | grep -E '^ *image:' | grep -v 'METRICA_REGIS
 
 # Con i predefiniti (senza le variabili di prova) sono pubblicate la 80 e la 443, su tutti gli indirizzi, e basta.
 defaults=$(unset METRICA_PUBLISH_ADDRESS METRICA_HTTP_PORT METRICA_HTTPS_PORT; compose config | tr -d '\r')
+# Senza profilo il tunnel non c'è (REQ-021).
+! compose config --services | tr -d '\r' | grep -qx ngrok || fail "ngrok è tra i servizi senza profilo"
+compose --profile ngrok config --services | tr -d '\r' | grep -qx ngrok || fail "ngrok manca con il profilo"
 [ "$(grep -E '^ +published:' <<<"$defaults" | tr -dc '0-9\n' | tr '\n' ' ')" = "80 443 " ] || fail "porte predefinite diverse da 80 e 443"
 grep -qE '^ +host_ip: 0\.0\.0\.0$' <<<"$defaults" || fail "indirizzo di pubblicazione predefinito"
 
@@ -132,7 +139,8 @@ for service in "${one_shot[@]}"; do
     [ -n "$(cid "$service")" ] || { fail "$service: nessun contenitore"; continue; }
     [ "$(inspect "$service" '{{.State.Status}}/{{.State.ExitCode}}')" = exited/0 ] || fail "$service: non terminato con 0"
 done
-[ -z "$(cid ngrok 2>/dev/null)" ] || fail "ngrok parte senza profilo"
+[ -z "$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" --filter label=com.docker.compose.service=ngrok)" ] \
+    || fail "ngrok parte senza profilo"
 for service in "${LONG_RUNNING[@]}" "${one_shot[@]}"; do
     [ -n "$(cid "$service")" ] || continue
     [ "$(inspect "$service" '{{json .HostConfig.CapDrop}}')" = '["ALL"]' ] || fail "$service: cap_drop"
@@ -341,6 +349,128 @@ refused=$(compose exec -T caddy wget -S -q -T 5 -O /dev/null http://127.0.0.1:80
 grep -q 'HTTP/1.1 404' <<<"$refused" || fail "la 8081 non risponde 404 a /api: $refused"
 [ -z "$(compose port caddy 8081 2>/dev/null | grep -E ':[1-9]' || true)" ] || fail "8081 pubblicata"
 
+step "tunnel ngrok (profilo, senza avviarlo)"
+cd "$repo"
+ngrok() { compose --profile ngrok "$@"; }
+# Il contenitore si crea senza avviarlo: basta per leggere con quali opzioni girerebbe.
+ngrok create --pull never ngrok >/dev/null 2>&1 || fail "ngrok: contenitore non creato"
+if [ -n "$(ngrok ps -aq ngrok 2>/dev/null)" ]; then
+    of() { docker inspect --format "$1" "$(ngrok ps -aq ngrok | head -1 | tr -d '\r')" | tr -d '\r'; }
+    [ "$(of '{{.State.Status}}')" = created ] || fail "ngrok: avviato"
+    [ "$(of '{{.HostConfig.RestartPolicy.Name}}')" = unless-stopped ] || fail "ngrok: restart"
+    [ "$(of '{{.Config.User}}')" = 1000:100 ] || fail "ngrok: utente $(of '{{.Config.User}}')"
+    [ "$(of '{{json .HostConfig.CapDrop}}')" = '["ALL"]' ] || fail "ngrok: cap_drop"
+    [[ $(of '{{json .HostConfig.SecurityOpt}}') == *no-new-privileges* ]] || fail "ngrok: no-new-privileges"
+    [ "$(of '{{.HostConfig.LogConfig.Type}}:{{index .HostConfig.LogConfig.Config "max-size"}}:{{index .HostConfig.LogConfig.Config "max-file"}}')" = json-file:10m:5 ] \
+        || fail "ngrok: rotazione dei log"
+    [ -z "$(of '{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}')" ] || fail "ngrok: porte pubblicate"
+    [[ $(of '{{json .Config.Env}}') != *NGROK* ]] || fail "ngrok: configurazione in variabili d'ambiente"
+    command_line=$(of '{{json .Config.Entrypoint}} {{json .Config.Cmd}}')
+    [[ $command_line == *'"--config","/run/secrets/ngrok.yml","--config","/etc/ngrok/agent.yml"'* ]] \
+        || fail "ngrok: le nostre impostazioni non sono l'ultima configurazione: $command_line"
+    [ "$(of '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{end}}')" = "${PROJECT}_ngrok-egress ${PROJECT}_tunnel " ] \
+        || fail "ngrok: reti $(of '{{range $n, $v := .NetworkSettings.Networks}}{{$n}} {{end}}')"
+    [ "$(of '{{range .Mounts}}{{println .Destination}}{{end}}' | grep . | LC_ALL=C sort | tr '\n' ' ')" = "/etc/ngrok/agent.yml /etc/ngrok/run.sh /run/secrets/ngrok.yml " ] \
+        || fail "ngrok: file montati diversi da ngrok.yml, agent.yml e run.sh"
+    docker inspect "$(ngrok ps -aq ngrok | head -1 | tr -d '\r')" >>"$tmp/all.inspect"
+fi
+[ "$(docker network inspect --format '{{.Internal}}' "${PROJECT}_tunnel" 2>/dev/null | tr -d '\r')" = true ] || fail "la rete tunnel non è interna"
+
+# in_ngrok <programma> [argomenti]: nelle reti, con i segreti e le opzioni di ngrok, ma con un altro programma.
+in_ngrok() {
+    local entrypoint=$1
+    shift
+    ngrok run --rm --no-deps -T --pull never --name "$PROJECT-client" --entrypoint "$entrypoint" ngrok "$@" 2>&1 | tr -d '\r'
+}
+# Il file dell'utente e il nostro, ciascuno valido da solo (le chiavi sconosciute sono rifiutate).
+for file in /run/secrets/ngrok.yml /etc/ngrok/agent.yml; do
+    got=$(in_ngrok ngrok config check --config "$file" || true)
+    [[ $got == *"Valid configuration file"* ]] || fail "ngrok: $file non valido: ${got//$NGROK_TOKEN/***}"
+done
+# L'esempio inoltra in un solo posto: la porta del webhook.
+upstreams=$(tr -d '\r' <deploy/ngrok/ngrok.yml.example | grep -E '^[^#]*(upstream|addr|url: *(http|tcp|tls)://)' | sed 's/^ *//' | tr '\n' ' ')
+[ "$upstreams" = "upstream: url: http://caddy:8081 " ] || fail "ngrok: upstream dell'esempio diversi da http://caddy:8081: $upstreams"
+# Controllo negativo: una chiave sconosciuta è rifiutata, quindi il «valido» di sopra prova qualcosa.
+got=$(in_ngrok /bin/sh -c 'printf "version: 3\nagent:\n  chiave_inventata: 1\n" >/tmp/x.yml; ngrok config check --config /tmp/x.yml' || true)
+[[ $got == *"field chiave_inventata not found"* && $got != *"Valid configuration file"* ]] || fail "ngrok: config check accetta una chiave sconosciuta: $got"
+for setting in 'web_addr: false' 'update_check: false' 'remote_management: false' 'console_ui: false'; do
+    grep -qE "^ +$setting([[:space:]]|\$)" deploy/ngrok/agent.yml 2>/dev/null || fail "ngrok: manca $setting"
+done
+# Il filtro dei log: ngrok, quando il server rifiuta il token, lo riporta nel messaggio d'errore.
+got=$(in_ngrok /bin/sh /etc/ngrok/run.sh printf '%s\n' "Your authtoken: $NGROK_TOKEN" "err=\"Your authtoken: corto123\\r\\n\"" \
+    'cannot unmarshal !!str `corto123...` into config.Agent' 'authtoken: "virgolette1"' "authtoken: 'virgolette2'" \
+    'err="Your authtoken: \"virgolette3\""' '"authtoken":"virgolette4"' "url=/webhooks/strava/percorso-sintetico?x=1" "$NGROK_TOKEN" riga-innocua || true)
+[[ $got == *riga-innocua* ]] || fail "ngrok: il filtro dei log non lascia passare le righe: ${got//$NGROK_TOKEN/***}"
+for value in "$NGROK_TOKEN" corto123 percorso-sintetico virgolette{1,2,3,4}; do
+    [[ $got != *"$value"* ]] || fail "ngrok: il filtro dei log lascia passare un valore riservato (${value//$NGROK_TOKEN/token})"
+done
+
+# E consegna ogni riga subito: un log trattenuto in un buffer non si vedrebbe mentre il tunnel gira.
+got=$(in_ngrok /bin/sh -c '/bin/sh /etc/ngrok/run.sh sh -c "echo subito; sleep 4" | { read -r line; s=$(date +%s); cat >/dev/null; echo "$line $(($(date +%s) - s))"; }' || true)
+[[ $got =~ subito\ [34] ]] || fail "ngrok: il filtro trattiene le righe: $got"
+
+# Il filtro non nasconde com'è andata: l'uscita è quella del programma, con le ultime righe.
+got=$(in_ngrok /bin/sh -c 'sh /etc/ngrok/run.sh sh -c "echo ultima-riga; exit 3"; echo uscita=$?' || true)
+[[ $got == *ultima-riga*uscita=3* ]] || fail "ngrok: run.sh non riporta l'uscita 3: $got"
+# Un TERM a run.sh arriva al programma, che può chiudere; run.sh ne riporta l'uscita.
+got=$(in_ngrok /bin/sh -c 'sh /etc/ngrok/run.sh sh -c "trap \"echo ricevuto-TERM; exit 7\" TERM; while :; do sleep 1; done" & p=$!; sleep 2; kill -TERM $p; wait $p; echo uscita=$?' || true)
+[[ $got == *ricevuto-TERM*uscita=7* ]] || fail "ngrok: il TERM non arriva al programma: $got"
+
+# Isolamento. Prima il controllo positivo: dalla sua rete ngrok raggiunge la 8081 e il webhook arriva a ingestion.
+got=$(in_ngrok wget -q -T 10 -O - "http://caddy:8081/webhooks/strava/$path_secret?hub.mode=subscribe&hub.verify_token=$verify_token&hub.challenge=dalTunnel42" || true)
+[[ $got == *dalTunnel42* ]] || fail "ngrok: il webhook non passa da caddy:8081: $got"
+address() { docker inspect --format "{{(index .NetworkSettings.Networks \"${PROJECT}_$2\").IPAddress}}" "$(cid "$1")" 2>/dev/null | tr -d '\r'; }
+targets="caddy:80 caddy:443 caddy:8443 gateway:5080 identity:5083 ingestion:5081 activities:5082 analytics:5084 training-plan:5085 postgres:5432 nats:4222 nats:8222"
+backend_ip=$(address caddy backend)
+edge_ip=$(address caddy edge)
+[ -n "$backend_ip" ] && [ -n "$edge_ip" ] || fail "caddy: senza indirizzo su backend o edge"
+# Sull'indirizzo edge la 80 e la 443 sono pubblicate: Docker le apre anche alle altre reti, come a chiunque raggiunga il
+# server (limite noto, vedi il compose). Le altre porte devono restare chiuse.
+targets+=" $backend_ip:80 $backend_ip:443 $backend_ip:8443 $backend_ip:8081 $edge_ip:8443 $edge_ip:8081"
+for target in gateway:5080 identity:5083 ingestion:5081 activities:5082 analytics:5084 training-plan:5085 postgres:5432 nats:4222 nats:8222; do
+    ip=$(address "${target%:*}" backend)
+    [ -n "$ip" ] || { fail "$target: senza indirizzo"; continue; }
+    targets+=" $ip:${target#*:}"
+done
+probe_script='for t in "$@"; do if nc -w 3 "${t%:*}" "${t#*:}" </dev/null >/dev/null 2>&1; then echo "APERTA $t"; else echo "chiusa $t"; fi; done'
+got=$(in_ngrok /bin/sh -c "$probe_script" sh caddy:8081 $targets || true)
+grep -qx 'APERTA caddy:8081' <<<"$got" || fail "ngrok: la sonda non apre caddy:8081, le altre non provano nulla: $got"
+[ "$(grep -c '^chiusa ' <<<"$got")" -eq "$(wc -w <<<"$targets")" ] || fail "ngrok raggiunge: $(grep '^APERTA' <<<"$got" | tr '\n' ' ')"
+ngrok rm -sf ngrok >/dev/null 2>&1 || fail "ngrok: rimozione"
+# Anche dalle altre reti: la 8081 risponde solo dal tunnel e la 8443 solo dalla rete interna.
+caddy_listens=$(compose exec -T caddy netstat -ltn | awk '$6 == "LISTEN" && $4 !~ /^127\.0\.0\.11:/ { print $4 }' | LC_ALL=C sort | tr -d '\r' | tr '\n' ' ')
+wanted=$(printf '%s\n' 127.0.0.1:{80,443,8081} "$prefix".10:{80,443,8443} "$prefix".130:{80,443} "$prefix".194:8081 | LC_ALL=C sort | tr '\n' ' ')
+[ "$caddy_listens" = "$wanted" ] || fail "caddy ascolta su [$caddy_listens], atteso [$wanted]"
+
+# Dopo un riavvio del server ngrok può partire prima di Caddy: non deve prenderne l'indirizzo. Qui al posto di ngrok c'è
+# un programma finto dietro run.sh (nessun tunnel), che serve anche a provare `docker stop`.
+cat >"$tmp/ngrok-fake.yml" <<'EOF'
+services:
+  ngrok:
+    entrypoint: ["/bin/sh", "/etc/ngrok/run.sh", "/bin/sh", "-c", "trap 'echo ricevuto-TERM; exit 7' TERM; while :; do sleep 1; done", "sh"]
+EOF
+caddy_id=$(cid caddy)
+docker stop "$caddy_id" >/dev/null
+ngrok -f "$(native "$tmp/ngrok-fake.yml")" up -d --no-deps --pull never ngrok >/dev/null 2>&1 || fail "ngrok finto: non parte"
+fake=$(ngrok ps -aq ngrok | head -1 | tr -d '\r')
+if [ -n "$fake" ]; then
+    got=$(docker inspect --format "{{(index .NetworkSettings.Networks \"${PROJECT}_tunnel\").IPAddress}}" "$fake" | tr -d '\r')
+    [ "$got" = "$prefix.195" ] || fail "ngrok: indirizzo sul tunnel $got, atteso $prefix.195"
+fi
+if docker start "$caddy_id" >/dev/null 2>"$tmp/caddy.err"; then :; else fail "caddy non riparte con ngrok già avviato: $(cat "$tmp/caddy.err")"; fi
+if [ -n "$fake" ]; then
+    sleep 2
+    docker stop -t 20 "$fake" >/dev/null
+    [ "$(docker inspect --format '{{.State.ExitCode}}' "$fake" | tr -d '\r')" = 7 ] || fail "ngrok: docker stop, uscita $(docker inspect --format '{{.State.ExitCode}}' "$fake" | tr -d '\r'), attesa 7"
+    [[ $(docker logs "$fake" 2>&1) == *ricevuto-TERM* ]] || fail "ngrok: docker stop non arriva al programma"
+fi
+ngrok rm -sf ngrok >/dev/null 2>&1 || fail "ngrok finto: rimozione"
+# Se Caddy non era ripartito, ora l'indirizzo è libero.
+up --no-deps caddy >/dev/null 2>&1 || fail "caddy non riparte"
+p80=$(port 80)
+p443=$(port 443)
+cd "$tmp"
+
 step "indirizzo del client"
 login_status() { req "${json[@]}" --data '{"email":"nessuno@example.test","password":"sbagliata-sintetica"}' "$@" "$public/api/identity/account/login"; }
 # L'accesso è limitato a 10 al minuto per indirizzo: dall'host si esaurisce il limite, anche dichiarando un altro indirizzo.
@@ -425,7 +555,8 @@ grep -q '"level":"error"' "$tmp/all.log" || fail "nessun errore del proxy nei lo
 for file in "$secrets"/*; do
     name=${file##*/}
     # I certificati sono pubblici.
-    case $name in ca_root.pem | *.0) continue ;; esac
+    # Di ngrok.yml è segreto solo il token: le altre righe (version: 3, ...) sono testo comune.
+    case $name in ca_root.pem | *.0 | ngrok.yml) continue ;; esac
     [ -s "$file" ] || continue
     { grep -v -- '-----' "$file" || true; } | tr -d '\r' | grep . >"$tmp/needles" || true
     # L'ultima riga senza a capo è compresa.
@@ -434,6 +565,8 @@ for file in "$secrets"/*; do
 done
 ! grep -qF -- "$WRONG_PASSWORD" "$tmp/all.log" || fail "la password errata iniettata è nei log"
 ! grep -qF -- "$WRONG_PASSWORD" "$tmp/all.inspect" || fail "la password errata iniettata è in docker inspect"
+! grep -qF -- "$NGROK_TOKEN" "$tmp/all.log" || fail "il token di ngrok è nei log"
+! grep -qF -- "$NGROK_TOKEN" "$tmp/all.inspect" || fail "il token di ngrok è in docker inspect"
 for value in "$PASSWORD" "$EMAIL"; do
     ! grep -qF -- "$value" "$tmp/all.log" || fail "dati dell'utente nei log"
 done
