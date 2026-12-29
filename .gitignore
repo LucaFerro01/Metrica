@@ -36,3 +36,8 @@ graphify-out/
 
 # Configurazione del server di casa (deploy/prod.env.example)
 deploy/prod.env
+
+
+# Dump del database (deploy/scripts/backup.sh)
+*.dump
+*.dump.versione

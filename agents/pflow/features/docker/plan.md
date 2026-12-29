@@ -166,7 +166,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Suggested commit:** `feat(deploy): tunnel ngrok per il webhook`
 
 ### T09: dump e ripristino
-**Status:** pending
+**Status:** done
 **Da T08:** il backup deve includere `ngrok.yml`.
 **Da T07:** volumi `metrica-prod_{postgres-data,nats-data,caddy-data,identity-keys,gateway-keys}`; valutare `identity-keys` nel backup.
 **Da T06:** il backup dei segreti deve includere `token_key` e `ca_root.key`; il ripristino usa gli stessi segreti.
@@ -179,6 +179,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T10: CI e pubblicazione su GHCR
 **Status:** pending
+**Da T09:** `bash deploy/tests/backup.sh` dopo `compose pull postgres nats`, riusando le immagini (`BACKUP_SKIP_BUILD=1`), timeout ≥ 30 minuti.
 **Da T07:** `smoke.sh` mai girato su Linux; in CI serve `compose pull postgres nats` prima (usa `--pull never`).
 **Da T06:** `secrets.sh` intero non è mai girato su Linux: eseguirlo in CI.
 **Covers:** REQ-023, REQ-024 (DEC-005)
@@ -190,6 +191,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 
 ### T11: guida e architettura
 **Status:** pending
+**Da T09:** copiare fuori dal server `.dump`, `.dump.versione` e la cartella dei segreti (dump non cifrato); dump prima di aggiornare; ritorno a un tag = `METRICA_IMAGE_TAG` + `restore.sh`; installazione nuova = segreti poi `restore.sh`; `metrica_prima_*` si elimina a mano, serve spazio doppio; dopo un `kill -9` eliminare `metrica_ripristino`; messaggi NATS possono riferirsi a dati successivi al dump.
 **Da T08:** `ngrok.yml` (token, dominio, upstream `http://caddy:8081`) da `deploy/ngrok/ngrok.yml.example`; accensione con `--profile ngrok`, spegnimento `rm -sf ngrok`; limite noto: da `ngrok-egress` si raggiungono LAN e servizi del server (valutare firewall); ngrok vede percorso segreto e verify token, non attivare la cattura completa nella dashboard; `umask 077` rende illeggibili `run.sh` e `agent.yml`; solo un avvio reale conferma connessione, merge dei due file, porta 4040 spenta, log.
 **Da T07:** Docker Engine ≥ 26, meglio ≥ 28; percorsi assoluti in `prod.env`; con `sudo` `${HOME}` diventa `/root`; `umask 077` rende illeggibili SQL, conf di NATS e mappe; `XDG_DATA_HOME` seguito solo da `maps.sh`; dopo aver compilato `strava_client_*` `up -d --force-recreate identity`; `init-secrets.sh` prima del compose; `METRICA_SUBNET_PREFIX`; IP reale del client da confermare sul server.
 **Da T06:** init fallito o interrotto → ricreare il volume del database; cambio di `METRICA_HOST` → CA nuova da reinstallare; file compilati a mano senza a capo né CR; `.lock` residuo da rimuovere a mano; `db_admin_password` e `token_key` persi non si recuperano.
