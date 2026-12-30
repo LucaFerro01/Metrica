@@ -34,7 +34,7 @@ Realizzata in `ingestion` ([ADR 0010](adr/0010-sincronizzazione-strava.md), feat
 - **Limiti di richieste:** il limitatore condiviso (per applicazione) legge `X-RateLimit-Limit` e `X-RateLimit-Usage` da ogni risposta; senza intestazioni valgono i valori di ripiego `Strava:RateLimit:Per15Minutes` (100) e `PerDay` (1000), **da verificare con l'app vera**. Raggiunto il limite o su 429 il lavoro si rimette in coda al prossimo reset senza consumare un tentativo; i lavori del webhook passano davanti al recupero storico. Il recupero di 12 mesi è lento per costruzione (circa 2-3 richieste per attività).
 - **Doppioni:** nessuna deduplicazione tra fonti (lo stesso allenamento da file e da Strava compare due volte, ciascuno con la sua fonte visibile nella lista e nel dettaglio): fuori ambito.
 - **Termini d'uso:** le regole di Strava sull'uso e la conservazione dei dati (e sulla loro visualizzazione ad altri utenti) vanno lette **prima** di aprire il servizio a terzi. Per l'uso personale il rischio è basso; per un prodotto pubblico è da chiarire.
-- **Tracciamento in sviluppo:** serve un indirizzo pubblico https (tunnel verso il gateway, porta 5080): vedi [05-infrastructure.md](05-infrastructure.md) e la guida.
+- **Tracciamento in sviluppo:** serve un indirizzo pubblico https (tunnel verso il gateway, porta 5080): vedi [05-infrastructure.md](05-infrastructure.md) e la guida. Sul server di casa il tunnel è il profilo `ngrok` del compose di produzione, verso Caddy (porta 8081): vedi [`docs/deploy.md`](../docs/deploy.md#9-strava-e-ngrok).
 
 ## Bryton
 

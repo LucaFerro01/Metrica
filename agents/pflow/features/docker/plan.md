@@ -178,7 +178,7 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Suggested commit:** `feat(deploy): dump e ripristino`
 
 ### T10: CI e pubblicazione su GHCR
-**Status:** pending
+**Status:** done
 **Da T09:** `bash deploy/tests/backup.sh` dopo `compose pull postgres nats`, riusando le immagini (`BACKUP_SKIP_BUILD=1`), timeout ≥ 30 minuti.
 **Da T07:** `smoke.sh` mai girato su Linux; in CI serve `compose pull postgres nats` prima (usa `--pull never`).
 **Da T06:** `secrets.sh` intero non è mai girato su Linux: eseguirlo in CI.
@@ -190,7 +190,8 @@ Sequenziali: ognuno si rivede e si approva prima del successivo.
 **Suggested commit:** `ci: immagini e prova del compose`
 
 ### T11: guida e architettura
-**Status:** pending
+**Status:** done
+**Da T10:** pacchetti GHCR privati di norma: `docker login ghcr.io` con PAT `read:packages` (o renderli pubblici, non reversibile); sul server preferire il tag `sha-<commit>`; la PR va verso `master`.
 **Da T09:** copiare fuori dal server `.dump`, `.dump.versione` e la cartella dei segreti (dump non cifrato); dump prima di aggiornare; ritorno a un tag = `METRICA_IMAGE_TAG` + `restore.sh`; installazione nuova = segreti poi `restore.sh`; `metrica_prima_*` si elimina a mano, serve spazio doppio; dopo un `kill -9` eliminare `metrica_ripristino`; messaggi NATS possono riferirsi a dati successivi al dump.
 **Da T08:** `ngrok.yml` (token, dominio, upstream `http://caddy:8081`) da `deploy/ngrok/ngrok.yml.example`; accensione con `--profile ngrok`, spegnimento `rm -sf ngrok`; limite noto: da `ngrok-egress` si raggiungono LAN e servizi del server (valutare firewall); ngrok vede percorso segreto e verify token, non attivare la cattura completa nella dashboard; `umask 077` rende illeggibili `run.sh` e `agent.yml`; solo un avvio reale conferma connessione, merge dei due file, porta 4040 spenta, log.
 **Da T07:** Docker Engine ≥ 26, meglio ≥ 28; percorsi assoluti in `prod.env`; con `sudo` `${HOME}` diventa `/root`; `umask 077` rende illeggibili SQL, conf di NATS e mappe; `XDG_DATA_HOME` seguito solo da `maps.sh`; dopo aver compilato `strava_client_*` `up -d --force-recreate identity`; `init-secrets.sh` prima del compose; `METRICA_SUBNET_PREFIX`; IP reale del client da confermare sul server.

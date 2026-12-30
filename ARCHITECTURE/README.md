@@ -17,6 +17,8 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
 | [08-analytics.md](08-analytics.md) | Modello delle metriche e delle stime: profilo, zone, carico, CTL/ATL/TSB, record, VO2max, FTP, TDEE, ricalcolo (come realizzato in `analytics`) |
 | [adr/](adr/) | Registro delle decisioni, una per file |
 
+La guida operativa al server di casa è in [`docs/deploy.md`](../docs/deploy.md).
+
 ## Come si usa questa cartella
 
 - Le **decisioni** vivono negli ADR (*Architecture Decision Record*) in `adr/`. Ogni ADR ha stato `Proposta`, `Accettata`, `Superata` o `Scartata`, e non si riscrive: se cambia idea, se ne crea uno nuovo che sostituisce il precedente.
@@ -45,6 +47,7 @@ Documentazione delle scelte architetturali. Il [README principale](../README.md)
 | [0011](adr/0011-analisi-e-metriche.md) | Analisi e metriche: eventi di `activities` con outbox, servizio `analytics` con copia compatta dello stream, formule pure e versionate (zone, TSS, CTL/ATL/TSB, record, VO2max, FTP, TDEE), ricalcolo in background | Accettata (2026-12-11) |
 | [0012](adr/0012-programmazione-e-matching.md) | Programmazione e matching: servizio `training-plan` (template e allenamenti a step, calendario come snapshot, piani periodizzati con bozza generata, abbinamento automatico e manuale con aderenza, Dashboard, esportazione FIT e ICS), soglie e TSS letti da `analytics` con il token dell'utente, nessun evento pubblicato | Accettata (2026-12-21) |
 | [0013](adr/0013-mappe.md) | Mappe nel dettaglio attività: sfondo ospitato in locale (PMTiles di Protomaps, dati OpenStreetMap), MapLibre GL JS a richiesta, file serviti dal gateway solo con sessione, profilo altimetrico con cursore condiviso | Accettata (2026-12-23) |
+| [0014](adr/0014-deploy-casalingo.md) | Deploy sul server di casa: `compose.prod.yaml`, accesso solo dalla rete locale con HTTPS di Caddy e CA propria, segreti in file, comando `migrate`, webhook tramite ngrok, immagini da GHCR, dump e ripristino manuali | Accettata (2026-12-28) |
 
 ## Decisioni aperte
 
@@ -63,6 +66,19 @@ La chiusura di queste due voci e il passaggio a *Accettata* degli ADR 0003 e 000
 - **Accesso ai dati:** EF Core per tabelle e migrazioni, `COPY` binario e SQL parametrizzato con Npgsql per gli stream; Dapper non usato ([ADR 0004](adr/0004-database-postgres-timescale.md), DEC-003).
 - **Bus di eventi:** NATS JetStream confermato dal prototipo ([ADR 0003](adr/0003-messaggistica-nats.md)); RabbitMQ non serve.
 
+### Chiusa dalla feature `docker` (2026-12-28)
+
+- **Produzione:** server di casa con compose, immagini dei servizi, HTTPS locale, segreti e **migrazioni con un passo dedicato** (`migrate`) ([ADR 0014](adr/0014-deploy-casalingo.md)). Il compose di produzione fissa per digest PostgreSQL/TimescaleDB e NATS.
+
+### Emerse da `docker` (aperte)
+
+Dettagli in [`docs/deploy.md`](../docs/deploy.md#limiti-e-cose-non-verificate):
+
+- **Non provati:** server Linux, CI e pubblicazione su GHCR, CA su browser e telefoni, tunnel ngrok vero, Strava vera, indirizzo reale del client.
+- **Backup solo manuale**, dump non cifrato; NATS e chiavi di Data Protection non salvati.
+- **Nessuna intestazione di sicurezza né HSTS** in Caddy; **NATS senza autenticazione**; il contenitore ngrok raggiunge la rete di casa (serve un firewall).
+- **Versioni di terzi aggiornate a mano**; l'aggiornamento di TimescaleDB su un database esistente non è coperto.
+
 ### Emerse dallo scheletro (aperte)
 
 Limiti e scelte rimandate, tutti ancora veri nel codice al 2026-11-20 (fonti: registro di sviluppo in `agents/pflow/features/walking-skeleton-import/context.md` e README dei servizi):
@@ -75,8 +91,8 @@ Limiti e scelte rimandate, tutti ancora veri nel codice al 2026-11-20 (fonti: re
 - **Upload:** nessun limite di concorrenza (circa 3 volte la dimensione del file in memoria per richiesta: valutare `Upload:MaxConcurrent` con 503 prima di aprire il servizio a più utenti); nessun tetto di tempo complessivo sulla lettura del corpo; un parser che ignora il token continua in background dopo il 422.
 - **Messaggistica:** nessuno strumento di reinvio dalla DLQ, nessuna pulizia dell'inbox, nessun parcheggio automatico nell'outbox dei messaggi che falliscono sempre; la correlazione (`correlationId` nei log del consumatore, contesto di traccia nella busta) non è propagata.
 - **Errore durante il `COPY`** (lascia la transazione da annullare, lo fa il consumatore) e **valori NaN/∞** accettati da `StreamWriter` solo nelle colonne di valori (gli scarti di tempo non finiti sono rifiutati da `StreamWriter.TimeTicks`); `ActivityImportedValidation` li rifiuta prima, con invio dell'evento in DLQ.
-- **Immagini non fissate:** `timescale/timescaledb:latest-pg16` e `nats:2` (DEC-013): una nuova versione può cambiare il comportamento dei test.
-- **Podman** non provato (compose e script di sviluppo, ADR 0006); **migrazioni in produzione**: nessun processo dedicato di applicazione.
+- **Immagini non fissate** in sviluppo e nei test: `timescale/timescaledb:latest-pg16` e `nats:2` (DEC-013): una nuova versione può cambiare il comportamento dei test (in produzione sono fissate, ADR 0014).
+- **Podman** non provato (compose e script di sviluppo, ADR 0006); **migrazioni in produzione**: chiusa dalla feature `docker` (comando `migrate`).
 
 ### Emerse da `identity` (aperte)
 

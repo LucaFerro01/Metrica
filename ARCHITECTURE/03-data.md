@@ -125,7 +125,7 @@ Gli stream (un campione ogni 1–few secondi per tempo, posizione, FC, potenza, 
 
 - Ogni servizio possiede e applica le proprie migrazioni.
 - Le migrazioni sono **compatibili all'indietro** (si aggiunge, non si rimuove in un solo passaggio), così una versione nuova e una vecchia possono convivere durante un rilascio.
-- In sviluppo si applicano all'avvio (solo con ambiente `Development`; altrove l'avvio non tocca lo schema); in produzione come passo esplicito del rilascio **[Ipotesi]**: non esiste ancora un processo dedicato.
+- In sviluppo si applicano all'avvio (solo con ambiente `Development`; altrove l'avvio non tocca lo schema); in produzione con il sottocomando `migrate`, eseguito da un contenitore `*-migrate` prima di avviare ciascun servizio ([ADR 0014](adr/0014-deploy-casalingo.md)).
 - La migrazione dell'hypertable contiene un passo SQL scritto a mano (`create_hypertable`) che EF non genera: va riaggiunto se la migrazione si rigenera. Lo script di inizializzazione di PostgreSQL (`deploy/postgres/init/01-schemas.sql`) gira solo alla prima creazione del volume: dopo una modifica serve `down -v` (vedi [05-infrastructure.md](05-infrastructure.md)).
 
 ## Identificatori e tempo
@@ -140,4 +140,4 @@ Posizione GPS, frequenza cardiaca e peso sono dati sensibili. Regole in [06-secu
 
 ## Backup
 
-**[Ipotesi]** Dump periodici di PostgreSQL con conservazione limitata; prova di ripristino periodica. I dettagli si definiscono con l'infrastruttura di produzione.
+**Realizzato** il dump **manuale** con `deploy/scripts/backup.sh` e il ripristino con `restore.sh` (provati con dati sintetici da `deploy/tests/backup.sh`, mai su Linux): vedi [`docs/deploy.md`](../docs/deploy.md#11-backup-e-ripristino). Dump periodici, conservazione limitata e cifratura restano **[Ipotesi]**.

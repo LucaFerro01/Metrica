@@ -42,3 +42,7 @@ Il progetto usa solo funzioni **standard e portabili**: immagini OCI costruite d
 Sezione aggiornata con l'esito dello scheletro, come previsto dal piano T20 (verifica finale e aggiornamento dell'architettura). Nessun cambio di stato.
 
 `deploy/compose.yaml` (PostgreSQL con TimescaleDB e NATS, immagini con nome completo) usa solo funzioni standard e gli script di sviluppo scelgono `docker` o `podman` (`-Runtime`/`--runtime` o `METRICA_CONTAINER_RUNTIME`). **Provato soltanto con Docker**: `podman compose` e gli script con Podman non sono stati provati (la regola «si prova con entrambi i runtime» resta da soddisfare). Non esistono ancora Dockerfile né contenitori dei servizi applicativi. Aspire non è stato adottato.
+
+## Esito del deploy sul server di casa (2026-12-28)
+
+Con la feature `docker` ([ADR 0014](0014-deploy-casalingo.md)) esistono i Dockerfile dei servizi e di Caddy e `deploy/compose.prod.yaml`, con nomi di immagine completi, utenti non privilegiati e nessun socket di Docker montato. Nessun cambio di stato. **Provato soltanto con Docker** (Desktop, su Windows): Podman, anche *rootless*, e SELinux non sono provati, il compose di produzione non usa l'opzione `:Z` e il suo uso di indirizzi fissi, profili e secret da file va verificato con `podman compose`.

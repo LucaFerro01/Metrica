@@ -37,6 +37,9 @@ Immagini dei servizi e compose per far girare Metrica sul server di casa
 - 2026-12-28 — T07 completato (tier strong, revisione indipendente: nessun blocco; corretti un falso verde sulla 8081 e tre punti; secondo giro non eseguito). `smoke.sh` verde su Docker Desktop, mai su Linux. Aggiunti rispetto al piano: contenitore `nats-init` (proprietario del volume), modifica a `.gitignore`. Non provati: chiamata https reale a Strava, IP reale del client, riavvio dell'host.
 - 2026-12-29 — T08 completato (tier strong, revisione indipendente: un blocco sull'IP di Caddy occupabile da ngrok al riavvio, corretto e visto rosso; secondo giro non eseguito). `caddy.sh` e `smoke.sh` verdi. Deviazione dal piano: dominio e destinazione stanno in `ngrok.yml`, non in `prod.env`. Aggiunti `deploy/ngrok/` e l'ascolto di Caddy per rete. Mai avviato un tunnel reale.
 - 2026-12-29 — T09 completato (tier strong, revisione indipendente: nessun blocco; corretti due difetti sulle interruzioni e i rilievi minori; secondo giro non eseguito). `backup.sh` di prova verde su Docker Desktop; permessi 0600/0700 e Linux mai provati. Il dump non include segreti, `ngrok.yml`, chiavi di Data Protection né NATS: si copiano a mano (DEC-009).
+- 2026-12-29 — T10 completato (tier strong, revisione indipendente approvata; applicati due ritocchi sull'artifact). Workflow mai eseguito: si verifica solo dopo il push (REQ-023/024 non ancora provati).
+- 2026-12-29 — T11 completato (tier standard, revisione indipendente: blocchi sulle variabili lette solo dall'ambiente, su un'affermazione di copertura e su `01-services.md`, corretti; secondo giro non eseguito). Guida non eseguita passo per passo.
+- 2026-12-29 — Verifica finale: build `-warnaserror` pulita, 5514 test .NET, web 1728/1728 (2 timeout sotto carico, verdi da soli), cinque script di `deploy/tests/` verdi. Copertura in `coverage.md`. T10 e T11 non ancora committati.
 
 ## Step mode
 - Mode: on
