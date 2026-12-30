@@ -4,6 +4,8 @@ Come avviare Metrica sul proprio computer, provarlo a mano, eseguire i test e ri
 
 > **Stato:** scheletro del sistema con accesso e sincronizzazione Strava. Funzionano registrazione e accesso (email e password; Strava se configurato, vedi *Accesso e Strava*), il caricamento di file GPX/FIT, l'elenco e il dettaglio delle attività di ciascun utente (con la fonte e, per Strava, i segmenti) e, **solo se la accendi** (`Sync__Enabled=true`, vedi *Webhook di Strava*), la sincronizzazione delle attività da Strava: storico di 12 mesi, webhook, stato nel Profilo. Con i servizi `activities` e `analytics` c'è anche la pagina **Analisi** (profilo fisiologico, zone, carico, forma, record, stime; vedi *Provare l'analisi*). Con `training-plan` ci sono anche la **Programmazione** (Libreria, Calendario, Piani e Dashboard; vedi *Provare la programmazione*). Manca ancora Zepp: vedi [`README.md`](../README.md) e [`ARCHITECTURE/`](../ARCHITECTURE/README.md).
 
+Questa guida riguarda lo **sviluppo sul proprio computer**. Per installare Metrica sul server di casa: [deploy.md](deploy.md).
+
 ## Prerequisiti
 
 | Strumento | Versione | Note |

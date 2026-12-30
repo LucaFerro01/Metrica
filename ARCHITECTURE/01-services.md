@@ -1,6 +1,6 @@
 # 01 · Servizi
 
-Ogni servizio è un progetto .NET indipendente, con proprio schema di database (e ruolo dedicato) e propria suite di test. Le API sono HTTP/JSON con descrizione OpenAPI; gli eventi sono descritti in [`src/shared/contracts`](../src/shared/contracts/README.md). L'immagine di contenitore per servizio è prevista ma non esiste ancora (nessun Dockerfile): oggi i servizi girano dal terminale (vedi [05-infrastructure.md](05-infrastructure.md)).
+Ogni servizio è un progetto .NET indipendente, con proprio schema di database (e ruolo dedicato) e propria suite di test. Le API sono HTTP/JSON con descrizione OpenAPI; gli eventi sono descritti in [`src/shared/contracts`](../src/shared/contracts/README.md). In sviluppo i servizi girano dal terminale; in produzione ognuno ha la propria immagine di contenitore, costruita da `deploy/docker/service.Dockerfile` (vedi [05-infrastructure.md](05-infrastructure.md)).
 
 > I confini sono un'**[Ipotesi]** di partenza. Si verificano scrivendo i primi casi d'uso: se due servizi si chiamano continuamente per ogni richiesta, il confine è sbagliato. Lo scheletro del sistema (import di file GPX/FIT) ha messo alla prova solo `ingestion` → `activities` (un evento, nessuna chiamata sincrona tra i due), senza ragioni per spostare il confine.
 
@@ -123,8 +123,9 @@ Struttura minima e uniforme **[Ipotesi]**. Oggi i sei servizi implementati sono 
 ├── tests/
 │   ├── <Servizio>.UnitTests/
 │   └── <Servizio>.IntegrationTests/
-├── Dockerfile
 └── README.md
 ```
+
+Il Dockerfile è uno solo per tutti i servizi, `deploy/docker/service.Dockerfile` ([ADR 0014](adr/0014-deploy-casalingo.md)).
 
 Servizi semplici (`gateway`, `identity`) possono restare in un unico progetto; la divisione in quattro progetti si adotta dove c'è logica di dominio vera (`ingestion`, `activities`, `analytics`, `training-plan`).

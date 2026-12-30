@@ -37,6 +37,16 @@ Dal 2026-11-30 esistono il servizio `identity`, la sessione BFF nel gateway e la
 - **Webhook:** il limite di frequenza è per indirizzo (di fatto globale dietro un tunnel: un flood può far rispondere 429 anche a Strava); `webhook_events` e l'`inbox` di `ingestion` non hanno retention; `Microsoft.AspNetCore.Hosting.Diagnostics` è a `None` in tutti i servizi (più ampio del necessario).
 - La rotta del gateway verso `ingestion` è `/api/ingestion/{**remainder}` e quindi espone anche le `/health/*` di `ingestion` (e, in `Development`, il suo `/openapi/v1.json`), senza dati sensibili; i metodi HTTP non sono ristretti; nessuna prova con TLS o HTTP/2; il percorso con l'id dell'attività compare nello scope dei log `Information`; nessun limite di concorrenza sugli upload (circa 3 volte la dimensione del file in memoria per richiesta). Le tracce OpenTelemetry registrano `url.query` secondo le note di T03 (non riverificato qui): nessun endpoint attuale mette dati personali nella query. Il 413 di un file grande attraverso il gateway non è leggibile dal browser. Dettagli nei README di [`gateway`](../src/services/gateway/README.md), [`identity`](../src/services/identity/README.md) e [`ingestion`](../src/services/ingestion/README.md).
 
+## Produzione sul server di casa
+
+Le righe *Esposizione di rete* e *Segreti* qui sopra descrivono lo sviluppo. Con `deploy/compose.prod.yaml` ([ADR 0014](adr/0014-deploy-casalingo.md), guida in [`docs/deploy.md`](../docs/deploy.md); provato con `deploy/tests/` su Docker Desktop, **non su Linux**):
+
+- **Esposizione:** solo le porte 80 (reindirizza) e 443 di Caddy, per la rete di casa; TLS con una CA propria limitata a due nomi. Il sito interno verso `identity` (8443) e quello del webhook (8081) non sono pubblicati. Il tunnel ngrok, spento di default, raggiunge solo la 8081, che inoltra solo `/webhooks/strava/*`.
+- **Proxy:** Caddy scarta le `X-Forwarded-*` dei client; gateway e `identity` si fidano solo degli indirizzi fissi dichiarati. L'indirizzo reale del client su un server vero non è verificato.
+- **Segreti:** un file per segreto in una cartella 0700 fuori dal repository, montato solo nei contenitori che lo usano; nessun valore in immagini, `docker inspect` o log (`smoke.sh`).
+- **Contenitori:** utenti non privilegiati, `cap_drop: ALL` e `no-new-privileges` (l'eccezione è `nats-init`, che gira come root senza rete per cambiare il proprietario di un volume).
+- **Limiti:** nessuna intestazione di sicurezza né HSTS; NATS senza autenticazione; il contenitore ngrok raggiunge la rete di casa; dump e copie dei segreti non cifrati; chiavi di Data Protection nei volumi, non cifrate.
+
 ## Autenticazione
 
 Realizzata con `identity` (ASP.NET Core Identity + OpenIddict) e sessione BFF nel gateway, secondo [ADR 0009](adr/0009-autenticazione-identity-openiddict.md):

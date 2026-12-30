@@ -1,0 +1,11 @@
+# Impostazioni di ngrok che non dipendono dall'utente (DEC-003). Passate dopo ngrok.yml, che è il suo: queste prevalgono.
+version: 3
+agent:
+  web_addr: false # niente ispettore web (4040)
+  inspect_db_size: -1 # niente copia in memoria delle richieste
+  update_check: false
+  remote_management: false # niente riavvii o aggiornamenti dalla dashboard
+  console_ui: false
+  log: stdout
+  log_format: logfmt
+  log_level: info

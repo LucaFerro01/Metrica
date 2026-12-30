@@ -24,9 +24,17 @@ builder.Logging.AddFilter("Yarp.ReverseProxy", LogLevel.Warning);
 // risoluzione: un override aggiunto dopo la registrazione (WebApplicationFactory) e' rispettato.
 builder.Services.AddSingleton<WebhookRateLimiter>();
 builder.Services.AddOptions<GatewayOptions>()
+    // Prima del bind: con un valore semplice al posto dell'elenco l'errore del binder riporterebbe il valore.
+    .Configure<IConfiguration>((_, configuration) => GatewayOptions.RequireTrustedProxiesAsList(configuration))
     .BindConfiguration(GatewayOptions.SectionName, binder => binder.ErrorOnUnknownConfiguration = true)
     .Validate(o => o.IsValid(), GatewayOptions.ValidationMessage)
+    .Validate(o => o.AreTrustedProxiesValid(), GatewayOptions.TrustedProxiesValidationMessage)
     .ValidateOnStart();
+
+// REQ-011: X-Forwarded-For e X-Forwarded-Proto solo dai proxy di Gateway:TrustedProxies.
+builder.Services.AddTrustedProxies();
+// Il middleware di ASP.NET a Debug nomina l'indirizzo dei chiamanti non fidati: nei log non deve comparire.
+builder.Logging.AddFilter("Microsoft.AspNetCore.HttpOverrides.ForwardedHeadersMiddleware", LogLevel.Information);
 
 // Limite globale del corpo di Kestrel (Upload:MaxBytes di ingestion + 1 MiB di overhead multipart): per i corpi chunked, senza
 // Content-Length, e' Kestrel a interrompere la lettura oltre il limite. Per quelli con Content-Length vedi RequestBodyLimitMiddleware.
@@ -37,11 +45,21 @@ builder.Services.AddOptions<KestrelServerOptions>()
 builder.Services.AddReverseProxy()
     .LoadFromConfig(builder.Configuration.GetSection("ReverseProxy"))
     .AddTransforms(IdentityBoundary.AddTransforms)
-    .AddTransforms(CredentialBoundary.AddTransforms);
+    .AddTransforms(CredentialBoundary.AddTransforms)
+    .AddTransforms(TrustedProxies.AddTransforms);
 
 var app = builder.Build();
 
-// CSRF (DEC-011): per primo, prima di limite del corpo, autenticazione ed endpoint (anche /api/bff/logout e /api/identity/*).
+// `healthcheck` (DEC-015) finisce qui, senza pipeline né servizi in background; il gateway non ha database, quindi `migrate` fallisce.
+if (await ServiceCommands.TryRunAsync(args, app, migrate: null) is { } exitCode)
+{
+    return exitCode;
+}
+
+// Proxy attendibili: prima di tutto il resto, che deve vedere l'indirizzo e lo schema del client. Senza proxy non fa nulla.
+app.UseTrustedProxies();
+
+// CSRF (DEC-011): per primo tra i controlli, prima di limite del corpo, autenticazione ed endpoint (anche /api/bff/logout e /api/identity/*).
 app.UseMiddleware<CsrfMiddleware>();
 
 // Blocco dei percorsi interni di identity e degli endpoint OIDC non pubblici (DEC-016): dopo il CSRF, prima di YARP.
@@ -71,6 +89,7 @@ app.MapMapFiles();
 app.MapReverseProxy();
 
 app.Run();
+return 0;
 
 /// <summary>Punto d'ingresso reso visibile ai test di integrazione (<c>WebApplicationFactory&lt;Program&gt;</c>).</summary>
 public partial class Program;

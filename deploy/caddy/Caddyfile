@@ -1,0 +1,118 @@
+# Ingresso unico di Metrica (DEC-002, DEC-003, DEC-007, DEC-012, DEC-016). Verifica: deploy/tests/caddy.sh.
+#   :80    reindirizza a https
+#   :443   pubblico, sul nome METRICA_HOST: web e /api/* verso il gateway
+#   :8443  interno (non pubblicata): i servizi raggiungono identity come https://identity.metrica.internal:8443
+#   :8081  http per ngrok: solo il webhook di Strava
+# Indirizzi di ascolto (il compose li imposta per rete; non impostati = tutti): METRICA_BIND per 80 e 443,
+# METRICA_INTERNAL_BIND per 8443, METRICA_TUNNEL_BIND per 8081.
+# Nessun `trusted_proxies`: Caddy scarta le X-Forwarded-* dei client e scrive le proprie, anche dietro ngrok
+# (il limite di richieste del webhook resta quindi unico per tutto il tunnel).
+{
+	admin off
+	default_bind {$METRICA_BIND:0.0.0.0}
+	persist_config off
+	# La radice viene dai segreti (deploy/scripts/init-secrets.sh): Caddy non ne genera una e non la installa.
+	skip_install_trust
+	local_certs
+	auto_https disable_redirects
+	pki {
+		ca local {
+			name "Metrica"
+			root {
+				cert /run/secrets/ca_root.pem
+				key /run/secrets/ca_root.key
+			}
+		}
+	}
+	servers {
+		# Senza HTTP/3: è pubblicata solo la porta TCP.
+		protocols h1 h2
+	}
+	# Il percorso del webhook contiene un segreto e gli errori del proxy riportano l'indirizzo richiesto:
+	# nei log non finiscono né l'indirizzo né le intestazioni (Referer), per nessun sito.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri delete
+				request>headers delete
+			}
+		}
+	}
+}
+
+http://:80 {
+	redir https://{$METRICA_HOST:metrica.home.arpa}{uri} 308
+}
+
+https://{$METRICA_HOST:metrica.home.arpa}:443 {
+	tls internal
+
+	handle /api/* {
+		# Il limite vero, con la sua risposta d'errore, è del gateway.
+		request_body {
+			max_size 33MiB
+		}
+		reverse_proxy {$METRICA_GATEWAY_UPSTREAM:gateway:5080} {
+			header_up -Forwarded
+		}
+	}
+
+	handle {
+		root * /srv
+		encode zstd gzip
+		# I file in assets/ hanno l'impronta nel nome: uno mancante è un 404, non la pagina dell'applicazione.
+		@assets path /assets/*
+		handle @assets {
+			# Solo se il file esiste: un 404 non deve restare in cache.
+			@presente file
+			header @presente Cache-Control "public, max-age=31536000, immutable"
+			file_server
+		}
+		handle {
+			header Cache-Control "no-cache"
+			try_files {path} /index.html
+			file_server
+		}
+	}
+}
+
+# Un Host diverso dal nome del sito non arriva a nulla.
+https://:443 {
+	respond 404
+}
+
+https://identity.metrica.internal:8443 {
+	bind {$METRICA_INTERNAL_BIND:0.0.0.0}
+	tls internal
+	reverse_proxy {$METRICA_IDENTITY_UPSTREAM:identity:5083} {
+		header_up -Forwarded
+	}
+}
+
+https://:8443 {
+	bind {$METRICA_INTERNAL_BIND:0.0.0.0}
+	respond 404
+}
+
+http://:8081 {
+	bind {$METRICA_TUNNEL_BIND:0.0.0.0}
+	# Elenco di ciò che passa, confrontato con l'indirizzo così come arriva (`path` normalizzerebbe `..`, `%2f`,
+	# doppie barre e maiuscole, ma al gateway andrebbe l'indirizzo originale): un solo segmento di caratteri non
+	# riservati, che non inizia con un punto, più l'eventuale query di verifica.
+	@webhook {
+		method GET POST
+		vars_regexp {http.request.uri} ^/webhooks/strava/[A-Za-z0-9_~-][A-Za-z0-9._~-]*(\?.*)?$
+	}
+	handle @webhook {
+		request_body {
+			max_size 64KiB
+		}
+		reverse_proxy {$METRICA_GATEWAY_UPSTREAM:gateway:5080} {
+			header_up -Forwarded
+		}
+	}
+	handle {
+		respond 404
+	}
+}

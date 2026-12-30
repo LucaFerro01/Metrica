@@ -35,10 +35,13 @@ public static class ServiceDefaultsExtensions
     private const string OtlpEndpointEnvironmentKey = "OTEL_EXPORTER_OTLP_ENDPOINT";
     private const string OtlpEndpointConfigurationKey = "Otlp:Endpoint";
 
-    /// <summary>Registra OpenTelemetry, health check e logging JSON con scopi (per il <c>correlationId</c>).</summary>
+    /// <summary>Aggiunge i segreti da file (<see cref="SecretFiles"/>) e registra OpenTelemetry, health check e logging JSON con scopi (per il <c>correlationId</c>).</summary>
     public static IHostApplicationBuilder AddServiceDefaults(this IHostApplicationBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
+
+        // Per primo: ogni lettura di configurazione che segue vede anche i segreti.
+        builder.Configuration.AddSecretFiles();
 
         builder.AddLogging();
         builder.AddOpenTelemetryDefaults();

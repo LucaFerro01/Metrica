@@ -1,7 +1,9 @@
 name: CI
 
 # Verifica minima a ogni push su master e a ogni pull request: build senza warning, test .NET (con i
-# contenitori di Testcontainers, che sui runner GitHub usano il Docker già installato) e controlli del web.
+# contenitori di Testcontainers, che sui runner GitHub usano il Docker già installato), controlli del web,
+# immagini di produzione e prove di deploy/tests. Solo dai push su master, con tutti i job riusciti, le immagini
+# provate si pubblicano su GHCR (DEC-005).
 # Non rigenera i tipi OpenAPI (`pnpm gen:api`: richiede i servizi avviati) e non esegue `real-stack.spec.ts`
 # (richiede l'intero stack): restano nella verifica locale descritta in docs/getting-started.md.
 
@@ -14,9 +16,11 @@ on:
 permissions:
   contents: read
 
+# Su master ogni commit ha il suo gruppo: nessun giro, e quindi nessuna pubblicazione, viene annullato o scartato
+# mentre è in coda (DEC-005). Sugli altri riferimenti il giro nuovo annulla il precedente.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
   backend:
@@ -94,3 +98,137 @@ jobs:
           path: src/web/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  images:
+    name: Immagini e prove del compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash # con pipefail
+    env:
+      # Senza attestazioni, ricostruire dalla cache dà la stessa immagine (secrets.sh ricostruisce metrica-web).
+      BUILDX_NO_DEFAULT_ATTESTATIONS: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      # secrets.sh compila un piccolo client .NET.
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Le versioni fissate per digest nel compose: smoke.sh e backup.sh non scaricano (--pull never). secrets.sh usa il
+      # nome senza digest di TimescaleDB, che così indica la stessa immagine.
+      - name: Scarica PostgreSQL, NATS e ngrok
+        run: |
+          docker compose -f deploy/compose.prod.yaml --profile ngrok pull --quiet postgres nats ngrok
+          postgres=$(docker compose -f deploy/compose.prod.yaml config --images postgres)
+          docker tag "$postgres" "${postgres%@*}"
+
+      - name: Immagini dei servizi (costruzione e prova)
+        timeout-minutes: 30
+        run: bash deploy/tests/images.sh
+
+      - name: Immagine del web (costruzione e prova)
+        timeout-minutes: 15
+        run: bash deploy/tests/caddy.sh
+
+      # Gli identificativi delle immagini appena provate: alla fine devono essere ancora quelli.
+      - name: Annota le immagini costruite
+        run: |
+          for name in identity ingestion activities analytics training-plan gateway web; do
+            echo "metrica-$name $(docker image inspect --format '{{.Id}}' "metrica-$name:test")"
+          done >"$RUNNER_TEMP/image-ids.txt"
+
+      - name: Segreti e password dei ruoli
+        timeout-minutes: 15
+        run: bash deploy/tests/secrets.sh
+
+      - name: Compose di produzione
+        timeout-minutes: 30
+        env:
+          SMOKE_SKIP_BUILD: 1
+        run: bash deploy/tests/smoke.sh
+
+      - name: Dump e ripristino
+        timeout-minutes: 30
+        env:
+          BACKUP_SKIP_BUILD: 1
+        run: bash deploy/tests/backup.sh
+
+      - name: Controlla che le immagini siano quelle costruite
+        run: |
+          while read -r name id; do
+            now=$(docker image inspect --format '{{.Id}}' "$name:test")
+            [ "$now" = "$id" ] || { echo "$name:test è cambiata durante le prove" >&2; exit 1; }
+          done <"$RUNNER_TEMP/image-ids.txt"
+
+      - name: Esporta le immagini provate
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        run: |
+          mkdir "$RUNNER_TEMP/images"
+          cp "$RUNNER_TEMP/image-ids.txt" "$RUNNER_TEMP/images/"
+          docker save $(sed 's/ .*/:test/' "$RUNNER_TEMP/image-ids.txt") | gzip -1 >"$RUNNER_TEMP/images/images.tar.gz"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        with:
+          name: immagini
+          path: ${{ runner.temp }}/images/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true # rilanciando il giro il nome esiste già
+
+  # Job separato: il permesso di scrivere pacchetti non è disponibile al codice che costruisce e prova (dipendenze
+  # comprese). Non fa checkout e pubblica le immagini esportate dal job di prova, senza ricostruirle.
+  publish:
+    name: Pubblicazione su GHCR
+    needs: [backend, web, images]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # solo per leggere la testa di master
+      packages: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: immagini
+          path: ${{ runner.temp }}/images
+
+      - name: Carica le immagini provate
+        run: |
+          cd "$RUNNER_TEMP/images"
+          docker load --input images.tar.gz
+          [ "$(wc -l <image-ids.txt)" -eq 7 ]
+          while read -r name id; do
+            [ "$(docker image inspect --format '{{.Id}}' "$name:test")" = "$id" ] \
+              || { echo "$name:test non è l'immagine provata" >&2; exit 1; }
+          done <image-ids.txt
+
+      # `latest` segue solo la testa di master: un giro più vecchio che finisce dopo (o rilanciato) non la riporta indietro.
+      - name: Pubblica
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          owner=${GITHUB_REPOSITORY_OWNER,,}
+          push() { # <nome> <tag>
+            docker tag "$1:test" "ghcr.io/$owner/$1:$2"
+            docker push --quiet "ghcr.io/$owner/$1:$2"
+          }
+          while read -r name _; do push "$name" "sha-$GITHUB_SHA"; done <"$RUNNER_TEMP/images/image-ids.txt"
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            while read -r name _; do push "$name" latest; done <"$RUNNER_TEMP/images/image-ids.txt"
+          else
+            echo "master è andato avanti: il tag latest non si sposta."
+          fi
+
+      - name: Esci dal registro
+        if: always()
+        run: docker logout ghcr.io

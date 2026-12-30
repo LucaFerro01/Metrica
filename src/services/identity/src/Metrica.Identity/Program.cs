@@ -57,6 +57,19 @@ builder.Services.AddHealthChecks()
 
 var app = builder.Build();
 
+// Stringa di connessione controllata subito (REQ-016), sull'host costruito, che vede anche gli override aggiunti dopo la registrazione.
+if (args is ["migrate", ..] || !app.Environment.IsDevelopment())
+{
+    app.Configuration.RequireConfiguration("ConnectionStrings:Identity");
+}
+
+// `migrate` e `healthcheck` (DEC-006, DEC-015) finiscono qui: niente pipeline, endpoint, servizi in background né migrazione di Development.
+if (await ServiceCommands.TryRunAsync(args, app, services =>
+        services.GetRequiredService<IdentityDbContext>().MigrateUnderLock()) is { } exitCode)
+{
+    return exitCode;
+}
+
 // Primo della pipeline: l'indirizzo e lo schema del chiamante veri servono a tutto cio' che viene dopo (limitazione per
 // indirizzo, cookie Secure). Si fida solo dei proxy configurati (IdentityConfigurationExtensions).
 app.UseForwardedHeaders();
@@ -102,6 +115,7 @@ app.MapStravaEndpoints();
 app.MapStravaInternalEndpoints();
 
 app.Run();
+return 0;
 
 /// <summary>Punto d'ingresso reso visibile ai test di integrazione (<c>WebApplicationFactory&lt;Program&gt;</c>).</summary>
 public partial class Program;
